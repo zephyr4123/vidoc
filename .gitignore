@@ -1,0 +1,15 @@
+# Claude Code 本机设置（里面的自动记忆目录、GH_CONFIG_DIR 都是本机绝对路径）
+.claude/settings.local.json
+
+# 从别的项目交接过来的上下文，只留本机，不进仓库
+/CONTEXT.md
+
+# 秘密与本地环境变量（示例文件照常入库）
+.env
+.env.*
+!.env.example
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
