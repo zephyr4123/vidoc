@@ -108,7 +108,7 @@ vidoc install --from <源码>（installer.py，安装逻辑只有这一份）
 
 **已知问题，原因未确认**：装好或升级后第一次运行 vidoc，会多出十几秒的一次性开销（处理样本视频第一次 29 秒、之后 11 秒；升级后第一次 `vidoc frame` 18.5 秒、再跑 0.31 秒）。这时 CPU 只用了约 2 秒，说明是在等而不是在算；猜测是 macOS 第一次检查新装的库文件，未验证。之后的运行不受影响。
 
-**已知风险，待验证**：Codex 默认的沙箱只允许写当前工作目录，在 Codex 里跑 vidoc 写 `~/.vidoc/` 可能被拦；Claude Code 读工作目录之外的图可能弹权限确认。在各客户端装好 skill 后实测；确有拦截再定怎么处理，不为某个客户端写专门的代码。
+**各客户端的权限实测**（不为某个客户端写专门的代码，处理办法见 1.2）：Claude Code 读 `~/.vidoc` 里的图没有弹确认；Codex（`workspace-write` 沙箱、`on-request` 加 `auto_review`）里 `vidoc prepare` 写 `~/.vidoc` 和 `vidoc skill` 写 `~/.agents/skills` 都成功了，没有被拦，原因没查；agy 的沙箱会拦，要加放行规则（1.2）。
 
 ## 1. 产物与边界
 
@@ -643,6 +643,7 @@ SSIM 在灰度、缩小 4 倍后计算，取全部 5323 帧的均值。这个尺
 - 装：只对 agent 说"运行 vidoc skill，把 vidoc 装成你的全局 skill"。它自己选对了目录 `~/.claude/skills`，用 `vidoc skill` 建好软链，18.6 秒。但它先把"vidoc skill"当成一份现成的 skill 去翻文件，绕了 5 步才去看 `vidoc skill --help`。
 - 发现：新会话加载了 157 个 skill，只问"我在视频里干啥 IMG_1522.MOV"、不提 vidoc。它第一步就调用 vidoc skill，然后 `prepare` → 读地图 → 看两张主线图 → `vidoc frame` 取 4 张原画面、看了其中 2 张；回答带时间线，并说明没听声音。35.5 秒，干活新增约 1.1 万 token（会话启动时上下文约 2.8 万，大部分是 157 个 skill 的描述）。没往 `~/.vidoc` 以外写文件。
 - agy（Gemini，问 IMG_1521.MOV）：装 skill 时它第一步就运行 `vidoc skill`，自己选了 `~/.gemini/config/skills`，174 秒，大部分花在沙箱拦截后重跑。软链方式下它读不到 skill，直接用文件工具读了视频（Gemini 能看视频），69.6 秒。改用 `skills.json` 登记后：读 skill → `prepare` → 地图 → 两张主线图 → 三张补充图，回答带秒级时间线和断点编号，78 秒；累计输入约 7.4 万、缓存读约 15.3 万、输出约 7000 token，比它直接看视频多。
+- Codex（gpt-6-astra，xhigh，问 IMG_1521.MOV）：装 skill 时它第一条命令就是 `vidoc skill`，自己选了 `~/.agents/skills`，53 秒。发现：它同时读了 vidoc 和 Codex 自带插件的 `video-understanding` 两个 skill，说"用本地的 vidoc，视频留在你电脑上"后选了 vidoc：`prepare` → 读地图 → 回答，54 秒；回答只有一句话加两段时间，比 Claude 和 agy 的粗。累计输入约 28 万 token（其中约 24.5 万读缓存，大部分是 Codex 自身环境的开销），输出 837。`codex exec --json` 的事件里没有看图这一步，但回答内容只能来自主线图，推测是事件流不记录看图，未验证。
 - 对照：同一个问题，没加载到 vidoc skill 的会话自己用 ffmpeg 抽 6 帧（每 3 秒一帧）拼成一张图，20 秒，干活新增约 5400 token，回答说出了主要内容，没有时间线。18 秒的短视频上，自己抽几帧更快更省；两份回答都没对着视频核对。差别要在长视频和对比实验里量（8.2 第 5 条）。
 
 自动化测试用 ffmpeg 现场合成的小视频（闪屏、旋转、分页、增量重跑、非法输入），只验证流程和契约；切分效果以真实视频为准。
