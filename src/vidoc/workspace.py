@@ -4,6 +4,8 @@
     |-- bin/vidoc               全局命令，PATH 里只加这一个目录
     |-- env/                    程序本身：私有 uv、独立的 Python、vidoc 和依赖、下载缓存
     |-- source                  从哪装的
+    |-- skill/SKILL.md          agent 的读法，随版本更新；各客户端 skill 目录里的软链指向这里
+    |-- skill-links             vidoc skill 建过的软链，卸载时按它删
     `-- videos/
         `-- <文件名>-<指纹前 8 位>/   一个视频的地图、主线图、补充图，程序自用的在 .state/
 
@@ -17,6 +19,7 @@ import shutil
 from pathlib import Path
 
 VIDEOS = "videos"
+SKILL = "skill"
 # 目录名里带的指纹位数：撞上的概率可以忽略；万一撞上，增量戳里有完整指纹，
 # 所有步骤会重跑，不会把两个视频的产物混在一起
 SHORT = 8
@@ -27,6 +30,11 @@ _CHUNK = 1 << 20
 def home() -> Path:
     override = os.environ.get("VIDOC_HOME")
     return Path(override) if override else Path.home() / ".vidoc"
+
+
+def guide(root: Path) -> Path:
+    """agent 的读法：每个视频的地图只写事实，读法都在这一份里。"""
+    return root / SKILL / "SKILL.md"
 
 
 def fingerprint(path: Path) -> str:

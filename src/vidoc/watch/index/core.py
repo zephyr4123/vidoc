@@ -1,10 +1,9 @@
-"""地图的排版：把视频概况、读法和每分钟有哪些图写成一份简短的 Markdown。
+"""地图的排版：把视频概况和每分钟有哪些图写成一份简短的 Markdown。
 
-渐进式披露：地图（几百字）→ 主线图（看懂主线）→ 补充图（某一秒里怎么变的）
-→ vidoc frame 取的原画面（细节）。每一层都写明下一层在哪。只排文字，不碰文件。
+地图只写这个视频的事实；换个视频还原样成立的读法都在 skill 里，开头一行指过去。
+地图生成后一直留着，读法写进来，vidoc 升级后它就过时了。只排文字，不碰文件。
 """
 
-import shlex
 from dataclasses import dataclass
 from itertools import groupby
 
@@ -38,34 +37,24 @@ class ExtraSheet:
     breaks: int
 
 
-def render(video: Video, mains: list[MainSheet], extras: list[ExtraSheet], base: str) -> str:
+def render(
+    video: Video, mains: list[MainSheet], extras: list[ExtraSheet], base: str, guide: str
+) -> str:
     """base：视频目录的绝对路径。产物在 ~/.vidoc/ 里而 agent 的工作目录在别处，
-    开头写明它，地图里其余的相对路径才找得到。
+    开头写明它，地图里其余的相对路径才找得到。guide：读法（skill）的绝对路径。
     """
-    frame = f"vidoc frame {shlex.quote(video.path)}"
     lines = [
         f"# {video.name}",
         "",
         f"本目录：`{base}/`，下面的路径都相对它。",
+        f"这是 vidoc 生成的视频地图，读法见 `{guide}`。",
+        "",
+        f"原视频：`{video.path}`",
         "",
         f"{timestamp(video.duration_ms)} · {video.width}×{video.height} {_orientation(video)}"
         f" · {video.fps:g} 帧/秒 · {'有音轨（尚未转写）' if video.has_audio else '无音轨'}",
         "",
         f"主线图 {len(mains)} 张；补充图 {len(extras)} 张",
-        "",
-        "## 怎么读",
-        "",
-        "1. **主线**：按顺序看 `main/` 的主线图。一格一秒，格子上方是秒的编号"
-        "（`0:05` 指第 5 秒）。看完主线就知道视频讲了什么。"
-        "主线格是这一秒结束那一刻的画面，可能停在转场或数字滚动的中途；"
-        "数字、文字如果看着像在变，以补充图或下一秒里停稳的画面为准。",
-        "2. **补充**：编号带 `+N` 的秒，这一秒里画面还变过 N 次。想知道怎么变的，"
-        "打开这一秒的补充图：`0:05` → `extra/m0000/s05.jpg`。"
-        "格子按时间先后排，标的是断点编号和精确时间（`0:05-1 0:05.20`）。",
-        "3. **细节**：这些都是缩略图，只负责看懂主线和大致轮廓，小字看不清。"
-        f"要看清，用 `{frame} <取什么>...` 从原视频取原尺寸画面，可以一次写多个："
-        "格子编号 `0:05`、`0:05-1` 取那一格；精确时间 `0:17.5` 取那一刻；"
-        "`0:14..0:16` 取这段时间里的连续帧拼成一张，看转场和动效。",
     ]
     extra_by_second = {e.second: e for e in extras}
     for minute, group in groupby(mains, key=lambda m: m.minute):

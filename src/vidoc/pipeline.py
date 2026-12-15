@@ -44,8 +44,9 @@ class Step:
     run: Callable[[], object]
 
 
-def run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
-    """把 video 处理到 until 这一步，产物写进 workdir。fp 是 video 的内容指纹，由调用方算好传入。"""
+def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path) -> None:
+    """把 video 处理到 until 这一步，产物写进 workdir。fp 是 video 的内容指纹，由调用方算好传入；
+    guide 是 agent 的读法（skill），地图开头指向它。"""
     (workdir / STAMP_DIR).mkdir(parents=True, exist_ok=True)
     steps = [
         Step(
@@ -73,9 +74,9 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
             "index",
             index_contract.FILE,
             (probe_contract.FILE, grid_contract.FILE),
-            # 地图开头写着本目录的绝对路径：目录位置也算参数，挪了位置就重写
-            f"markdown base={workdir.resolve()}",
-            lambda: index_step.run(workdir),
+            # 地图开头写着本目录和读法的绝对路径：位置也算参数，挪了位置就重写
+            f"markdown base={workdir.resolve()} guide={guide.resolve()}",
+            lambda: index_step.run(workdir, guide),
         ),
         Step(
             "replay",

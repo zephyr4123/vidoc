@@ -12,7 +12,8 @@ from vidoc.watch.index import core
 log = logging.getLogger(__name__)
 
 
-def run(workdir: Path) -> str:
+def run(workdir: Path, guide: Path) -> str:
+    """guide：agent 的读法（skill 的 SKILL.md），地图只写事实，开头指过去。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     sheets = contract_io.read(workdir / grid_contract.FILE, grid_contract.Sheets)
     v = source.video
@@ -30,6 +31,7 @@ def run(workdir: Path) -> str:
         [core.MainSheet(s.file, s.minute, tuple(c.id for c in s.cells)) for s in sheets.main],
         [core.ExtraSheet(s.file, s.minute, s.second, len(s.cells)) for s in sheets.extra],
         str(workdir.resolve()),
+        str(guide.resolve()),
     )
     contract_io.write_text(workdir / out.FILE, text)
     log.info("地图完成 main=%d extra=%d", len(sheets.main), len(sheets.extra))

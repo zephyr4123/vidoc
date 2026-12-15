@@ -1,9 +1,10 @@
-"""vidoc 自己装自己：install、update、uninstall。
+"""vidoc 自己装自己：install、update、uninstall，以及把 skill 链进 agent 客户端。
 
 真正的 uv 要联网下载，这里换成一个假的 uv，只核对 vidoc 交给它的参数和目录；
 真机安装的端到端验证在临时家目录里另外跑。
 """
 
+import os
 import re
 import stat
 from pathlib import Path
@@ -56,7 +57,19 @@ def source(tmp_path: Path) -> Path:
     src.mkdir()
     (src / "pyproject.toml").write_text("[project]\nname = 'vidoc'\n", encoding="utf-8")
     (src / "uv.lock").write_text("", encoding="utf-8")
+    (src / "skill").mkdir()
+    (src / "skill" / "SKILL.md").write_text(GUIDE_V1, encoding="utf-8")
     return src
+
+
+GUIDE_V1 = "---\nname: vidoc\ndescription: 第一版\n---\n"
+GUIDE_V2 = "---\nname: vidoc\ndescription: 第二版\n---\n"
+
+
+@pytest.fixture
+def installed(vidoc_home: Path, user_home: Path, fake_uv: Path, source: Path) -> Path:
+    assert main(["install", "--from", str(source)]) == 0
+    return vidoc_home
 
 
 def test_install_puts_everything_under_vidoc_home_and_pins_deps(
@@ -76,6 +89,7 @@ def test_install_puts_everything_under_vidoc_home_and_pins_deps(
     rc = (user_home / ".zshrc").read_text(encoding="utf-8")
     assert rc.startswith(ORIGINAL)
     assert f'export PATH="{vidoc_home / "bin"}:$PATH"' in rc
+    assert (vidoc_home / "skill" / "SKILL.md").read_text(encoding="utf-8") == GUIDE_V1
 
 
 def test_update_reinstalls_from_recorded_source_without_duplicating_path(
@@ -86,6 +100,18 @@ def test_update_reinstalls_from_recorded_source_without_duplicating_path(
     tools = [c for c in fake_uv.read_text(encoding="utf-8").splitlines() if c.startswith("tool")]
     assert len(tools) == 2 and f"--from {source}" in tools[1]
     assert (user_home / ".zshrc").read_text(encoding="utf-8").count(installer.MARK_BEGIN) == 1
+
+
+def test_update_takes_the_guide_from_the_source_being_installed(
+    installed: Path, source: Path, user_home: Path
+) -> None:
+    """升级时运行的是旧版代码：skill 要从这次装的源码拷，不能拷旧版自己带的。"""
+    client = user_home / ".claude" / "skills"
+    client.parent.mkdir()
+    assert main(["skill", str(client)]) == 0
+    (source / "skill" / "SKILL.md").write_text(GUIDE_V2, encoding="utf-8")
+    assert main(["update"]) == 0
+    assert (client / "vidoc" / "SKILL.md").read_text(encoding="utf-8") == GUIDE_V2
 
 
 def test_update_before_install_says_how_to_install(
@@ -101,6 +127,84 @@ def test_install_rejects_a_dir_that_is_not_vidoc_source(
 ) -> None:  # fmt: skip
     assert main(["install", "--from", str(tmp_path)]) == 1
     assert "不是 vidoc 源码目录" in capsys.readouterr().err
+
+
+def test_install_tells_how_to_hand_the_skill_to_an_agent(
+    vidoc_home: Path, user_home: Path, fake_uv: Path, source: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    assert main(["install", "--from", str(source)]) == 0
+    assert "vidoc skill" in capsys.readouterr().out
+
+
+def test_skill_without_a_dir_shows_the_guide_and_how_to_link_it(
+    installed: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    capsys.readouterr()
+    assert main(["skill"]) == 0
+    out = capsys.readouterr().out
+    assert str(installed / "skill" / "SKILL.md") in out
+    assert "vidoc skill <" in out
+    assert "还没有装进任何客户端" in out
+
+
+def test_skill_links_into_a_client_dir_and_records_it(
+    installed: Path, user_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = user_home / ".claude" / "skills"
+    client.parent.mkdir()  # 客户端在，它的 skill 目录还没建：vidoc 建
+    assert main(["skill", str(client)]) == 0
+    link = client / "vidoc"
+    assert link.is_symlink() and link.resolve() == (installed / "skill").resolve()
+    assert (link / "SKILL.md").read_text(encoding="utf-8") == GUIDE_V1
+    assert main(["skill", str(client)]) == 0, "再装一次是幂等的"
+    capsys.readouterr()
+    assert main(["skill"]) == 0
+    assert str(link) in capsys.readouterr().out
+
+
+def test_skill_does_not_touch_a_vidoc_entry_it_did_not_make(
+    installed: Path, user_home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mine = user_home / ".agents" / "skills" / "vidoc"
+    mine.mkdir(parents=True)
+    (mine / "SKILL.md").write_text("用户自己的", encoding="utf-8")
+    assert main(["skill", str(mine.parent)]) == 1
+    assert "没有动" in capsys.readouterr().err
+    assert (mine / "SKILL.md").read_text(encoding="utf-8") == "用户自己的"
+    other = user_home / ".gemini" / "skills" / "vidoc"
+    other.parent.mkdir(parents=True)
+    other.symlink_to(tmp_path)
+    assert main(["skill", str(other.parent)]) == 1
+    assert os.readlink(other) == str(tmp_path)
+
+
+def test_skill_rejects_a_dir_whose_client_is_not_there(
+    installed: Path, user_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """猜错了目录不留垃圾：客户端的目录本身不在，就不建。"""
+    assert main(["skill", str(user_home / ".nosuch" / "skills")]) == 1
+    assert ".nosuch" in capsys.readouterr().err
+    assert not (user_home / ".nosuch").exists()
+
+
+def test_uninstall_removes_the_links_it_made_and_only_those(
+    installed: Path, user_home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = user_home / ".claude" / "skills"
+    b = user_home / ".agents" / "skills"
+    a.parent.mkdir()
+    b.parent.mkdir()
+    assert main(["skill", str(a)]) == 0
+    assert main(["skill", str(b)]) == 0
+    (b / "vidoc").unlink()
+    (b / "vidoc").symlink_to(tmp_path)  # 用户后来换成了自己的东西：卸载时不碰
+    capsys.readouterr()
+    assert main(["uninstall"]) == 1
+    assert str(a / "vidoc") in capsys.readouterr().out, "确认前列出会删的链接"
+    assert main(["uninstall", "--yes"]) == 0
+    assert not (a / "vidoc").is_symlink() and a.is_dir()
+    assert os.readlink(b / "vidoc") == str(tmp_path)
 
 
 def test_uninstall_needs_yes_then_removes_home_and_path(

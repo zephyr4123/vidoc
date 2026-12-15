@@ -7,6 +7,8 @@
 - uv 的工具环境、Python、可执行文件、缓存都指到家目录里，只用 uv 管理的 Python
 - 依赖版本按源码里的 uv.lock 钉死：uv tool install 自己不读锁文件
 - shell 配置里加一段带标记的 PATH，卸载时按标记删掉
+- skill（agent 的读法）从源码拷进家目录；装进哪个客户端由 agent 判断，
+  vidoc 只按它给的目录建软链、记账，卸载时按记录删掉，不为任何一种 agent 写死位置
 """
 
 import os
@@ -15,12 +17,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+from vidoc import workspace
+
 SOURCE_FILE = "source"
+LINKS_FILE = "skill-links"
+# 软链在客户端 skill 目录里的名字，也是 SKILL.md 开头写的 skill 名字
+SKILL_NAME = "vidoc"
 MARK_BEGIN = "# >>> vidoc >>>"
 MARK_END = "# <<< vidoc <<<"
 # 家目录里 vidoc 自己会建的东西，加上 Finder 打开过目录会留下的元数据；
 # 卸载前核对，多出别的就不删，防止 VIDOC_HOME 指错地方时误删
-OWNED = {"bin", "env", "videos", SOURCE_FILE, ".DS_Store"}
+OWNED = {"bin", "env", "videos", workspace.SKILL, SOURCE_FILE, LINKS_FILE, ".DS_Store"}
 
 
 class InstallError(Exception):
@@ -30,8 +37,9 @@ class InstallError(Exception):
 def install(root: Path, source: Path) -> Path:
     """从 source（vidoc 源码目录）装进 root，返回全局命令的路径。重复运行就是重装。"""
     source = source.resolve()
-    if not (source / "pyproject.toml").is_file() or not (source / "uv.lock").is_file():
-        raise InstallError(f"{source} 不是 vidoc 源码目录（要有 pyproject.toml 和 uv.lock）")
+    needed = ("pyproject.toml", "uv.lock", f"{workspace.SKILL}/SKILL.md")
+    if not all((source / name).is_file() for name in needed):
+        raise InstallError(f"{source} 不是 vidoc 源码目录（要有 {'、'.join(needed)}）")
     uv = _private_uv(root)
     constraints = root / "env" / "constraints.txt"
     _run_uv(
@@ -43,6 +51,10 @@ def install(root: Path, source: Path) -> Path:
         uv, root, "tool", "install", "--quiet", "--reinstall", "--managed-python",
         "--constraints", str(constraints), "--from", str(source), "vidoc",
     )  # fmt: skip
+    # 从这次装的源码拷：升级时运行的是旧版代码，不能拷它自己带的那份
+    skill = root / workspace.SKILL
+    shutil.rmtree(skill, ignore_errors=True)
+    shutil.copytree(source / workspace.SKILL, skill)
     (root / SOURCE_FILE).write_text(f"{source}\n", encoding="utf-8")
     return root / "bin" / "vidoc"
 
@@ -55,8 +67,46 @@ def update(root: Path) -> Path:
     return install(root, Path(record.read_text(encoding="utf-8").strip()))
 
 
+def link_skill(root: Path, skills_dir: Path) -> tuple[Path, bool]:
+    """在客户端的全局 skill 目录里建软链 vidoc，指向家目录里的 skill，并记下来。
+
+    目录由 agent 给：它最清楚自己的客户端从哪读 skill。返回软链和这次是否新建。
+    客户端目录本身不在（多半是猜错了）、或那里已有不是 vidoc 建的东西，都不动、报错。
+    """
+    target = root / workspace.SKILL
+    if not workspace.guide(root).is_file():
+        raise InstallError(f"{workspace.guide(root)} 不在：运行 vidoc update 重装")
+    skills_dir = Path(os.path.abspath(skills_dir.expanduser()))
+    if not skills_dir.parent.is_dir():
+        raise InstallError(f"{skills_dir.parent} 不存在：确认这是你所在客户端的全局 skill 目录")
+    link = skills_dir / SKILL_NAME
+    if link.is_symlink() and _points_to(link, target):
+        _record(root, link)
+        return link, False
+    if link.is_symlink() or link.exists():
+        raise InstallError(f"{link} 已经存在，不是 vidoc 建的，没有动")
+    skills_dir.mkdir(exist_ok=True)
+    link.symlink_to(target.resolve(), target_is_directory=True)
+    _record(root, link)
+    return link, True
+
+
+def skill_links(root: Path) -> list[Path]:
+    """vidoc skill 建过的软链，按建的先后。"""
+    record = root / LINKS_FILE
+    if not record.is_file():
+        return []
+    return [Path(line) for line in record.read_text(encoding="utf-8").splitlines() if line]
+
+
+def live_links(root: Path) -> list[Path]:
+    """记录里还指向 vidoc skill 的软链：用户删了或换成自己的东西，就不算。"""
+    target = root / workspace.SKILL
+    return [p for p in skill_links(root) if p.is_symlink() and _points_to(p, target)]
+
+
 def uninstall(root: Path) -> None:
-    """删掉整个家目录，去掉各个 shell 配置里 vidoc 加的 PATH。"""
+    """删掉整个家目录，去掉各个 shell 配置里 vidoc 加的 PATH 和 vidoc skill 建的软链。"""
     root = root.resolve()
     user_home = Path.home().resolve()
     if root == Path("/") or root == user_home or root in user_home.parents:
@@ -67,6 +117,8 @@ def uninstall(root: Path) -> None:
             raise InstallError(f"{root} 里有不是 vidoc 建的东西（{'、'.join(foreign)}），没有删")
     for rc in _all_shell_rcs():
         remove_path(rc)
+    for link in live_links(root):
+        link.unlink()
     if root.exists():
         shutil.rmtree(root)
 
@@ -102,6 +154,17 @@ def remove_path(rc: Path) -> None:
     kept = _without_block(text)
     if kept != text:
         _write_through(rc, kept)
+
+
+def _points_to(link: Path, target: Path) -> bool:
+    return link.resolve() == target.resolve()
+
+
+def _record(root: Path, link: Path) -> None:
+    links = skill_links(root)
+    if link not in links:
+        text = "".join(f"{p}\n" for p in [*links, link])
+        (root / LINKS_FILE).write_text(text, encoding="utf-8")
 
 
 def _all_shell_rcs() -> list[Path]:

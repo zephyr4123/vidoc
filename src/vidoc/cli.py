@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="vidoc",
         description="把视频拆成按秒归属的缩略图和一份地图，帮 AI 又快又省地看懂视频。"
-        "程序和产物都在 ~/.vidoc/ 里。",
+        "程序和产物都在 ~/.vidoc/ 里。AI agent 怎么用：运行 vidoc skill。",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in [
@@ -58,6 +58,13 @@ def main(argv: list[str] | None = None) -> int:
     inst = sub.add_parser("install", help="把 vidoc 装进 ~/.vidoc/；通常由安装命令 install.sh 调用")
     inst.add_argument("--from", dest="source", type=Path, required=True, help="vidoc 源码目录")
     sub.add_parser("update", help="从安装时的源码重装 vidoc")
+    sk = sub.add_parser(
+        "skill", help="AI agent 的读法在哪；给一个目录，就把它装成那个客户端的全局 skill"
+    )
+    sk.add_argument(
+        "dir", nargs="?", type=Path,
+        help="你所在客户端的全局 skill 目录；在里面建一个叫 vidoc 的软链，卸载时一并删掉",
+    )  # fmt: skip
     un = sub.add_parser("uninstall", help="删掉整个 ~/.vidoc/（程序和全部产物），去掉 PATH")
     un.add_argument("--yes", action="store_true", help="确认卸载")
     args = parser.parse_args(argv)
@@ -76,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
             return _clean(root, args.yes)
         case "install" | "update":
             return _install(root, args.source if args.command == "install" else None)
+        case "skill":
+            return _skill(root, args.dir)
         case _:
             return _uninstall(root, args.yes)
 
@@ -89,7 +98,7 @@ def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) 
     fp = workspace.fingerprint(video)
     workdir = _video_dir(root, video, fp)
     until = "index" if command == "prepare" else "replay"
-    code = _run(video, fp, workdir, budget, until)
+    code = _run(video, fp, workdir, budget, until, workspace.guide(root))
     if code:
         return code
     print(f"产物目录：{workdir}")
@@ -115,7 +124,7 @@ def _frame(root: Path, video: Path, texts: list[str], verbose: bool) -> int:
     fp = workspace.fingerprint(video)
     workdir = _video_dir(root, video, fp)
     if not pipeline.prepared(workdir):
-        code = _run(video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
+        code = _run(video, fp, workdir, pipeline.DEFAULT_BUDGET, "index", workspace.guide(root))
         if code:
             return code
         print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
@@ -151,11 +160,11 @@ def _video_dir(root: Path, video: Path, fp: str) -> Path:
     return workspace.video_dir(videos, video.stem, fp)
 
 
-def _run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> int:
+def _run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path) -> int:
     """跑处理流程；出错时把原因写到 stderr，返回退出码。"""
     fresh = not workdir.exists()
     try:
-        pipeline.run(video, fp, workdir, budget, until)
+        pipeline.run(video, fp, workdir, budget, until, guide)
     except UnsupportedInput as e:
         if fresh and workdir.exists():
             workspace.remove(workdir)  # 不合格的输入不留下空目录
@@ -265,6 +274,38 @@ def _install(root: Path, source: Path | None) -> int:
     elif installer.add_path(rc, bin_dir):
         print(f"已在 {rc} 加上 PATH；新开一个终端生效")
     print(f"装好了：{command}（程序和产物都在 {root}）")
+    if source:
+        print(
+            "想让 AI agent 自动想到用 vidoc，对它说：运行 vidoc skill，把 vidoc 装成你的全局 skill"
+        )
+    return 0
+
+
+def _skill(root: Path, skills_dir: Path | None) -> int:
+    if skills_dir is None:
+        print(f"vidoc 的 skill（agent 的读法，vidoc update 时跟着更新）：{workspace.guide(root)}")
+        links = installer.live_links(root)
+        if links:
+            print("已经装进：")
+            for link in links:
+                print(f"  {link}")
+        else:
+            print("还没有装进任何客户端。")
+        print(
+            "装成你所在客户端的全局 skill：vidoc skill <全局 skill 目录>。"
+            "目录由你所在的客户端规定；vidoc 在里面建一个叫 vidoc 的软链指向上面这份，"
+            "卸载时一并删掉。"
+        )
+        return 0
+    try:
+        link, created = installer.link_skill(root, skills_dir)
+    except installer.InstallError as e:
+        print(e, file=sys.stderr)
+        return 1
+    if created:
+        print(f"已装好：{link} → {root / workspace.SKILL}；客户端可能要新开会话才会加载")
+    else:
+        print(f"已经装过：{link}")
     return 0
 
 
@@ -273,13 +314,18 @@ def _uninstall(root: Path, yes: bool) -> int:
         dirs = workspace.video_dirs(root)
         stored = _mb(sum(workspace.size(d) for d in dirs))
         print(f"会删掉整个 {root}：程序、依赖，以及 {len(dirs)} 个视频的产物（{stored}）；")
+        for link in installer.live_links(root):
+            print(f"会删掉 vidoc skill 建的软链：{link}")
         print("原视频不动，并从 shell 配置里去掉 vidoc 加的 PATH。确认卸载：vidoc uninstall --yes")
         return 1
+    links = installer.live_links(root)
     try:
         installer.uninstall(root)
     except installer.InstallError as e:
         print(e, file=sys.stderr)
         return 1
+    for link in links:
+        print(f"已删掉软链：{link}")
     print(f"已卸载：删掉了 {root}，并去掉了 shell 配置里的 PATH")
     return 0
 

@@ -132,12 +132,15 @@ def test_taking_the_same_thing_again_does_not_pile_up(plain_mp4: Path, vidoc_hom
     ]
 
 
-def test_map_points_at_vidoc_frame_with_the_video_path_quoted(
+def test_map_names_the_original_video_and_points_to_the_guide(
     make_video: MakeVideo, vidoc_home: Path
 ) -> None:
+    """取帧要原视频的路径；怎么取写在 skill 里，地图只指过去。"""
     path = make_video(
         "my clip.mp4", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=10:duration=1"
     )
     assert main(["prepare", str(path)]) == 0
     readme = (only_video(vidoc_home) / "README.md").read_text(encoding="utf-8")
-    assert f"vidoc frame '{path.resolve()}'" in readme
+    assert f"原视频：`{path.resolve()}`" in readme
+    assert f"读法见 `{vidoc_home / 'skill' / 'SKILL.md'}`" in readme
+    assert "vidoc frame" not in readme
