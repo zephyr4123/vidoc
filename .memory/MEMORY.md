@@ -4,3 +4,4 @@
 - [通用 skill 路由](skill-routing-general.md) — 密钥、多仓、云运维、Multica、长任务、公式预览与去除 AI 写作痕迹对应的 skill
 - [iOS skill 路由](skill-routing-ios.md) — SwiftUI 视图与 iOS 验证闭环对应的 skill
 - [Workflow 使用时机](workflow-timing.md) — 讨论阶段由用户与主 agent 主导，审查阶段才使用 Workflow
+- [以用户身份在生产安装上测试](dogfood-production-install.md) — 实测一律用全局 vidoc 命令，改代码后先 vidoc update
