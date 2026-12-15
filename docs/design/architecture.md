@@ -5,7 +5,7 @@
 
 **要解决的问题：在更低成本、更快速度下，让 AI 看懂一个视频。** 下面每一条设计都要对这个问题负责；和它无关的不做。
 
-做法：把一个本地 MP4 在本地拆成按秒排好的缩略图，配一份地图，交给 AI 按"主线 → 补充 → 细节"一层层看。拆的过程全在本地，不花 token；花 token 的只有 AI 看图，看多少由 AI 按需决定。
+做法：把一个本地视频文件在本地拆成按秒排好的缩略图，配一份地图，交给 AI 按"主线 → 补充 → 细节"一层层看。拆的过程全在本地，不花 token；花 token 的只有 AI 看图，看多少由 AI 按需决定。
 
 两条立场：
 
@@ -146,13 +146,13 @@ README.md（几百字） --> main/（看懂主线） --> extra/m0000/s05.jpg（�
 
 ## 2. 架构风格：以文件为契约的流水线
 
-vidoc 是一条批处理流水线：一个 MP4 一步步变成帧号、图、地图、笔记、文档。组织原则只有一条：**步骤之间只通过文件交接**。每一步读上游交出的文件、写出自己的文件，不调用别的步骤的代码；步骤之间的契约就是文件格式。
+vidoc 是一条批处理流水线：一个视频文件一步步变成帧号、图、地图、笔记、文档。组织原则只有一条：**步骤之间只通过文件交接**。每一步读上游交出的文件、写出自己的文件，不调用别的步骤的代码；步骤之间的契约就是文件格式。
 
 ```text
   x.mp4
     |
     v
-  probe ------> .state/source.json                                取材：校验 MP4，读出时长、帧率、流信息
+  probe ------> .state/source.json                                取材：校验能解出画面，读出时长、帧率、流信息
     |
     +------------------------------+
     v                              v
@@ -181,11 +181,11 @@ vidoc 是一条批处理流水线：一个 MP4 一步步变成帧号、图、地
 
 | 模块 | 只做什么 | 不做什么 | 输入 → 输出 |
 |---|---|---|---|
-| 取材 `split/probe` | 校验是不是合格的 MP4，读出流信息 | 不解码画面 | `x.mp4` → `source.json` |
-| 取帧 `split/frames` | 量每帧的新增信息，决定留哪些帧、各归哪一秒 | 不存图，不管怎么展示 | `x.mp4`、`source.json` → `frames.json` |
-| 拼图 `watch/grid` | 把留下的帧缩成格子，拼成主线图和补充图，记下每格的位置 | 不决定留哪些帧，不写给 AI 的说明 | `x.mp4`、`source.json`、`frames.json` → `main/`、`extra/`、`sheets.json` |
+| 取材 `split/probe` | 校验 FFmpeg 能解出画面，读出流信息 | 只解第一帧（读旋转角） | 视频文件 → `source.json` |
+| 取帧 `split/frames` | 量每帧的新增信息，决定留哪些帧、各归哪一秒 | 不存图，不管怎么展示 | 视频文件、`source.json` → `frames.json` |
+| 拼图 `watch/grid` | 把留下的帧缩成格子，拼成主线图和补充图，记下每格的位置 | 不决定留哪些帧，不写给 AI 的说明 | 视频文件、`source.json`、`frames.json` → `main/`、`extra/`、`sheets.json` |
 | 地图 `watch/index` | 把 `sheets.json` 写成 AI 读得懂的入口 | 不看画面，不产生新事实 | `source.json`、`sheets.json` → `README.md` |
-| 还原 `watch/replay` | 把 AI 看到的格子拼回视频，和原视频逐帧比 | 不在阅读流程里 | `x.mp4` 及以上契约 → `replay/` |
+| 还原 `watch/replay` | 把 AI 看到的格子拼回视频，和原视频逐帧比 | 不在阅读流程里 | 视频文件 及以上契约 → `replay/` |
 | 读原视频 `video` | 按解码顺序给出帧号、时间和转正后的画面；取帧、拼图、还原共用这一套 | 只读不写，不做任何取舍 | — |
 | 编号 `timeline` | 秒、断点、精确时间的编号规则 | — | — |
 
@@ -332,9 +332,9 @@ RGB 转成编码用的 YUV 时，色彩范围写死（RGB 全范围 → 编码�
 
 | 步骤 | 输入 → 输出 | 当前实现 | 以后可加（不在当前范围） |
 |---|---|---|---|
-| 取材 `probe` | `x.mp4` → `source.json` | 本地 MP4：按内容校验容器和视频流，不合格直接报错 | 网络链接、其他容器格式 |
-| 取帧 `frames` | `x.mp4`、`source.json` → `frames.json` | x264 按固定量化参数重编码分析缩略图，量每帧的新增信息 | 其他信息度量 |
-| 转写 `speech` | `x.mp4`、`source.json` → `speech.json` | whisper.cpp | 视频内嵌字幕、其他转写引擎 |
+| 取材 `probe` | 视频文件 → `source.json` | 本地文件：FFmpeg 能解出画面就收（MP4、MOV、MKV、WebM、GIF 等），不按格式适配、不转码 | 网络链接 |
+| 取帧 `frames` | 视频文件、`source.json` → `frames.json` | x264 按固定量化参数重编码分析缩略图，量每帧的新增信息 | 其他信息度量 |
+| 转写 `speech` | 视频文件、`source.json` → `speech.json` | whisper.cpp | 视频内嵌字幕、其他转写引擎 |
 | 阅读 `read` | `tasks/` → `notes/` | 宿主主 agent 按 Skill 自己读 | 脱离 agent 独立跑：宿主命令行、看图 API |
 
 其余几步（拼图、地图、还原、检查、成文）不是外部能力，没有要替换的实现。拼图用 Pillow 画图、还原用 PyAV 编码对比视频，都放在各自的 `impl/` 里，是这一步的内部细节。解码原视频是共享内核 `video` 的事，不算某一步的外部能力。
@@ -352,8 +352,8 @@ src/vidoc/
 |-- contract_io.py        按 contract 读写步骤产物：原子写入、版本校验
 |-- timeline/             共享内核：编号规则（分钟 -> 秒 -> 断点）
 |-- video.py              共享内核：读原视频（帧号、时间、转正），取帧、拼图、还原共用
-|-- split/                拆：MP4 -> 帧号、语音
-|   |-- probe/            取材  contract.py  step.py  impl/local_mp4.py
+|-- split/                拆：视频文件 -> 帧号、语音
+|   |-- probe/            取材  contract.py  step.py  impl/local_file.py
 |   |-- frames/           取帧  contract.py  step.py  core.py（预算判定与归属）  impl/pyav_x264.py
 |   `-- speech/           转写（未做）
 |-- watch/                看：拼图 -> 地图 -> 读 -> 查 -> 再读
