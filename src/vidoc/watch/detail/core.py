@@ -5,8 +5,11 @@
   0:05-2       补充格：这一秒的第 2 个断点
   0:17.5       精确时间：那一刻屏幕上显示的帧
   0:14..0:16   一段时间 [起, 止)：里面的连续帧拼成一张，两端都按时间算
+
+另有 --crop 只取画面的一块：按转正后画面的比例写，agent 在缩略图上看到的位置照比例写就行。
 """
 
+import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -29,8 +32,15 @@ WAYS = (
 )
 FORMS = "写法：" + "、".join(f"{example}（{name}）" for example, name, _ in WAYS)
 
+CROP_EXAMPLE = "0.2,0.37,0.91,0.85"
+CROP_HELP = (
+    f"只取画面的一块：左,上,右,下，按转正后画面的比例写，0 到 1，如 {CROP_EXAMPLE}；"
+    "在缩略图上看到的位置照比例写就行。单帧按原尺寸裁出，一段时间裁好再拼"
+)
+
 _DIGITS = re.compile(r"[0-9]+")
 _FRACTION = re.compile(r"[0-9]{1,3}")
+_RATIO = re.compile(r"[0-9]*\.?[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -53,6 +63,30 @@ class Span:
 
 
 Spec = Cell | Instant | Span
+
+
+@dataclass(frozen=True)
+class Crop:
+    """画面的一块：转正后画面上的比例，0 ≤ 左 < 右 ≤ 1，0 ≤ 上 < 下 ≤ 1。"""
+
+    left: float
+    top: float
+    right: float
+    bottom: float
+
+
+@dataclass(frozen=True)
+class Box:
+    """像素框：转正后原尺寸画面上的坐标，左上含、右下不含。"""
+
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self.right - self.left, self.bottom - self.top
 
 
 @dataclass(frozen=True)
@@ -93,6 +127,25 @@ def parse(text: str) -> Spec:
     return Cell(second, 0)
 
 
+def parse_crop(text: str) -> Crop:
+    parts = [part.strip() for part in text.split(",")]
+    if len(parts) != 4 or not all(_RATIO.fullmatch(part) for part in parts):
+        raise SpecError(f"--crop {text}：写成 左,上,右,下 四个 0 到 1 的比例，如 {CROP_EXAMPLE}")
+    left, top, right, bottom = (float(part) for part in parts)
+    if max(left, top, right, bottom) > 1:
+        raise SpecError(f"--crop {text}：写成 左,上,右,下 四个 0 到 1 的比例，如 {CROP_EXAMPLE}")
+    if left >= right or top >= bottom:
+        raise SpecError(f"--crop {text}：左要小于右、上要小于下")
+    return Crop(left, top, right, bottom)
+
+
+def pixels(crop: Crop, width: int, height: int) -> Box:
+    """比例换成 width × height 画面上的像素：向外取整，要看的东西不会被切掉一条边。"""
+    left, right = _outward(crop.left, crop.right, width)
+    top, bottom = _outward(crop.top, crop.bottom, height)
+    return Box(left, top, right, bottom)
+
+
 def resolve(spec: Spec, kept: Mapping[int, Kept], duration_ms: int) -> Instant | Span:
     """换成原视频上的时刻，并核对都在视频里。格子换成那一格那一帧的时间，取那一刻显示的就是它。"""
     match spec:
@@ -130,6 +183,14 @@ def sample(n: int, k: int) -> list[int]:
     if k == 1:
         return [0]
     return [round(i * (n - 1) / (k - 1)) for i in range(k)]
+
+
+def _outward(start: float, end: float, size: int) -> tuple[int, int]:
+    # 先舍掉浮点误差（0.3 × 10 算出来是 3.0000000000000004），免得向外多取一个像素；
+    # 比例再小也至少取一个像素
+    a = math.floor(round(start * size, 6))
+    b = math.ceil(round(end * size, 6))
+    return a, max(b, a + 1)
 
 
 def _second(text: str) -> int | None:

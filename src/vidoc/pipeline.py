@@ -19,7 +19,7 @@ from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe import step as probe_step
 from vidoc.split.probe.impl import local_file
 from vidoc.watch.detail import step as detail_step
-from vidoc.watch.detail.core import Spec
+from vidoc.watch.detail.core import Crop, Spec
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.grid import step as grid_step
 from vidoc.watch.index import contract as index_contract
@@ -111,9 +111,11 @@ def prepared(workdir: Path) -> bool:
     return (workdir / frames_contract.FILE).exists()
 
 
-def take(video: Path, workdir: Path, specs: list[Spec]) -> list[detail_step.Taken]:
+def take(
+    video: Path, workdir: Path, specs: list[Spec], crop: Crop | None
+) -> list[detail_step.Taken]:
     """vidoc frame：从原视频取细节。不记增量戳：同样的请求再取一次就是覆盖同一个文件。"""
-    return detail_step.run(workdir, video, specs)
+    return detail_step.run(workdir, video, specs, crop)
 
 
 @functools.cache

@@ -11,7 +11,8 @@ from PIL import Image
 
 from tests.conftest import MakeVideo, only_video
 from vidoc.cli import main
-from vidoc.sheet.layout import LIMITS
+from vidoc.sheet import draw
+from vidoc.sheet.layout import LIMITS, fit
 
 
 def _decoded(video: Path, index: int) -> np.ndarray:
@@ -71,24 +72,78 @@ def test_spans_take_every_frame_or_spread_thirty_evenly(
     assert desc == "0:00.50 至 0:00.76，共 9 帧，全取"
 
 
-def test_rotated_video_frames_come_out_upright(
-    make_video: MakeVideo, vidoc_home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.fixture
+def rotated(make_video: MakeVideo, tmp_path: Path) -> tuple[Path, Path]:
+    """存成 320×180、带 90° 旋转信息的视频，和 ffmpeg 转正后的最后一帧（180×320）。"""
     base = make_video(
         "base.mp4", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=1",
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
     )  # fmt: skip
-    rotated = make_video("rot.mp4", "-display_rotation", "90", "-i", str(base), "-c", "copy")
-    expected = tmp_path / "upright.png"
+    video = make_video("rot.mp4", "-display_rotation", "90", "-i", str(base), "-c", "copy")
+    upright = tmp_path / "upright.png"
     subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(rotated), "-vf", "select=eq(n\\,9)", "-frames:v", "1",
-         str(expected)],
+        ["ffmpeg", "-v", "error", "-i", str(video), "-vf", "select=eq(n\\,9)", "-frames:v", "1",
+         str(upright)],
         check=True,
     )  # fmt: skip
-    assert main(["frame", str(rotated), "0:00.9"]) == 0
+    return video, upright
+
+
+def test_rotated_video_frames_come_out_upright(
+    rotated: tuple[Path, Path], vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    video, upright = rotated
+    assert main(["frame", str(video), "0:00.9"]) == 0
     _, path = _taken(capsys.readouterr().out)["0:00.9"]
     assert Image.open(path).size == (180, 320)
-    assert np.abs(_pixels(path) - _pixels(expected)).mean() < 4
+    assert np.abs(_pixels(path) - _pixels(upright)).mean() < 4
+
+
+def test_crop_takes_that_part_of_the_full_size_frame(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """裁的是原画面：单帧按原尺寸裁出，和没裁的那张对应的一块一样，也不覆盖它。"""
+    assert main(["frame", str(plain_mp4), "0:00.9"]) == 0
+    _, whole = _taken(capsys.readouterr().out)["0:00.9"]
+    assert main(["frame", str(plain_mp4), "0:00.9", "--crop", "0.25,0.5,0.75,1"]) == 0
+    desc, part = _taken(capsys.readouterr().out)["0:00.9"]
+    assert desc == "0:00.90，裁 (80,120)–(240,240)，160×120 像素"
+    assert part.name == "t00000900_c80-120-240-240.jpg"
+    assert whole.exists()
+    assert Image.open(part).size == (160, 120)
+    assert np.abs(_pixels(part) - _decoded(plain_mp4, 27)[120:240, 80:240]).mean() < 4
+
+
+def test_crop_is_measured_on_the_upright_frame(
+    rotated: tuple[Path, Path], vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """agent 在缩略图上看位置，缩略图是转正的：比例按转正后的画面算。"""
+    video, upright = rotated
+    assert main(["frame", str(video), "0:00.9", "--crop", "0,0,1,0.5"]) == 0
+    _, path = _taken(capsys.readouterr().out)["0:00.9"]
+    assert Image.open(path).size == (180, 160)
+    assert np.abs(_pixels(path) - _pixels(upright)[:160]).mean() < 4
+
+
+def test_a_cropped_span_is_laid_out_by_the_part(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["frame", str(plain_mp4), "0:00..0:01", "--crop", "0,0,0.25,1"]) == 0
+    desc, path = _taken(capsys.readouterr().out)["0:00..0:01"]
+    assert desc == "0:00.00 至 0:00.96，共 30 帧，全取，裁 (0,0)–(80,240)，80×240 像素"
+    assert path.name == "r00000000-00001000_c0-0-80-240.jpg"
+    # 格子按裁出来的那块排（高宽比 3），不按整幅画面（3:4）
+    layout = fit(30, 240 / 80, LIMITS, label_h=draw.label_height(1))
+    assert Image.open(path).size == (layout.width, layout.height)
+
+
+@pytest.mark.parametrize("crop", ["0.5,0.2,0.4,0.9", "0,0,1", "0,0,1,2"])
+def test_unreadable_crops_fail_before_any_work(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str], crop: str
+) -> None:
+    assert main(["frame", str(plain_mp4), "0:01", "--crop", crop]) == 2
+    assert "--crop" in capsys.readouterr().err
+    assert not (vidoc_home / "videos").exists()
 
 
 def test_unreadable_specs_fail_before_any_work(

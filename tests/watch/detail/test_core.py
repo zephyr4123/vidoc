@@ -3,13 +3,18 @@ from itertools import pairwise
 import pytest
 
 from vidoc.watch.detail.core import (
+    CROP_EXAMPLE,
     MAX_SPAN_FRAMES,
+    Box,
     Cell,
+    Crop,
     Instant,
     Kept,
     Span,
     SpecError,
     parse,
+    parse_crop,
+    pixels,
     resolve,
     sample,
 )
@@ -100,3 +105,40 @@ def test_sample_takes_all_when_few_and_spreads_evenly_when_many() -> None:
         assert (picks[0], picks[-1]) == (0, n - 1)  # 首尾都取
         gaps = {b - a for a, b in pairwise(picks)}
         assert min(gaps) >= 1 and max(gaps) - min(gaps) <= 1  # 等距
+
+
+@pytest.mark.parametrize(
+    ("text", "crop"),
+    [
+        ("0.2,0.37,0.91,0.85", Crop(0.2, 0.37, 0.91, 0.85)),
+        ("0,0,1,1", Crop(0, 0, 1, 1)),
+        (".5,.5,1.0,1", Crop(0.5, 0.5, 1, 1)),
+        ("0.1, 0.2, 0.3, 0.4", Crop(0.1, 0.2, 0.3, 0.4)),
+    ],
+)
+def test_crop_is_written_as_fractions_of_the_upright_frame(text: str, crop: Crop) -> None:
+    assert parse_crop(text) == crop
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "0.2,0.3,0.4", "0.2,0.3,0.4,0.5,0.6", "a,b,c,d", "-0.1,0,1,1", "0,0,1.2,1",
+     "nan,0,1,1", "0,0,inf,1", "1e-1,0,1,1", "20,37,91,85"],
+)  # fmt: skip
+def test_unreadable_crops_say_how_to_write_them(text: str) -> None:
+    with pytest.raises(SpecError, match=f"--crop.*{CROP_EXAMPLE}"):
+        parse_crop(text)
+
+
+@pytest.mark.parametrize("text", ["0.5,0,0.5,1", "0.6,0,0.4,1", "0,0.9,1,0.1"])
+def test_a_crop_has_room_inside(text: str) -> None:
+    with pytest.raises(SpecError, match="左要小于右、上要小于下"):
+        parse_crop(text)
+
+
+def test_crop_rounds_outward_to_whole_pixels() -> None:
+    assert pixels(Crop(0.2, 0.37, 0.91, 0.85), 1080, 1920) == Box(216, 710, 983, 1632)
+    assert pixels(Crop(0, 0, 1, 1), 320, 240) == Box(0, 0, 320, 240)
+    # 浮点误差不多算一像素：0.3 × 10 算出来是 3.0000000000000004
+    assert pixels(Crop(0.1, 0.1, 0.3, 0.3), 10, 10) == Box(1, 1, 3, 3)
+    assert Box(216, 710, 983, 1632).size == (767, 922)

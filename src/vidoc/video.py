@@ -70,6 +70,14 @@ def upright(
     return np.ascontiguousarray(np.rot90(rgb, k=rotation // 90), dtype=np.uint8)
 
 
+def resize(image: np.ndarray, width: int, height: int, interpolation: str = "AREA") -> np.ndarray:
+    """把 RGB 数组缩放到 width × height：从转正后的画面裁下一块后，再缩成格子用。"""
+    frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(image), format="rgb24")
+    return frame.reformat(
+        width=width, height=height, format="rgb24", interpolation=interpolation
+    ).to_ndarray()
+
+
 def _stream(container: av.container.InputContainer, stream_index: int) -> av.VideoStream:
     stream = container.streams[stream_index]
     if not isinstance(stream, av.VideoStream):
