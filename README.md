@@ -6,14 +6,16 @@ vidoc 是辅助工具，不限制 AI 怎么看：每张图、每一格都按编�
 
 ## 它产出什么
 
+一个视频一个目录，都在 `~/.vidoc/videos/` 下：
+
 ```text
-<作业目录>/
+~/.vidoc/videos/<视频名>-<指纹前 8 位>/
 |-- README.md          地图：AI 从这里开始，写明有哪些图、先看什么、花多少 token
 |-- main/              主线图：一格一秒（这一秒的最后一帧），一分钟放不下分几张
 |   `-- m0000-p1.jpg   | 0:00 | 0:01 | ... | 0:05 +3 | ... | 0:14 |
 |-- extra/             补充图：一秒一张，只有这一秒里画面又变过才有
 |   `-- m0000/s05.jpg  | 0:05-1 0:05.20 | 0:05-2 0:05.53 | 0:05-3 0:05.87 |
-`-- .vidoc/            程序自用，AI 不用看
+`-- .state/            程序自用，AI 不用看
 ```
 
 AI 按"地图 → 主线 → 补充 → 原视频"一层层看：主线图看懂视频讲了什么；编号带 `+N` 的秒，打开它的补充图看这一秒里怎么变的；要看清小字等细节，按编号和时间戳从原视频取那一帧。
@@ -24,29 +26,38 @@ AI 按"地图 → 主线 → 补充 → 原视频"一层层看：主线图看懂
 
 ## 安装
 
-需要 [uv](https://docs.astral.sh/uv/)。PyAV 自带 FFmpeg，不用另装。
+在源码目录里运行一次：
 
 ```bash
-uv sync
+sh install.sh
+```
+
+新开一个终端就有全局命令 `vidoc`。不需要先装别的：机器上有 uv 就拷一份私有的用，没有就自动下载；Python 也由它下载，不用系统的。程序、依赖和全部产物都在 `~/.vidoc/` 这一个目录里。
+
+```bash
+vidoc self update          # 升级：从安装时的源码目录重装
+vidoc self uninstall --yes # 卸载：删掉整个 ~/.vidoc/，去掉 shell 配置里加的 PATH
 ```
 
 ## 使用
 
 ```bash
-# 拆：取材、取帧、拼图、写地图
-uv run vidoc prepare 视频.mp4 --workdir out/
-
-# 验证：把 AI 看到的格子拼回视频，与原视频三栏并排对比
-uv run vidoc replay 视频.mp4 --workdir out/
+vidoc prepare 视频.mp4     # 处理视频，打印给 AI 的地图 README.md 的路径
+vidoc replay 视频.mp4      # 验证：把 AI 看到的格子拼回视频，与原视频三栏并排对比
+vidoc list                 # 处理过哪些视频、各占多少、地图在哪
+vidoc rm <名字>            # 删掉一个视频的产物（名字见 vidoc list），原视频不动
+vidoc clean --yes          # 删掉全部视频的产物
 ```
 
-- 产物在 `--workdir`（默认是用户缓存目录下按视频指纹分的目录），交给 AI 时让它先读里面的 `README.md`。`replay/compare.mp4` 是对比视频，`replay/worst_*.jpg` 是还原最差的时刻，只有跑 `replay` 才有。
+- 交给 AI 时，让它先读 `vidoc prepare` 打印出的 `README.md`。
 - `--budget` 调断点预算，默认 3000；越小留的帧越多、越贵。
-- 再跑一次时，输入、参数和代码都没变的步骤会跳过。
+- 同一个视频（按内容认，改名也认得）再跑一次时，输入、参数和代码都没变的步骤会跳过。
 
 只接受本地 MP4（至少一路视频流）；网络视频请先自己下载、转成 MP4。
 
 ## 开发
+
+仓库里用 `uv run vidoc …` 跑当前代码；改完想让全局命令也用上，运行 `vidoc self update`。
 
 ```bash
 uv run pytest            # 测试（需要系统装有 ffmpeg，用来现场合成测试视频）
