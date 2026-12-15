@@ -1,5 +1,6 @@
-"""步骤顺序（写死）与增量判断：输入指纹、参数、实现都没变的步骤直接跳过。"""
+"""步骤顺序（写死）与增量判断：输入指纹、参数、实现、代码都没变的步骤直接跳过。"""
 
+import functools
 import hashlib
 import json
 import logging
@@ -7,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import vidoc
 from vidoc import workspace
 from vidoc.split.frames import contract as frames_contract
 from vidoc.split.frames import step as frames_step
@@ -89,8 +91,25 @@ def run(video: Path, workdir: Path | None, budget: int, until: str) -> Path:
     return workdir
 
 
+@functools.cache
+def code_fingerprint() -> str:
+    """vidoc 全部源码的指纹。
+
+    任何代码改动都让所有步骤重跑：宁可多跑，也不拿旧代码的产物冒充新代码的。
+    只按单步的源码算不够，步骤还依赖共享的编号规则、契约读写等代码。
+    """
+    root = Path(vidoc.__file__).parent
+    h = hashlib.sha256()
+    for path in sorted(root.rglob("*.py")):
+        h.update(path.relative_to(root).as_posix().encode())
+        h.update(path.read_bytes())
+    return h.hexdigest()
+
+
 def _stamp(workdir: Path, step: Step, video_fp: str) -> str:
     inputs = {"video": video_fp}
     for name in step.inputs:
         inputs[name] = hashlib.sha256((workdir / name).read_bytes()).hexdigest()
-    return json.dumps({"inputs": inputs, "impl": step.impl}, sort_keys=True, indent=2)
+    return json.dumps(
+        {"inputs": inputs, "impl": step.impl, "code": code_fingerprint()}, sort_keys=True, indent=2
+    )

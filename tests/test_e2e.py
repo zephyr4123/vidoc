@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from tests.conftest import MakeVideo
+from vidoc import pipeline
 from vidoc.cli import main
 
 
@@ -91,6 +92,19 @@ def test_rerun_skips_unchanged_steps_and_budget_reruns_frames(
     assert (work / "frames.json").stat().st_mtime_ns != mtimes["frames.json"]
     assert (work / "sheets.json").stat().st_mtime_ns != mtimes["sheets.json"]
     assert all(s["breaks"] == [] for s in _read(work / "frames.json")["seconds"])
+
+
+def test_code_change_reruns_every_step(
+    flash_mp4: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """实现名没变、代码变了，也必须重跑：否则改完代码看到的还是旧产物。"""
+    work = tmp_path / "work"
+    assert main(["prepare", str(flash_mp4), "--workdir", str(work)]) == 0
+    outputs = ("source.json", "frames.json", "sheets.json")
+    mtimes = {f: (work / f).stat().st_mtime_ns for f in outputs}
+    monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "改过的代码")
+    assert main(["prepare", str(flash_mp4), "--workdir", str(work)]) == 0
+    assert all((work / f).stat().st_mtime_ns != mtimes[f] for f in outputs)
 
 
 def test_rotated_video_is_turned_upright(make_video: MakeVideo, tmp_path: Path) -> None:
