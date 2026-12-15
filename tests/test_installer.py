@@ -134,7 +134,8 @@ def test_install_tells_how_to_hand_the_skill_to_an_agent(
     capsys: pytest.CaptureFixture[str],
 ) -> None:  # fmt: skip
     assert main(["install", "--from", str(source)]) == 0
-    assert "vidoc skill" in capsys.readouterr().out
+    # 写成命令：只说"运行 vidoc skill"，实测 agent 当成去找一份叫 vidoc 的 skill
+    assert "运行命令 `vidoc skill`，按它的提示" in capsys.readouterr().out
 
 
 def test_skill_without_a_dir_shows_the_guide_and_how_to_link_it(

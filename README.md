@@ -40,7 +40,7 @@ vidoc update               # 升级：从安装时的源码目录重装
 vidoc uninstall --yes      # 卸载：删掉整个 ~/.vidoc/，去掉 shell 配置里加的 PATH 和 skill 软链
 ```
 
-想让 AI agent（Claude Code、Codex、Antigravity 等）遇到视频就自动想到用 vidoc，对它说：**运行 vidoc skill，把 vidoc 装成你的全局 skill。** 它会判断自己的 skill 目录在哪，运行 `vidoc skill <目录>` 建一个软链；vidoc 记下这个软链，卸载时一并删掉。
+想让 AI agent（Claude Code、Codex、Antigravity 等）遇到视频就自动想到用 vidoc，对它说：**运行命令 `vidoc skill`，按它的提示把 vidoc 装成你的全局 skill。** 它会判断自己的 skill 目录在哪，运行 `vidoc skill <目录>` 建一个软链；vidoc 记下这个软链，卸载时一并删掉。
 
 ## 使用
 

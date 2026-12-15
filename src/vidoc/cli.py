@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="vidoc",
         description="把视频拆成按秒归属的缩略图和一份地图，帮 AI 又快又省地看懂视频。"
-        "程序和产物都在 ~/.vidoc/ 里。AI agent 怎么用：运行 vidoc skill。",
+        "程序和产物都在 ~/.vidoc/ 里。AI agent 怎么用：运行命令 vidoc skill。",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in [
@@ -276,7 +276,8 @@ def _install(root: Path, source: Path | None) -> int:
     print(f"装好了：{command}（程序和产物都在 {root}）")
     if source:
         print(
-            "想让 AI agent 自动想到用 vidoc，对它说：运行 vidoc skill，把 vidoc 装成你的全局 skill"
+            "想让 AI agent 自动想到用 vidoc，对它说："
+            "运行命令 `vidoc skill`，按它的提示把 vidoc 装成你的全局 skill"
         )
     return 0
 

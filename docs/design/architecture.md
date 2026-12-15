@@ -200,7 +200,7 @@ vidoc frame <视频> <取什么>... [-v]
 - **装进哪里由 agent 判断**：客户端的 skill 目录各家不同，agent 最清楚自己在哪个客户端；vidoc 不为任何客户端写死位置，多一种客户端不用改代码。
 - **由 vidoc 建软链，不让 agent 自己 `ln -s`**：记了账，卸载时才删得干净，不在客户端里留下指向不存在文件的软链。
 - **不误伤**：客户端的目录本身不在（多半是猜错了）就不建；目录里已有不是 vidoc 建的同名项就不动、报错；卸载只删记录里仍指向 vidoc skill 的软链，用户换成了自己的东西就不碰。
-- **怎么触发**：`vidoc install` 装完提示"想让 AI agent 自动想到用 vidoc，对它说：运行 vidoc skill，把 vidoc 装成你的全局 skill"；`vidoc --help` 也指向 `vidoc skill`。
+- **怎么触发**：`vidoc install` 装完提示"想让 AI agent 自动想到用 vidoc，对它说：运行命令 `vidoc skill`，按它的提示把 vidoc 装成你的全局 skill"。写成命令：只说"运行 vidoc skill"，实测 agent 当成去找一份叫 vidoc 的 skill（见 8.1）；`vidoc --help` 也指向 `vidoc skill`。
 
 ## 2. 架构风格：以文件为契约的流水线
 
