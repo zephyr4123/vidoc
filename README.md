@@ -10,7 +10,7 @@ vidoc 是辅助工具，不限制 AI 怎么看：每张图、每一格都按编�
 
 ```text
 ~/.vidoc/videos/<视频名>-<指纹前 8 位>/
-|-- README.md          地图：AI 从这里开始，写明有哪些图、先看什么
+|-- README.md          地图：AI 从这里开始，只写这个视频的事实：有哪些图、在哪、原视频在哪
 |-- main/              主线图：一格一秒（这一秒的最后一帧），一分钟放不下分几张
 |   `-- m0000-p1.jpg   | 0:00 | 0:01 | ... | 0:05 +3 | ... | 0:14 |
 |-- extra/             补充图：一秒一张，只有这一秒里画面又变过才有
@@ -19,7 +19,7 @@ vidoc 是辅助工具，不限制 AI 怎么看：每张图、每一格都按编�
 `-- .state/            程序自用，AI 不用看
 ```
 
-AI 按"地图 → 主线 → 补充 → 细节"一层层看：主线图看懂视频讲了什么；编号带 `+N` 的秒，打开它的补充图看这一秒里怎么变的；要看清小字、转场等细节，用 `vidoc frame` 按格子编号或时间从原视频取原尺寸画面。
+AI 按"地图 → 主线 → 补充 → 细节"一层层看，读法写在全局一份的 skill 里（`~/.vidoc/skill/SKILL.md`），地图开头指过去：主线图看懂视频讲了什么；编号带 `+N` 的秒，打开它的补充图看这一秒里怎么变的；要看清小字、转场等细节，用 `vidoc frame` 按格子编号或时间从原视频取原尺寸画面。
 
 缩略图只负责主线和大致轮廓：每格 200 像素宽，标题、按钮这类大字看得清，竖屏每分钟约 6000 token。
 
@@ -37,8 +37,10 @@ sh install.sh
 
 ```bash
 vidoc update               # 升级：从安装时的源码目录重装
-vidoc uninstall --yes      # 卸载：删掉整个 ~/.vidoc/，去掉 shell 配置里加的 PATH
+vidoc uninstall --yes      # 卸载：删掉整个 ~/.vidoc/，去掉 shell 配置里加的 PATH 和 skill 软链
 ```
+
+想让 AI agent（Claude Code、Codex、Antigravity 等）遇到视频就自动想到用 vidoc，对它说：**运行 vidoc skill，把 vidoc 装成你的全局 skill。** 它会判断自己的 skill 目录在哪，运行 `vidoc skill <目录>` 建一个软链；vidoc 记下这个软链，卸载时一并删掉。
 
 ## 使用
 
@@ -52,7 +54,7 @@ vidoc rm <名字>            # 删掉一个视频的产物（名字见 vidoc lis
 vidoc clean --yes          # 删掉全部视频的产物
 ```
 
-- 交给 AI 时，让它先读 `vidoc prepare` 打印出的 `README.md`。
+- 交给 AI 时，让它先读 `vidoc prepare` 打印出的 `README.md`；没装 skill 的 agent 也能顺着地图开头那一行找到读法。
 - `--budget` 调断点预算，默认 3000；越小留的帧越多、越贵。
 - 同一个视频（按内容认，改名也认得）再跑一次时，输入、参数和代码都没变的步骤会跳过。
 
