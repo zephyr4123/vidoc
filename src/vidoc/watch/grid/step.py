@@ -10,9 +10,13 @@ from pathlib import Path
 
 from vidoc import contract_io
 from vidoc.split.frames import contract as frames_contract
+from vidoc.timeline.ids import timestamp
 from vidoc.watch.grid import contract as out
 from vidoc.watch.grid.core import Layout, Limits, fit, positions, tokens
 from vidoc.watch.grid.impl import pillow_sheet
+
+# 一格：编号、帧号、时间戳、标签各行
+Entry = tuple[str, int, int, tuple[str, ...]]
 
 log = logging.getLogger(__name__)
 
@@ -31,13 +35,17 @@ def run(workdir: Path) -> out.Sheets:
 
     started = time.perf_counter()
     aspect = frames.height / frames.width
-    main = fit(SECONDS_PER_SHEET, aspect, LIMITS)
+    # 主图每格一行标签"0:05 +3"；补充图每格两行：编号和精确时间
+    main = fit(SECONDS_PER_SHEET, aspect, LIMITS, label_h=pillow_sheet.label_height(1))
+    second_label_h = pillow_sheet.label_height(2)
     sheets: list[out.Sheet] = []
+    cells: list[Entry]
     for minute, group in groupby(frames.seconds, key=lambda s: s.second // SECONDS_PER_SHEET):
         seconds = list(group)
-        layout = Layout(main.cols, math.ceil(len(seconds) / main.cols), main.cell_w, main.cell_h)
+        rows = math.ceil(len(seconds) / main.cols)
+        layout = Layout(main.cols, rows, main.cell_w, main.cell_h, main.label_h)
         cells = [
-            (s.id, s.frame, s.ms, (s.id, f"+{len(s.breaks)}") if s.breaks else (s.id,))
+            (s.id, s.frame, s.ms, (f"{s.id} +{len(s.breaks)}" if s.breaks else s.id,))
             for s in seconds
         ]
         sheets.append(
@@ -46,8 +54,10 @@ def run(workdir: Path) -> out.Sheets:
         for s in seconds:
             if not s.breaks:
                 continue
-            layout = fit(len(s.breaks), aspect, LIMITS, max_cell_w=main.cell_w)
-            cells = [(b.id, b.frame, b.ms, (b.id, f"{b.ms / 1000:.2f}s")) for b in s.breaks]
+            layout = fit(
+                len(s.breaks), aspect, LIMITS, max_cell_w=main.cell_w, label_h=second_label_h
+            )
+            cells = [(b.id, b.frame, b.ms, (b.id, timestamp(b.ms))) for b in s.breaks]
             sheets.append(
                 _draw(
                     "second",
@@ -81,7 +91,7 @@ def _draw(
     index: int,
     file: str,
     layout: Layout,
-    cells: Sequence[tuple[str, int, int, tuple[str, ...]]],
+    cells: Sequence[Entry],
     source_dir: Path,
     sheet_dir: Path,
 ) -> out.Sheet:
@@ -90,7 +100,8 @@ def _draw(
         layout.width,
         layout.height,
         layout.cell_w,
-        layout.cell_h,
+        layout.image_h,
+        layout.label_h,
         [
             pillow_sheet.Placed(source_dir / frames_contract.image_name(frame), x, y, labels)
             for (_, frame, _, labels), (x, y) in zip(cells, pos, strict=True)
@@ -105,7 +116,15 @@ def _draw(
         height=layout.height,
         tokens=tokens(layout.width, layout.height),
         cells=[
-            out.Cell(id=cid, frame=frame, ms=ms, x=x, y=y, w=layout.cell_w, h=layout.cell_h)
+            out.Cell(
+                id=cid,
+                frame=frame,
+                ms=ms,
+                x=x,
+                y=y + layout.label_h,
+                w=layout.cell_w,
+                h=layout.image_h,
+            )
             for (cid, frame, ms, _), (x, y) in zip(cells, pos, strict=True)
         ],
     )

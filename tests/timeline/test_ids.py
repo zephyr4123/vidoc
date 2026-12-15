@@ -1,6 +1,6 @@
 import pytest
 
-from vidoc.timeline.ids import break_id, second_id
+from vidoc.timeline.ids import break_id, second_id, timestamp
 
 
 @pytest.mark.parametrize(
@@ -20,3 +20,16 @@ def test_break_id_carries_its_second() -> None:
 def test_invalid_numbers_are_rejected(second: int, n: int) -> None:
     with pytest.raises(ValueError):
         break_id(second, n)
+
+
+@pytest.mark.parametrize(
+    ("ms", "expected"),
+    [(0, "0:00.00"), (5200, "0:05.20"), (60083, "1:00.08"), (3725999, "1:02:05.99")],
+)
+def test_timestamp_uses_the_same_clock_as_ids(ms: int, expected: str) -> None:
+    assert timestamp(ms) == expected
+
+
+def test_timestamp_rejects_negative_time() -> None:
+    with pytest.raises(ValueError):
+        timestamp(-1)

@@ -52,3 +52,13 @@ def test_tokens_follow_pixel_area() -> None:
 def test_invalid_counts_are_rejected() -> None:
     with pytest.raises(ValueError):
         fit(0, 1.0, LIMITS)
+
+
+@pytest.mark.parametrize("aspect", [16 / 9, 9 / 16])
+def test_label_strip_sits_above_the_picture_without_squashing_it(aspect: float) -> None:
+    layout = fit(60, aspect, LIMITS, label_h=16)
+    assert layout.label_h == 16
+    assert layout.cell_h == layout.image_h + 16
+    assert abs(layout.image_h / layout.cell_w - aspect) < 0.05
+    assert layout.height <= LIMITS.max_edge
+    assert layout.width * layout.height <= LIMITS.max_pixels

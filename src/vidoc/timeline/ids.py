@@ -17,3 +17,11 @@ def break_id(second: int, n: int) -> str:
     if n < 1:
         raise ValueError(f"断点序号从 1 开始：{n}")
     return f"{second_id(second)}-{n}"
+
+
+def timestamp(ms: int) -> str:
+    """精确时间，和秒的编号同一种写法：`1:00.08` 是第 1:00 秒里的 0.08 秒处。"""
+    if ms < 0:
+        raise ValueError(f"时间不能为负：{ms}")
+    second, rest = divmod(ms, 1000)
+    return f"{second_id(second)}.{rest // 10:02d}"

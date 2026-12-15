@@ -18,10 +18,17 @@ class Limits:
 
 @dataclass(frozen=True)
 class Layout:
+    """一格 = 上方的标签栏（高 label_h）+ 下方的画面；标签不压在画面上。"""
+
     cols: int
     rows: int
     cell_w: int
     cell_h: int
+    label_h: int = 0
+
+    @property
+    def image_h(self) -> int:
+        return self.cell_h - self.label_h
 
     @property
     def width(self) -> int:
@@ -32,8 +39,13 @@ class Layout:
         return self.rows * self.cell_h
 
 
-def fit(n: int, aspect: float, limits: Limits, max_cell_w: int | None = None) -> Layout:
-    """n 格、每格高宽比 aspect，在上限之内取每格最大的排法；max_cell_w 限制每格不超过这个宽度。"""
+def fit(
+    n: int, aspect: float, limits: Limits, max_cell_w: int | None = None, label_h: int = 0
+) -> Layout:
+    """n 格、画面高宽比 aspect，在上限之内取每格最大的排法。
+
+    max_cell_w 限制每格不超过这个宽度；label_h 是每格画面上方标签栏的高度。
+    """
     if n < 1:
         raise ValueError(f"格数必须为正：{n}")
     if aspect <= 0:
@@ -49,13 +61,14 @@ def fit(n: int, aspect: float, limits: Limits, max_cell_w: int | None = None) ->
         if max_cell_w is not None:
             w = min(w, max_cell_w)
         cell_w = max(_MIN_CELL, math.floor(w))
-        cell_h = max(_MIN_CELL, round(cell_w * aspect))
+        cell_h = max(_MIN_CELL, round(cell_w * aspect)) + label_h
+        # 上面的估算没算标签栏，这里逐像素收到上限之内
         while cell_w > _MIN_CELL and (
             rows * cell_h > limits.max_edge or cols * cell_w * rows * cell_h > limits.max_pixels
         ):
             cell_w -= 1
-            cell_h = max(_MIN_CELL, round(cell_w * aspect))
-        layout = Layout(cols, rows, cell_w, cell_h)
+            cell_h = max(_MIN_CELL, round(cell_w * aspect)) + label_h
+        layout = Layout(cols, rows, cell_w, cell_h, label_h)
         if best is None or _better(layout, best, n):
             best = layout
     assert best is not None

@@ -47,7 +47,7 @@ def test_flash_becomes_a_break_of_its_second_and_replays(flash_mp4: Path, tmp_pa
 
     sheets = _read(work / "sheets.json")
     files = {s["file"] for s in sheets["sheets"]}
-    assert "m0000.jpg" in files and "s000001.jpg" in files
+    assert "m0000.jpg" in files and "m0000-s01.jpg" in files
     minute = next(s for s in sheets["sheets"] if s["kind"] == "minute")
     assert [c["id"] for c in minute["cells"]] == ["0:00", "0:01", "0:02", "0:03"]
 
@@ -55,6 +55,23 @@ def test_flash_becomes_a_break_of_its_second_and_replays(flash_mp4: Path, tmp_pa
     assert report["frame_count"] == 120
     with av.open(str(work / "replay" / "compare.mp4")) as c:
         assert sum(1 for _ in c.decode(video=0)) == 120
+
+
+def test_labels_do_not_cover_the_picture(plain_mp4: Path, tmp_path: Path) -> None:
+    """格子里记的画面区域，必须和那一帧缩小后的样子一致：编号标签不能压在画面上。
+
+    只比亮度：彩色测试图的色度在 JPEG 下误差本来就大，白字黑底的标签主要体现在亮度上。
+    """
+    work = tmp_path / "work"
+    assert main(["prepare", str(plain_mp4), "--workdir", str(work)]) == 0
+    for sheet in _read(work / "sheets.json")["sheets"]:
+        image = Image.open(work / "sheets" / sheet["file"]).convert("L")
+        for c in sheet["cells"]:
+            shown = image.crop((c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]))
+            frame = Image.open(work / "frames" / f"f{c['frame']:07d}.jpg").convert("L")
+            expected = frame.resize((c["w"], c["h"]), Image.Resampling.LANCZOS)
+            diff = np.abs(np.asarray(shown, np.int16) - np.asarray(expected, np.int16))
+            assert np.percentile(diff, 99) < 40, f"{sheet['file']} {c['id']} 的画面被遮挡"
 
 
 def test_rerun_skips_unchanged_steps_and_budget_reruns_frames(

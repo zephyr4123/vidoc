@@ -17,7 +17,9 @@ def minute_file(minute: int) -> str:
 
 
 def second_file(second: int) -> str:
-    return f"s{second:06d}.jpg"
+    """补充图挂在所属分钟的主图下面：`m0001-s14.jpg` 是主图 m0001 里 1:14 那一格的补充图。"""
+    minute, rest = divmod(second, 60)
+    return f"{minute_file(minute).removesuffix('.jpg')}-s{rest:02d}.jpg"
 
 
 class Cell(BaseModel):
