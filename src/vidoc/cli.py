@@ -6,11 +6,10 @@
 
 import argparse
 import logging
-import subprocess
 import sys
 from pathlib import Path
 
-from vidoc import contract_io, pipeline, workspace
+from vidoc import contract_io, installer, pipeline, workspace
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.timeline.ids import timestamp
@@ -42,11 +41,11 @@ def main(argv: list[str] | None = None) -> int:
     rm.add_argument("names", nargs="+", metavar="NAME")
     clean = sub.add_parser("clean", help="删掉全部视频的产物；不加 --yes 只列出会删什么")
     clean.add_argument("--yes", action="store_true", help="确认删除")
-    me = sub.add_parser(
-        "self", help="vidoc 自己：update 升级，uninstall 卸载（删掉整个 ~/.vidoc/）"
-    )
-    me.add_argument("action", choices=["update", "uninstall"])
-    me.add_argument("--yes", action="store_true", help="确认卸载")
+    inst = sub.add_parser("install", help="把 vidoc 装进 ~/.vidoc/；通常由安装命令 install.sh 调用")
+    inst.add_argument("--from", dest="source", type=Path, required=True, help="vidoc 源码目录")
+    sub.add_parser("update", help="从安装时的源码重装 vidoc")
+    un = sub.add_parser("uninstall", help="删掉整个 ~/.vidoc/（程序和全部产物），去掉 PATH")
+    un.add_argument("--yes", action="store_true", help="确认卸载")
     args = parser.parse_args(argv)
 
     root = workspace.home()
@@ -59,8 +58,10 @@ def main(argv: list[str] | None = None) -> int:
             return _rm(root, args.names)
         case "clean":
             return _clean(root, args.yes)
+        case "install" | "update":
+            return _install(root, args.source if args.command == "install" else None)
         case _:
-            return _self(root, args.action, args.yes)
+            return _uninstall(root, args.yes)
 
 
 def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) -> int:
@@ -176,20 +177,41 @@ def _clean(root: Path, yes: bool) -> int:
     return 0
 
 
-def _self(root: Path, action: str, yes: bool) -> int:
-    """升级、卸载都交给装在 ~/.vidoc/ 里的 install.sh：安装逻辑只有那一份。"""
-    installer = root / workspace.INSTALLER
-    if not installer.is_file():
-        print(f"vidoc 还没装到 {root}：在 vidoc 源码目录里运行 sh install.sh", file=sys.stderr)
+def _install(root: Path, source: Path | None) -> int:
+    """source 为 None 时是升级：从安装时记下的源码重装。"""
+    if source:
+        print("安装 vidoc 和依赖（首次要下载 Python，约一分钟）...")
+    else:
+        print("升级 vidoc：从安装时的源码重装...")
+    try:
+        command = installer.install(root, source) if source else installer.update(root)
+    except installer.InstallError as e:
+        print(e, file=sys.stderr)
         return 1
-    if action == "uninstall" and not yes:
+    rc = installer.shell_rc()
+    bin_dir = command.parent
+    if rc is None:
+        print(f'没认出你的 shell，请把这一行加进它的配置：export PATH="{bin_dir}:$PATH"')
+    elif installer.add_path(rc, bin_dir):
+        print(f"已在 {rc} 加上 PATH；新开一个终端生效")
+    print(f"装好了：{command}（程序和产物都在 {root}）")
+    return 0
+
+
+def _uninstall(root: Path, yes: bool) -> int:
+    if not yes:
         dirs = workspace.video_dirs(root)
         stored = _mb(sum(workspace.size(d) for d in dirs))
         print(f"会删掉整个 {root}：程序、依赖，以及 {len(dirs)} 个视频的产物（{stored}）；")
-        print("原视频不动。")
-        print("还会从 shell 配置里去掉 vidoc 加的 PATH。确认卸载：vidoc self uninstall --yes")
+        print("原视频不动，并从 shell 配置里去掉 vidoc 加的 PATH。确认卸载：vidoc uninstall --yes")
         return 1
-    return subprocess.run(["sh", str(installer), action], check=False).returncode
+    try:
+        installer.uninstall(root)
+    except installer.InstallError as e:
+        print(e, file=sys.stderr)
+        return 1
+    print(f"已卸载：删掉了 {root}，并去掉了 shell 配置里的 PATH")
+    return 0
 
 
 def _mb(size: int) -> str:

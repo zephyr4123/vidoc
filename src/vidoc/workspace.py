@@ -3,7 +3,6 @@
     ~/.vidoc/
     |-- bin/vidoc               全局命令，PATH 里只加这一个目录
     |-- env/                    程序本身：私有 uv、独立的 Python、vidoc 和依赖、下载缓存
-    |-- install.sh              安装、升级、卸载；vidoc self 命令也是调它
     |-- source                  从哪装的
     `-- videos/
         `-- <文件名>-<指纹前 8 位>/   一个视频的地图、主线图、补充图，程序自用的在 .state/
@@ -18,7 +17,6 @@ import shutil
 from pathlib import Path
 
 VIDEOS = "videos"
-INSTALLER = "install.sh"
 # 目录名里带的指纹位数：撞上的概率可以忽略；万一撞上，增量戳里有完整指纹，
 # 所有步骤会重跑，不会把两个视频的产物混在一起
 SHORT = 8

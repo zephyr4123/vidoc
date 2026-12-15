@@ -1,7 +1,6 @@
-"""端到端：~/.vidoc/ 里的产物怎么查、怎么删，vidoc 自己怎么升级、卸载。"""
+"""端到端：~/.vidoc/ 里的产物怎么查、怎么删。"""
 
 import shutil
-import stat
 from pathlib import Path
 
 import pytest
@@ -92,31 +91,3 @@ def test_bad_input_leaves_no_video_dir(
     assert list((vidoc_home / "videos").iterdir()) == []
     assert main(["prepare", str(tmp_path / "没有这个文件.mp4")]) == 2
     assert "找不到" in capsys.readouterr().err
-
-
-def _fake_installer(home: Path) -> Path:
-    """假的 install.sh：只把收到的参数记下来，验证 self 命令把活交给了它。"""
-    home.mkdir(parents=True, exist_ok=True)
-    script = home / "install.sh"
-    script.write_text(f'#!/bin/sh\necho "$@" > "{home}/called"\n', encoding="utf-8")
-    script.chmod(script.stat().st_mode | stat.S_IXUSR)
-    return home / "called"
-
-
-def test_self_update_and_uninstall_go_through_the_installed_script(
-    vidoc_home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    called = _fake_installer(vidoc_home)
-    assert main(["self", "update"]) == 0
-    assert called.read_text().strip() == "update"
-    assert main(["self", "uninstall"]) == 1, "卸载会删掉全部产物，不加 --yes 只说明会删什么"
-    assert str(vidoc_home) in capsys.readouterr().out
-    assert main(["self", "uninstall", "--yes"]) == 0
-    assert called.read_text().strip() == "uninstall"
-
-
-def test_self_commands_explain_how_to_install_when_not_installed(
-    vidoc_home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert main(["self", "update"]) == 1
-    assert "install.sh" in capsys.readouterr().err
