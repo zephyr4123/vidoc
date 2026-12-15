@@ -1,0 +1,71 @@
+[project]
+name = "vidoc"
+version = "0.1.0"
+description = "把视频拆成按秒归属的画面与文字，帮 AI agent 又快又省地看懂视频"
+authors = [
+    { name = "Zephyr Huang" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "av>=19.1.0",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "platformdirs>=4.15.1",
+    "pydantic>=2.14.4",
+]
+
+[project.scripts]
+vidoc = "vidoc.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.18,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.17",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+# 中文注释与字符串里的全角标点是有意为之
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+# 架构规则（docs/design/architecture.md 第 1 节），违反即 CI 不过
+[tool.importlinter]
+root_package = "vidoc"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "依赖单向：cli -> pipeline -> watch -> split -> timeline"
+type = "layers"
+layers = ["vidoc.cli", "vidoc.pipeline", "vidoc.watch", "vidoc.split", "vidoc.timeline"]
+
+[[tool.importlinter.contracts]]
+name = "步骤之间只通过对方的 contract 交接"
+type = "independence"
+modules = ["vidoc.split.probe", "vidoc.split.frames", "vidoc.watch.grid", "vidoc.watch.replay"]
+ignore_imports = ["vidoc.** -> vidoc.*.*.contract"]
+
+[[tool.importlinter.contracts]]
+name = "core 是纯逻辑：不读写文件、不调外部程序、不引第三方库"
+type = "forbidden"
+source_modules = ["vidoc.*.*.core"]
+forbidden_modules = ["av", "numpy", "PIL", "pydantic", "platformdirs", "os", "io", "pathlib", "shutil", "subprocess"]

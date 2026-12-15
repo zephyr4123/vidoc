@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: 安装 ffmpeg（测试里现场生成小视频）
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: uv sync --locked
+      - name: 格式
+        run: uv run ruff format --check .
+      - name: 代码检查
+        run: uv run ruff check .
+      - name: 类型检查
+        run: uv run mypy
+      - name: 架构依赖规则
+        run: uv run lint-imports
+      - name: 测试
+        run: uv run pytest

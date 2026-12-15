@@ -1,0 +1,33 @@
+"""按契约读写步骤的输出文件：写入前校验、原子落盘；读出时先查格式版本再校验。"""
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+
+class ContractError(Exception):
+    """作业目录里的文件不符合当前契约：版本过旧或内容损坏。"""
+
+
+def write[M: BaseModel](path: Path, model: M) -> None:
+    # 先写临时文件再改名，中断时不会留下半截文件被下游误读
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(model.model_dump_json(indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def read[M: BaseModel](path: Path, model: type[M]) -> M:
+    raw: Any = json.loads(path.read_text(encoding="utf-8"))
+    expected = model.model_fields["version"].default
+    found = raw.get("version") if isinstance(raw, dict) else None
+    if found != expected:
+        raise ContractError(
+            f"{path} 的格式版本是 {found}，当前要求 {expected}；删掉这个作业目录后重跑即可"
+        )
+    try:
+        return model.model_validate(raw)
+    except ValidationError as e:
+        raise ContractError(f"{path} 内容不符合契约：{e}") from e
