@@ -1,0 +1,102 @@
+from itertools import pairwise
+
+import pytest
+
+from vidoc.watch.detail.core import (
+    MAX_SPAN_FRAMES,
+    Cell,
+    Instant,
+    Kept,
+    Span,
+    SpecError,
+    parse,
+    resolve,
+    sample,
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "spec"),
+    [
+        ("0:05", Cell(5, 0)),
+        ("1:02:05", Cell(3725, 0)),
+        ("0:05-2", Cell(5, 2)),
+        ("1:02:05-12", Cell(3725, 12)),
+        ("0:17.5", Instant(17_500)),
+        ("0:05.0", Instant(5_000)),
+        ("1:02.25", Instant(62_250)),
+        ("0:17.123", Instant(17_123)),
+        ("0:14..0:16", Span(14_000, 16_000)),
+        ("0:14.2..0:14.7", Span(14_200, 14_700)),
+    ],
+)
+def test_four_ways_to_say_what_to_take(text: str, spec: object) -> None:
+    assert parse(text) == spec
+
+
+def test_a_cell_and_the_start_of_its_second_are_different_frames() -> None:
+    """`0:05` 是那一格（这一秒的最后一帧），`0:05.0` 是 5 秒整那一刻（这一秒的第一帧）。"""
+    assert parse("0:05") != parse("0:05.0")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "", "17.5", "0:5", "0:60", "1:60:00", "0:05-0", "0:05-", "0:05-x", "0:17.1234",
+        "0:05-1..0:06", "0:14..", "..0:16", "0:14...0:16", "abc", "-0:05", "0:１5",
+    ],
+)  # fmt: skip
+def test_unreadable_specs_say_how_to_write_them(text: str) -> None:
+    with pytest.raises(SpecError, match=r"0:05-2.*0:17\.5.*0:14\.\.0:16"):
+        parse(text)
+
+
+@pytest.mark.parametrize("text", ["0:16..0:14", "0:14..0:14"])
+def test_a_span_runs_forward(text: str) -> None:
+    with pytest.raises(SpecError, match="起点要早于终点"):
+        parse(text)
+
+
+# 3 秒的视频：第 0 秒两个断点，第 1 秒没有，第 2 秒一个
+KEPT = {0: Kept(966, (300, 600)), 1: Kept(1_966, ()), 2: Kept(2_966, (2_100,))}
+DURATION = 3_000
+
+
+def test_cells_become_the_time_of_their_frame() -> None:
+    assert resolve(Cell(0, 0), KEPT, DURATION) == Instant(966)
+    assert resolve(Cell(0, 2), KEPT, DURATION) == Instant(600)
+    assert resolve(Cell(2, 1), KEPT, DURATION) == Instant(2_100)
+
+
+def test_times_inside_the_video_pass_through() -> None:
+    assert resolve(Instant(0), KEPT, DURATION) == Instant(0)
+    assert resolve(Instant(3_000), KEPT, DURATION) == Instant(3_000)
+    assert resolve(Span(2_500, 3_000), KEPT, DURATION) == Span(2_500, 3_000)
+
+
+@pytest.mark.parametrize(
+    ("spec", "reason"),
+    [
+        (Cell(3, 0), "0:03：视频里没有这一秒，只有 0:00 到 0:02"),
+        (Cell(1, 1), "0:01-1：这一秒没有断点"),
+        (Cell(0, 3), "0:00-3：这一秒只有 2 个断点（0:00-1 到 0:00-2）"),
+        (Cell(2, 2), "0:02-2：这一秒只有 1 个断点（0:02-1）"),
+        (Instant(3_001), "0:03.00：超过视频时长 0:03.00"),
+        (Span(2_500, 3_500), "0:02.50..0:03.50：超过视频时长 0:03.00"),
+    ],
+)
+def test_specs_outside_the_video_say_what_exists(spec: Cell | Instant | Span, reason: str) -> None:
+    with pytest.raises(SpecError) as e:
+        resolve(spec, KEPT, DURATION)
+    assert str(e.value).startswith(reason)
+
+
+def test_sample_takes_all_when_few_and_spreads_evenly_when_many() -> None:
+    assert sample(5, MAX_SPAN_FRAMES) == [0, 1, 2, 3, 4]
+    assert sample(30, 30) == list(range(30))
+    for n in (31, 60, 120, 7_201):
+        picks = sample(n, 30)
+        assert len(picks) == 30
+        assert (picks[0], picks[-1]) == (0, n - 1)  # 首尾都取
+        gaps = {b - a for a, b in pairwise(picks)}
+        assert min(gaps) >= 1 and max(gaps) - min(gaps) <= 1  # 等距

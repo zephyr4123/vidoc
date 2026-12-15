@@ -30,8 +30,6 @@ log = logging.getLogger(__name__)
 SECONDS_PER_MINUTE = 60
 # 一格画面的宽度：竖屏一分钟约 6000 token，标题、按钮这类大字看得清
 CELL_W = 200
-# 缩小用 Lanczos：同样大小下字的边缘更清楚
-_RESAMPLE = "LANCZOS"
 
 # 一格：编号、帧号、时间戳、标签各行
 _Entry = tuple[str, int, int, tuple[str, ...]]
@@ -139,7 +137,9 @@ def _draw(source: probe_contract.Source, planned: list[_Planned], workdir: Path)
     with closing(video.frames(Path(source.path), source.video.index)) as decoded:
         for frame in decoded:
             for w, h in wanted.get(frame.index, ()):
-                thumbs[(frame.index, w, h)] = video.upright(frame.raw, rotation, w, h, _RESAMPLE)
+                thumbs[(frame.index, w, h)] = video.upright(
+                    frame.raw, rotation, w, h, draw.RESAMPLE
+                )
             while drawn < len(queue) and queue[drawn].last_frame <= frame.index:
                 _render(queue[drawn], thumbs, workdir)
                 for c in queue[drawn].sheet.cells:

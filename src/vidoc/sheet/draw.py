@@ -6,6 +6,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+# 缩小成格子用 Lanczos：同样大小下字的边缘更清楚（传给 video.upright）
+RESAMPLE = "LANCZOS"
+
+_QUALITY = 90
 _BACKGROUND = (24, 24, 24)
 _LABEL_FG = (255, 255, 255)
 _FONT_SIZE = 12
@@ -48,4 +52,10 @@ def render(
                 draw.text((3, 1 + i * _LINE_H), text, font=font, fill=_LABEL_FG)
             sheet.paste(strip, (p.x, p.y))
     out.parent.mkdir(parents=True, exist_ok=True)
-    sheet.save(out, quality=90)
+    sheet.save(out, quality=_QUALITY)
+
+
+def save(image: np.ndarray, out: Path) -> None:
+    """存一张不加标签的画面：取帧的原尺寸画面。"""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(image).save(out, quality=_QUALITY)

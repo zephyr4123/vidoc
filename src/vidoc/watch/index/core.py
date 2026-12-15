@@ -1,9 +1,10 @@
 """地图的排版：把视频概况、读法和每分钟有哪些图写成一份简短的 Markdown。
 
-渐进式披露：地图（几百字）→ 主线图（看懂主线）→ 补充图（某一秒里怎么变的）→ 原视频（细节）。
-每一层都写明下一层在哪。只排文字，不碰文件。
+渐进式披露：地图（几百字）→ 主线图（看懂主线）→ 补充图（某一秒里怎么变的）
+→ vidoc frame 取的原画面（细节）。每一层都写明下一层在哪。只排文字，不碰文件。
 """
 
+import shlex
 from dataclasses import dataclass
 from itertools import groupby
 
@@ -37,13 +38,11 @@ class ExtraSheet:
     breaks: int
 
 
-def render(
-    video: Video, mains: list[MainSheet], extras: list[ExtraSheet], sheets_file: str, base: str
-) -> str:
-    """sheets_file：每格精确时间所在的文件（相对视频目录），细节那一层要用。
-    base：视频目录的绝对路径。产物在 ~/.vidoc/ 里而 agent 的工作目录在别处，
+def render(video: Video, mains: list[MainSheet], extras: list[ExtraSheet], base: str) -> str:
+    """base：视频目录的绝对路径。产物在 ~/.vidoc/ 里而 agent 的工作目录在别处，
     开头写明它，地图里其余的相对路径才找得到。
     """
+    frame = f"vidoc frame {shlex.quote(video.path)}"
     lines = [
         f"# {video.name}",
         "",
@@ -64,8 +63,9 @@ def render(
         "打开这一秒的补充图：`0:05` → `extra/m0000/s05.jpg`。"
         "格子按时间先后排，标的是断点编号和精确时间（`0:05-1 0:05.20`）。",
         "3. **细节**：这些都是缩略图，只负责看懂主线和大致轮廓，小字看不清。"
-        f"要看清某一刻，从原视频取那一刻的画面：`{video.path}`；"
-        f"每格的精确时间在 `{sheets_file}`。",
+        f"要看清，用 `{frame} <取什么>...` 从原视频取原尺寸画面，可以一次写多个："
+        "格子编号 `0:05`、`0:05-1` 取那一格；精确时间 `0:17.5` 取那一刻；"
+        "`0:14..0:16` 取这段时间里的连续帧拼成一张，看转场和动效。",
     ]
     extra_by_second = {e.second: e for e in extras}
     for minute, group in groupby(mains, key=lambda m: m.minute):

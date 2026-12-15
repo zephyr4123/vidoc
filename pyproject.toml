@@ -66,6 +66,7 @@ modules = [
     "vidoc.watch.grid",
     "vidoc.watch.index",
     "vidoc.watch.replay",
+    "vidoc.watch.detail",
 ]
 ignore_imports = ["vidoc.** -> vidoc.*.*.contract"]
 

@@ -10,9 +10,12 @@ import sys
 from pathlib import Path
 
 from vidoc import contract_io, installer, pipeline, workspace
+from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.timeline.ids import timestamp
+from vidoc.watch.detail import step as detail_step
+from vidoc.watch.detail.core import FORMS, Span, Spec, SpecError, parse
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.index import contract as index_contract
 from vidoc.watch.replay import contract as replay_contract
@@ -38,6 +41,12 @@ def main(argv: list[str] | None = None) -> int:
             help=f"两张保留帧之间允许没被看到的新增信息量（字节），默认 {pipeline.DEFAULT_BUDGET}",
         )  # fmt: skip
         p.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
+    fr = sub.add_parser(
+        "frame", help="从原视频取出画面看细节：某一格、某一刻的原尺寸画面，或一段时间的连续帧"
+    )
+    fr.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；没处理过会先处理")
+    fr.add_argument("what", nargs="+", metavar="WHAT", help=f"取什么，可以写多个。{FORMS}")
+    fr.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
     rm = sub.add_parser("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
     rm.add_argument("names", nargs="+", metavar="NAME")
@@ -54,6 +63,8 @@ def main(argv: list[str] | None = None) -> int:
     match args.command:
         case "prepare" | "replay":
             return _process(root, args.video, args.budget, args.command, args.verbose)
+        case "frame":
+            return _frame(root, args.video, args.what, args.verbose)
         case "list":
             return _list(root)
         case "rm":
@@ -67,20 +78,80 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) -> int:
-    logging.basicConfig(
-        level=logging.INFO if verbose else logging.WARNING,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    _logging(verbose)
     if not video.is_file():
         print(f"找不到视频文件：{video}", file=sys.stderr)
         return 2
     video = video.resolve()  # 地图里写原视频的绝对路径，换个目录也找得到
     fp = workspace.fingerprint(video)
+    workdir = _video_dir(root, video, fp)
+    until = "index" if command == "prepare" else "replay"
+    code = _run(video, fp, workdir, budget, until)
+    if code:
+        return code
+    print(f"产物目录：{workdir}")
+    print(f"给 AI 的入口：{workdir / index_contract.FILE}")
+    if until == "replay":
+        _summarize(workdir)
+    return 0
+
+
+def _frame(root: Path, video: Path, texts: list[str], verbose: bool) -> int:
+    _logging(verbose)
+    specs: list[Spec] = []
+    for text in texts:  # 写法先全部核对：写错了不必先处理一遍视频
+        try:
+            specs.append(parse(text))
+        except SpecError as e:
+            print(e, file=sys.stderr)
+            return 2
+    if not video.is_file():
+        print(f"找不到视频文件：{video}", file=sys.stderr)
+        return 2
+    video = video.resolve()
+    fp = workspace.fingerprint(video)
+    workdir = _video_dir(root, video, fp)
+    # 处理过就用现有产物、不重算：格子编号要和 agent 读过的地图对得上（哪怕当时换过 --budget）
+    if not (workdir / frames_contract.FILE).exists():
+        code = _run(video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
+        if code:
+            return code
+        print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
+    try:
+        taken = detail_step.run(workdir, video, specs)
+    except SpecError as e:
+        print(e, file=sys.stderr)
+        return 2
+    except contract_io.ContractError as e:
+        print(f"{e}\n删掉这个视频的产物后重跑：vidoc rm {workdir.name}", file=sys.stderr)
+        return 3
+    for text, spec, t in zip(texts, specs, taken, strict=True):
+        if isinstance(spec, Span):
+            took = "全取" if t.shown == t.total else f"均匀取 {t.shown} 帧"
+            desc = f"{timestamp(t.first_ms)} 至 {timestamp(t.last_ms)}，共 {t.total} 帧，{took}"
+        else:
+            desc = timestamp(t.first_ms)
+        print(f"{text} → {desc}  {t.file}")
+    return 0
+
+
+def _logging(verbose: bool) -> None:
+    logging.basicConfig(
+        level=logging.INFO if verbose else logging.WARNING,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+
+def _video_dir(root: Path, video: Path, fp: str) -> Path:
+    """这个视频的产物目录：按内容指纹认，改了文件名、挪了位置都是同一个。"""
     videos = root / workspace.VIDEOS
     videos.mkdir(parents=True, exist_ok=True)
-    workdir = workspace.video_dir(videos, video.stem, fp)
+    return workspace.video_dir(videos, video.stem, fp)
+
+
+def _run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> int:
+    """跑处理流程；出错时把原因写到 stderr，返回退出码。"""
     fresh = not workdir.exists()
-    until = "index" if command == "prepare" else "replay"
     try:
         pipeline.run(video, fp, workdir, budget, until)
     except UnsupportedInput as e:
@@ -91,10 +162,6 @@ def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) 
     except contract_io.ContractError as e:
         print(f"{e}\n删掉这个视频的产物后重跑：vidoc rm {workdir.name}", file=sys.stderr)
         return 3
-    print(f"产物目录：{workdir}")
-    print(f"给 AI 的入口：{workdir / index_contract.FILE}")
-    if until == "replay":
-        _summarize(workdir)
     return 0
 
 
