@@ -13,7 +13,7 @@ from vidoc import contract_io, installer, pipeline, workspace
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.timeline.ids import timestamp
-from vidoc.watch.detail.core import FORMS, Span, Spec, SpecError, parse
+from vidoc.watch.detail.core import WAYS, Span, Spec, SpecError, parse
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.index import contract as index_contract
 from vidoc.watch.replay import contract as replay_contract
@@ -40,10 +40,15 @@ def main(argv: list[str] | None = None) -> int:
         )  # fmt: skip
         p.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     fr = sub.add_parser(
-        "frame", help="从原视频取出画面看细节：某一格、某一刻的原尺寸画面，或一段时间的连续帧"
+        "frame",
+        help="从原视频取出画面看细节：某一格、某一刻的原尺寸画面，或一段时间的连续帧",
+        # 写法逐行列出、不折行：自动折行会把 0:05-2 从短横线处断开
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="WHAT 的写法（可以写多个）：\n"
+        + "\n".join(f"  {example:<12}{name}：{what}" for example, name, what in WAYS),
     )
     fr.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；没处理过会先处理")
-    fr.add_argument("what", nargs="+", metavar="WHAT", help=f"取什么，可以写多个。{FORMS}")
+    fr.add_argument("what", nargs="+", metavar="WHAT", help="取什么，写法见下")
     fr.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
     rm = sub.add_parser("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")

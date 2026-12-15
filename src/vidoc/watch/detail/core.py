@@ -16,7 +16,18 @@ from vidoc.timeline.ids import break_id, second_id, timestamp
 # 一段时间最多放几帧：一张图放 30 格时每格还看得清；想看得更密就把时间段缩短
 MAX_SPAN_FRAMES = 30
 
-FORMS = "写法：0:05（主线格）、0:05-2（补充格）、0:17.5（精确时间）、0:14..0:16（一段时间）"
+# 四种写法：例子、名字、取什么。报错里的提示和命令帮助都从这里生成
+WAYS = (
+    ("0:05", "主线格", "这一秒的最后一帧，就是主线图上那一格"),
+    ("0:05-2", "补充格", "这一秒的第 2 个断点，就是补充图上那一格"),
+    ("0:17.5", "精确时间", "那一刻屏幕上显示的帧"),
+    (
+        "0:14..0:16",
+        "一段时间",
+        f"里面的连续帧拼成一张，超过 {MAX_SPAN_FRAMES} 帧就均匀取 {MAX_SPAN_FRAMES} 帧",
+    ),
+)
+FORMS = "写法：" + "、".join(f"{example}（{name}）" for example, name, _ in WAYS)
 
 _DIGITS = re.compile(r"[0-9]+")
 _FRACTION = re.compile(r"[0-9]{1,3}")
