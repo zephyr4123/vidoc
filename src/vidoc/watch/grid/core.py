@@ -75,6 +75,23 @@ def fit(
     return best
 
 
+def paginate(
+    n: int, aspect: float, limits: Limits, cell_w: int, label_h: int = 0
+) -> tuple[int, Layout]:
+    """n 格按固定格宽排，一张放不下就分成几张：页数取最少，每页格数平均。
+
+    返回每页最多几格，以及满页的排版。画面极端瘦长、一格都放不下 cell_w 时，
+    格宽退到单格能放下的最大值。
+    """
+    width = min(cell_w, fit(1, aspect, limits, label_h=label_h).cell_w)
+    for pages in range(1, n + 1):
+        per = math.ceil(n / pages)
+        layout = fit(per, aspect, limits, max_cell_w=width, label_h=label_h)
+        if layout.cell_w >= width:
+            return per, layout
+    raise AssertionError("一页一格总能放下")
+
+
 def _better(a: Layout, b: Layout, n: int) -> bool:
     # 格子越大越好；一样大时空格越少越好；再一样时整张图越接近方形越好（不出瘦长条）
     if a.cell_w != b.cell_w:

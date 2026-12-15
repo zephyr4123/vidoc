@@ -48,7 +48,7 @@ def test_flash_becomes_a_break_of_its_second_and_replays(flash_mp4: Path, tmp_pa
 
     sheets = _read(work / "sheets.json")
     files = {s["file"] for s in sheets["sheets"]}
-    assert "m0000.jpg" in files and "m0000-s01.jpg" in files
+    assert "m0000-p1.jpg" in files and "m0000-s01.jpg" in files
     minute = next(s for s in sheets["sheets"] if s["kind"] == "minute")
     assert [c["id"] for c in minute["cells"]] == ["0:00", "0:01", "0:02", "0:03"]
 
@@ -56,6 +56,26 @@ def test_flash_becomes_a_break_of_its_second_and_replays(flash_mp4: Path, tmp_pa
     assert report["frame_count"] == 120
     with av.open(str(work / "replay" / "compare.mp4")) as c:
         assert sum(1 for _ in c.decode(video=0)) == 120
+
+
+def test_portrait_minute_spreads_over_pages_of_200px_cells(
+    make_video: MakeVideo, tmp_path: Path
+) -> None:
+    """竖屏 20 秒：一格 200 像素宽，一张图放不下 20 格，分成两张，秒的顺序接续。"""
+    video = make_video(
+        "tall.mp4", "-f", "lavfi", "-i", "testsrc2=size=180x320:rate=5:duration=20",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    )  # fmt: skip
+    work = tmp_path / "work"
+    assert main(["prepare", str(video), "--workdir", str(work)]) == 0
+    sheets = _read(work / "sheets.json")
+    mains = [s for s in sheets["sheets"] if s["kind"] == "minute"]
+    assert [(s["file"], s["page"]) for s in mains] == [("m0000-p1.jpg", 1), ("m0000-p2.jpg", 2)]
+    assert [c["id"] for s in mains for c in s["cells"]] == [f"0:{i:02d}" for i in range(20)]
+    assert {c["w"] for s in mains for c in s["cells"]} == {200}
+    for s in sheets["sheets"]:
+        assert max(s["width"], s["height"]) <= sheets["max_edge"]
+        assert s["width"] * s["height"] <= sheets["max_pixels"]
 
 
 def test_labels_do_not_cover_the_picture(plain_mp4: Path, tmp_path: Path) -> None:
