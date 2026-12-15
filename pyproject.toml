@@ -53,9 +53,9 @@ root_package = "vidoc"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "依赖单向：cli -> pipeline -> watch -> split -> 共享内核（编号规则、读原视频）"
+name = "依赖单向：cli -> pipeline -> watch -> split -> 共享内核（编号规则、读原视频、拼图画法）"
 type = "layers"
-layers = ["vidoc.cli", "vidoc.pipeline", "vidoc.watch", "vidoc.split", "vidoc.timeline | vidoc.video"]
+layers = ["vidoc.cli", "vidoc.pipeline", "vidoc.watch", "vidoc.split", "vidoc.timeline | vidoc.video | vidoc.sheet"]
 
 [[tool.importlinter.contracts]]
 name = "步骤之间只通过对方的 contract 交接"
@@ -72,5 +72,5 @@ ignore_imports = ["vidoc.** -> vidoc.*.*.contract"]
 [[tool.importlinter.contracts]]
 name = "core 是纯逻辑：不读写文件、不调外部程序、不引第三方库"
 type = "forbidden"
-source_modules = ["vidoc.*.*.core"]
+source_modules = ["vidoc.*.*.core", "vidoc.sheet.layout"]
 forbidden_modules = ["av", "numpy", "PIL", "pydantic", "os", "io", "pathlib", "shutil", "subprocess"]

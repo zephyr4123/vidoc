@@ -2,9 +2,7 @@ import math
 
 import pytest
 
-from vidoc.watch.grid.core import Limits, fit, paginate, positions
-
-LIMITS = Limits(max_edge=1568, max_pixels=1_150_000)
+from vidoc.sheet.layout import LIMITS, fit, paginate, positions
 
 
 @pytest.mark.parametrize("aspect", [16 / 9, 9 / 16, 1.0, 21 / 9 / 2])

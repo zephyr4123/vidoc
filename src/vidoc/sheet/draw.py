@@ -1,4 +1,4 @@
-"""拼图的当前实现：Pillow 贴格子、在每格上方的标签栏里写编号。"""
+"""用 Pillow 画图：贴格子、在每格上方的标签栏里写字，存成 JPEG。"""
 
 from dataclasses import dataclass
 from pathlib import Path

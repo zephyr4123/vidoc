@@ -18,17 +18,15 @@ from pathlib import Path
 import numpy as np
 
 from vidoc import contract_io, video
+from vidoc.sheet import draw
+from vidoc.sheet.layout import LIMITS, Layout, fit, paginate, positions
 from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.timeline.ids import timestamp
 from vidoc.watch.grid import contract as out
-from vidoc.watch.grid.core import Layout, Limits, fit, paginate, positions
-from vidoc.watch.grid.impl import pillow_sheet
 
 log = logging.getLogger(__name__)
 
-# Claude 读图的上限：长边超过 1568 或面积超过约 115 万像素的图会被缩小
-LIMITS = Limits(max_edge=1568, max_pixels=1_150_000)
 SECONDS_PER_MINUTE = 60
 # 一格画面的宽度：竖屏一分钟约 6000 token，标题、按钮这类大字看得清
 CELL_W = 200
@@ -84,8 +82,8 @@ def run(workdir: Path) -> out.Sheets:
 def _plan(frames: frames_contract.Frames) -> list[_Planned]:
     aspect = frames.height / frames.width
     # 主线图每格一行标签"0:05 +3"；补充图每格两行：编号和精确时间
-    main_label_h = pillow_sheet.label_height(1)
-    extra_label_h = pillow_sheet.label_height(2)
+    main_label_h = draw.label_height(1)
+    extra_label_h = draw.label_height(2)
     planned: list[_Planned] = []
     for minute, group in groupby(frames.seconds, key=lambda s: s.second // SECONDS_PER_MINUTE):
         seconds = list(group)
@@ -161,13 +159,13 @@ def _draw(source: probe_contract.Source, planned: list[_Planned], workdir: Path)
 
 
 def _render(p: _Planned, thumbs: dict[_Thumb, np.ndarray], workdir: Path) -> None:
-    pillow_sheet.render(
+    draw.render(
         p.layout.width,
         p.layout.height,
         p.layout.cell_w,
         p.layout.label_h,
         [
-            pillow_sheet.Placed(thumbs[(c.frame, c.w, c.h)], c.x, c.y - p.layout.label_h, labels)
+            draw.Placed(thumbs[(c.frame, c.w, c.h)], c.x, c.y - p.layout.label_h, labels)
             for c, labels in zip(p.sheet.cells, p.labels, strict=True)
         ],
         workdir / p.sheet.file,

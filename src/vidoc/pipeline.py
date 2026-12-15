@@ -61,7 +61,7 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
             "grid",
             grid_contract.FILE,
             (probe_contract.FILE, frames_contract.FILE),
-            "pillow_sheet",
+            "pillow",
             lambda: grid_step.run(workdir),
         ),
         Step(
