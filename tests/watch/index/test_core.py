@@ -48,3 +48,10 @@ def test_orientation_and_silence_are_named_plainly() -> None:
     wide = Video("w.mp4", "/w.mp4", 5_000, 1920, 1080, 29.97, has_audio=False)
     text = render(wide, [MainSheet("main/m0000-p1.jpg", 0, ("0:00",), 10)], [])
     assert "1920×1080 横屏 · 29.97 帧/秒 · 无音轨" in text
+
+
+def test_map_warns_main_cells_may_stop_mid_change() -> None:
+    """主线格取这一秒结束那一刻，可能停在转场或数字滚动中途：地图要提醒别把它当最终画面。"""
+    text = render(VIDEO, MAINS, EXTRAS)
+    assert "可能停在转场或数字滚动的中途" in text
+    assert "以补充图或下一秒里停稳的画面为准" in text
