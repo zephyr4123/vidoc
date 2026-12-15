@@ -54,14 +54,20 @@ root_package = "vidoc"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "依赖单向：cli -> pipeline -> watch -> split -> timeline"
+name = "依赖单向：cli -> pipeline -> watch -> split -> 共享内核（编号规则、读原视频）"
 type = "layers"
-layers = ["vidoc.cli", "vidoc.pipeline", "vidoc.watch", "vidoc.split", "vidoc.timeline"]
+layers = ["vidoc.cli", "vidoc.pipeline", "vidoc.watch", "vidoc.split", "vidoc.timeline | vidoc.video"]
 
 [[tool.importlinter.contracts]]
 name = "步骤之间只通过对方的 contract 交接"
 type = "independence"
-modules = ["vidoc.split.probe", "vidoc.split.frames", "vidoc.watch.grid", "vidoc.watch.replay"]
+modules = [
+    "vidoc.split.probe",
+    "vidoc.split.frames",
+    "vidoc.watch.grid",
+    "vidoc.watch.index",
+    "vidoc.watch.replay",
+]
 ignore_imports = ["vidoc.** -> vidoc.*.*.contract"]
 
 [[tool.importlinter.contracts]]

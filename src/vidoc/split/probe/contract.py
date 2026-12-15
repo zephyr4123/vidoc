@@ -1,10 +1,10 @@
-"""取材的输出：`source.json`，记录原视频是什么、能不能处理。"""
+"""取材的输出：`.vidoc/source.json`，记录原视频是什么、能不能处理。"""
 
 from typing import Literal
 
 from pydantic import BaseModel
 
-FILE = "source.json"
+FILE = ".vidoc/source.json"
 
 
 class UnsupportedInput(Exception):

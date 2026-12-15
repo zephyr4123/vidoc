@@ -1,8 +1,9 @@
-"""拼图的当前实现：Pillow 缩图、贴格子、在每格上方的标签栏里写编号。"""
+"""拼图的当前实现：Pillow 贴格子、在每格上方的标签栏里写编号。"""
 
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 _BACKGROUND = (24, 24, 24)
@@ -18,42 +19,27 @@ def label_height(lines: int) -> int:
 
 @dataclass(frozen=True)
 class Placed:
-    image: Path
+    # 已缩到格子画面大小的 RGB
+    image: np.ndarray
+    # 格子左上角，也就是标签栏的左上角
     x: int
     y: int
     labels: tuple[str, ...]
-
-
-class ThumbnailCache:
-    """同一帧可能出现在多格里（可变帧率时几秒共用一帧），缩图只做一次。"""
-
-    def __init__(self, width: int, height: int) -> None:
-        self._size = (width, height)
-        self._cache: dict[Path, Image.Image] = {}
-
-    def get(self, path: Path) -> Image.Image:
-        if path not in self._cache:
-            with Image.open(path) as im:
-                im.draft("RGB", (self._size[0] * 2, self._size[1] * 2))  # JPEG 直接按缩小比例解码
-                self._cache[path] = im.convert("RGB").resize(self._size, Image.Resampling.LANCZOS)
-        return self._cache[path]
 
 
 def render(
     width: int,
     height: int,
     cell_w: int,
-    image_h: int,
     label_h: int,
     placed: list[Placed],
     out: Path,
 ) -> None:
-    """每格：(x, y) 起高 label_h 的标签栏，下面接 cell_w × image_h 的画面。"""
+    """每格：(x, y) 起高 label_h 的标签栏，下面接画面。"""
     sheet = Image.new("RGB", (width, height), _BACKGROUND)
-    thumbs = ThumbnailCache(cell_w, image_h)
     font = ImageFont.load_default(size=_FONT_SIZE)
     for p in placed:
-        sheet.paste(thumbs.get(p.image), (p.x, p.y + label_h))
+        sheet.paste(Image.fromarray(p.image), (p.x, p.y + label_h))
         if label_h:
             # 先画在一条格宽的栏上再贴：格子再窄，字也只会被截断，不会压到邻格
             strip = Image.new("RGB", (cell_w, label_h), _BACKGROUND)
@@ -61,4 +47,5 @@ def render(
             for i, text in enumerate(p.labels):
                 draw.text((3, 1 + i * _LINE_H), text, font=font, fill=_LABEL_FG)
             sheet.paste(strip, (p.x, p.y))
+    out.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out, quality=90)

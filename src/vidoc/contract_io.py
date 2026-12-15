@@ -13,9 +13,13 @@ class ContractError(Exception):
 
 
 def write[M: BaseModel](path: Path, model: M) -> None:
+    write_text(path, model.model_dump_json(indent=2))
+
+
+def write_text(path: Path, text: str) -> None:
     # 先写临时文件再改名，中断时不会留下半截文件被下游误读
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(model.model_dump_json(indent=2), encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
 

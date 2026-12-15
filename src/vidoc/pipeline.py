@@ -17,12 +17,15 @@ from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe import step as probe_step
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.grid import step as grid_step
+from vidoc.watch.index import contract as index_contract
+from vidoc.watch.index import step as index_step
 from vidoc.watch.replay import contract as replay_contract
 from vidoc.watch.replay import step as replay_step
 
 log = logging.getLogger(__name__)
 
-STAMP_DIR = ".stamps"
+# 程序自用的文件都在 .vidoc/ 里；最上层只留给 AI 看的东西
+STAMP_DIR = ".vidoc/stamps"
 DEFAULT_BUDGET = 3000
 
 
@@ -40,7 +43,7 @@ def run(video: Path, workdir: Path | None, budget: int, until: str) -> Path:
     fp = workspace.fingerprint(video)
     workdir = workdir or workspace.default_dir(fp)
     workdir.mkdir(parents=True, exist_ok=True)
-    (workdir / STAMP_DIR).mkdir(exist_ok=True)
+    (workdir / STAMP_DIR).mkdir(parents=True, exist_ok=True)
     steps = [
         Step(
             "probe",
@@ -59,9 +62,16 @@ def run(video: Path, workdir: Path | None, budget: int, until: str) -> Path:
         Step(
             "grid",
             grid_contract.FILE,
-            (frames_contract.FILE,),
+            (probe_contract.FILE, frames_contract.FILE),
             "pillow_sheet",
             lambda: grid_step.run(workdir),
+        ),
+        Step(
+            "index",
+            index_contract.FILE,
+            (probe_contract.FILE, grid_contract.FILE),
+            "markdown",
+            lambda: index_step.run(workdir),
         ),
         Step(
             "replay",

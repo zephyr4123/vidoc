@@ -40,7 +40,7 @@ class SecondPlan:
 
 
 class Selector:
-    """按时间顺序逐帧喂入；feed 返回这一刻新确定要保留的帧号，调用方据此立即存图。"""
+    """按时间顺序逐帧喂入，喂完由 finish 给出每一秒的主帧和断点。"""
 
     def __init__(self, budget: int) -> None:
         if budget <= 0:
@@ -51,25 +51,22 @@ class Selector:
         self._prev: FrameInfo | None = None
         self._acc = 0  # 上一张保留帧之后累积的信息量
 
-    def feed(self, frame: FrameInfo) -> list[int]:
+    def feed(self, frame: FrameInfo) -> None:
         if frame.ms < 0:
             raise ValueError(f"帧时间不能为负：{frame}")
-        kept: list[int] = []
         prev = self._prev
         if prev is not None:
             if frame.ms < prev.ms:
                 raise ValueError(f"帧时间倒退：{prev.ms} -> {frame.ms}")
             if frame.ms // 1000 > prev.ms // 1000:
-                kept += self._close_seconds(prev, until=frame.ms // 1000)
+                self._close_seconds(prev, until=frame.ms // 1000)
         self._acc += frame.info
         if self._acc >= self._budget:
             second = frame.ms // 1000
             n = len(self._breaks) + 1
             self._breaks.append(Break(break_id(second, n), frame.index, frame.ms, self._acc))
-            kept.append(frame.index)
             self._acc = 0
         self._prev = frame
-        return kept
 
     def finish(self) -> list[SecondPlan]:
         if self._prev is not None:
@@ -77,7 +74,7 @@ class Selector:
             self._prev = None
         return self._plans
 
-    def _close_seconds(self, last: FrameInfo, until: int) -> list[int]:
+    def _close_seconds(self, last: FrameInfo, until: int) -> None:
         """last 是这一秒的最后一帧，成为主帧；到 until 之前没有新帧的秒，画面仍停在 last。"""
         info = self._acc
         if self._breaks and self._breaks[-1].frame == last.index:
@@ -89,4 +86,3 @@ class Selector:
             self._plans.append(SecondPlan(second, last.index, last.ms, 0))
         self._breaks = []
         self._acc = 0
-        return [last.index]

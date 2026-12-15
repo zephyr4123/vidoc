@@ -1,16 +1,13 @@
-"""取帧的输出：`frames.json` 加 `frames/` 里的原图。断点挂在所属的秒下面。"""
+"""取帧的输出：`.vidoc/frames.json`，记下留哪些帧、各归哪一秒。断点挂在所属的秒下面。
+
+只记帧号和时间，不存图：要画面的步骤按帧号从原视频取。
+"""
 
 from typing import Literal
 
 from pydantic import BaseModel
 
-FILE = "frames.json"
-IMAGE_DIR = "frames"
-
-
-def image_name(frame: int) -> str:
-    # 用帧号命名：同一秒里的多帧不会互相覆盖
-    return f"f{frame:07d}.jpg"
+FILE = ".vidoc/frames.json"
 
 
 class Params(BaseModel):
@@ -40,7 +37,7 @@ class Frames(BaseModel):
     version: Literal[1] = 1
     params: Params
     frame_count: int
-    # 原图尺寸（已按旋转信息转正）
+    # 原视频画面尺寸（已按旋转信息转正）
     width: int
     height: int
     seconds: list[Second]

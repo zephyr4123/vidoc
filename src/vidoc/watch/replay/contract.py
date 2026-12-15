@@ -1,6 +1,7 @@
 """还原的输出：`replay/` 下的对比视频、最差时刻截图和 `report.json`。
 
 对比视频三栏并排：原视频 | 保留帧原图（只看时间上丢了什么）| AI 实际看到的格子（时间加清晰度）。
+只用来验证切分，不在给 AI 看的流程里。
 """
 
 from typing import Literal
@@ -38,7 +39,7 @@ class Report(BaseModel):
     # 和原视频逐帧比的结构相似度（SSIM，1 为完全一样）
     ssim_kept: Stat
     ssim_ai: Stat
-    # 对照：只看主图、不要补充图时 AI 看到的
+    # 对照：只看主线图、不看补充图时 AI 看到的
     ssim_ai_main_only: Stat
     worst: list[Moment]
     elapsed_s: float

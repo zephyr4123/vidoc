@@ -1,20 +1,23 @@
-"""还原的决策：原视频每一刻该显示哪张保留帧，以及还原最差的是哪几刻。"""
+"""还原的决策：原视频每一帧该显示哪张保留帧，以及还原最差的是哪几刻。"""
 
 import bisect
 
 
 class Holder[K]:
-    """每一刻显示时间不晚于它的最近一张保留帧；还没到第一张时先显示第一张。"""
+    """每一帧显示不晚于它的最近一张保留帧；还没到第一张时先显示第一张。
+
+    位置用帧号：解码顺序就是时间顺序，帧号不会像毫秒那样出现两帧相同。
+    """
 
     def __init__(self, kept: list[tuple[int, K]]) -> None:
         if not kept:
             raise ValueError("没有保留帧，无法还原")
         ordered = sorted(kept, key=lambda item: item[0])
-        self._times = [ms for ms, _ in ordered]
+        self._positions = [pos for pos, _ in ordered]
         self._keys = [key for _, key in ordered]
 
-    def at(self, ms: int) -> K:
-        i = bisect.bisect_right(self._times, ms) - 1
+    def at(self, position: int) -> K:
+        i = bisect.bisect_right(self._positions, position) - 1
         return self._keys[max(i, 0)]
 
 

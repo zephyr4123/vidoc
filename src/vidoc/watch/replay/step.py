@@ -1,18 +1,17 @@
-"""还原这一步的外壳：把 AI 看到的格子按原节奏拼回视频，和原视频逐帧比。"""
+"""还原这一步的外壳：把 AI 看到的格子按原节奏拼回视频，和原视频逐帧比。只用来验证切分。"""
 
 import logging
 import shutil
 import statistics
 import time
-from collections.abc import Callable
+from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-import av
 import numpy as np
-from PIL import Image
 
-from vidoc import contract_io
+from vidoc import contract_io, video
 from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.watch.grid import contract as grid_contract
@@ -46,29 +45,67 @@ class Score:
 
 
 class Panels:
-    """当前显示的保留帧对应的两栏；保留帧按时间推进，只缓存当前这张。"""
+    """后两栏的画面。
 
-    def __init__(self, workdir: Path, size: tuple[int, int]) -> None:
-        self._frames_dir = workdir / frames_contract.IMAGE_DIR
-        self._sheets_dir = workdir / grid_contract.IMAGE_DIR
+    保留帧原图就是原视频的那一帧：解码时顺路记下最近的一张，不另存图。
+    第一张保留帧之前的画面也显示第一张，它在开始前单独取好。
+    """
+
+    def __init__(
+        self, workdir: Path, size: tuple[int, int], first: int, first_panel: np.ndarray
+    ) -> None:
+        self._workdir = workdir
         self._size = size
-        self._cache: dict[tuple[str, int], np.ndarray] = {}
+        self._first = (first, first_panel)
+        self._latest = self._first
+        self._ai: dict[int, np.ndarray] = {}
+
+    def remember(self, index: int, panel: np.ndarray) -> None:
+        self._latest = (index, panel)
 
     def kept(self, k: Kept) -> np.ndarray:
-        return self._get(
-            ("kept", k.frame),
-            lambda: impl.load(self._frames_dir / frames_contract.image_name(k.frame)),
-        )
+        for index, panel in (self._latest, self._first):
+            if index == k.frame:
+                return panel
+        raise RuntimeError(f"保留帧 {k.frame} 还没解到：解码顺序和保留帧的顺序对不上")
 
     def ai(self, k: Kept) -> np.ndarray:
-        return self._get(("ai", k.frame), lambda: impl.load(self._sheets_dir / k.sheet).crop(k.box))
+        if k.frame not in self._ai:
+            if len(self._ai) > 8:
+                self._ai.clear()
+            crop = impl.load(self._workdir / k.sheet).crop(k.box)
+            self._ai[k.frame] = impl.image_panel(crop, self._size)
+        return self._ai[k.frame]
 
-    def _get(self, key: tuple[str, int], make: Callable[[], Image.Image]) -> np.ndarray:
-        if key not in self._cache:
-            if len(self._cache) > 8:
-                self._cache.clear()
-            self._cache[key] = impl.image_panel(make(), self._size)
-        return self._cache[key]
+
+class Original:
+    """原视频这一栏：每次从头解一遍，遇到保留帧顺路交给 Panels 记下。"""
+
+    def __init__(
+        self, source: probe_contract.Source, size: tuple[int, int], kept: set[int]
+    ) -> None:
+        self._path = Path(source.path)
+        self._stream = source.video.index
+        self._rotation = source.video.rotation
+        self._size = size
+        self._kept = kept
+
+    def panel_of(self, index: int) -> np.ndarray:
+        with closing(video.frames(self._path, self._stream)) as decoded:
+            for frame in decoded:
+                if frame.index == index:
+                    return self._panel(frame)
+        raise RuntimeError(f"原视频里找不到第 {index} 帧")
+
+    def frames(self, panels: Panels) -> Iterator[tuple[video.Frame, np.ndarray]]:
+        for frame in video.frames(self._path, self._stream):
+            panel = self._panel(frame)
+            if frame.index in self._kept:
+                panels.remember(frame.index, panel)
+            yield frame, panel
+
+    def _panel(self, frame: video.Frame) -> np.ndarray:
+        return video.upright(frame.raw, self._rotation, *self._size)
 
 
 def run(workdir: Path) -> out.Report:
@@ -82,60 +119,63 @@ def run(workdir: Path) -> out.Report:
 
     started = time.perf_counter()
     kept_all = _kept_cells(sheets)
-    by_all = Holder([(k.ms, k) for k in kept_all.values()])
-    by_main = Holder([(k.ms, k) for k in kept_all.values() if k.main])
+    by_all = Holder([(k.frame, k) for k in kept_all.values()])
+    by_main = Holder([(k.frame, k) for k in kept_all.values() if k.main])
     size = impl.panel_size(frames.width, frames.height)
-    panels = Panels(workdir, size)
+    original = Original(source, size, set(kept_all))
+    first = min(kept_all)
+    panels = Panels(workdir, size, first, original.panel_of(first))
     composer = impl.Composer(size, columns=3)
-    rotation = source.video.rotation
 
-    def render(index: int, ms: int, frame: av.VideoFrame) -> tuple[np.ndarray, Score]:
-        original = impl.frame_panel(frame, rotation, size)
-        shown, main = by_all.at(ms), by_main.at(ms)
+    def render(frame: video.Frame, panel: np.ndarray) -> tuple[np.ndarray, Score]:
+        shown, main = by_all.at(frame.index), by_main.at(frame.index)
         kept_panel, ai_panel = panels.kept(shown), panels.ai(shown)
         score = Score(
-            index, ms, shown,
-            kept=impl.ssim(original, kept_panel),
-            ai=impl.ssim(original, ai_panel),
-            main_only=impl.ssim(original, panels.ai(main)),
+            frame.index, frame.ms, shown,
+            kept=impl.ssim(panel, kept_panel),
+            ai=impl.ssim(panel, ai_panel),
+            main_only=impl.ssim(panel, panels.ai(main)),
         )  # fmt: skip
         headers = [
-            f"ORIGINAL  {ms / 1000:.3f}s",
+            f"ORIGINAL  {frame.ms / 1000:.3f}s",
             f"KEPT {shown.id} @{shown.ms / 1000:.2f}s  ssim {score.kept:.2f}",
             f"AI VIEW {_size(shown.box)}  ssim {score.ai:.2f}",
         ]
-        return composer.compose([original, kept_panel, ai_panel], headers), score
+        return composer.compose([panel, kept_panel, ai_panel], headers), score
 
     scores: list[Score] = []
     with impl.Writer(replay_dir / out.VIDEO, composer.size, source.video.avg_fps) as writer:
-        for index, ms, frame in impl.decode(Path(source.path), source.video.index):
-            image, score = render(index, ms, frame)
-            writer.write(image, ms)
+        for frame, panel in original.frames(panels):
+            image, score = render(frame, panel)
+            writer.write(image, frame.ms)
             scores.append(score)
     if not scores:
         raise RuntimeError(f"{source.path} 解不出任何可显示的帧")
 
-    picked = set(worst([(s.ms, s.ai) for s in scores], k=WORST_MOMENTS, min_gap_ms=1000))
+    picked = _worst_frames(scores)
     moments: list[out.Moment] = []
-    for index, ms, frame in impl.decode(Path(source.path), source.video.index):
-        if ms in picked:
-            image, s = render(index, ms, frame)
-            name = f"worst_{len(moments) + 1:02d}_{ms:08d}ms.jpg"
+    for frame, panel in original.frames(panels):
+        if frame.index in picked:
+            image, s = render(frame, panel)
+            name = f"worst_{len(moments) + 1:02d}_{frame.ms:08d}ms.jpg"
             impl.save(image, replay_dir / name)
             moments.append(
                 out.Moment(
-                    ms=ms, frame=index, shown=s.shown.id, ssim_kept=s.kept, ssim_ai=s.ai, image=name
+                    ms=frame.ms,
+                    frame=frame.index,
+                    shown=s.shown.id,
+                    ssim_kept=s.kept,
+                    ssim_ai=s.ai,
+                    image=name,
                 )
             )
-            picked.discard(ms)  # 同一毫秒可能有两帧（极高帧率），只取第一帧
 
-    breaks = sum(len(s.breaks) for s in frames.seconds)
     report = out.Report(
         video=out.VIDEO,
         frame_count=len(scores),
         main_frames=len({s.frame for s in frames.seconds}),
-        break_frames=breaks,
-        sheets=len(sheets.sheets),
+        break_frames=sum(len(s.breaks) for s in frames.seconds),
+        sheets=len(sheets.main) + len(sheets.extra),
         tokens=sheets.tokens,
         ssim_kept=_stat([s.kept for s in scores]),
         ssim_ai=_stat([s.ai for s in scores]),
@@ -151,12 +191,26 @@ def run(workdir: Path) -> out.Report:
 def _kept_cells(sheets: grid_contract.Sheets) -> dict[int, Kept]:
     """每张保留帧取它第一次出现的格子：AI 看到的就是这一格。"""
     kept: dict[int, Kept] = {}
-    for sheet in sheets.sheets:
+    pages: list[tuple[bool, grid_contract.MainSheet | grid_contract.ExtraSheet]] = [
+        *((True, s) for s in sheets.main),
+        *((False, s) for s in sheets.extra),
+    ]
+    for is_main, sheet in pages:
         for c in sheet.cells:
             if c.frame not in kept:
                 box = (c.x, c.y, c.x + c.w, c.y + c.h)
-                kept[c.frame] = Kept(c.frame, c.ms, c.id, sheet.file, box, sheet.kind == "minute")
+                kept[c.frame] = Kept(c.frame, c.ms, c.id, sheet.file, box, is_main)
     return kept
+
+
+def _worst_frames(scores: list[Score]) -> set[int]:
+    """AI 那栏最差的几刻，彼此隔开至少 1 秒；同一毫秒有两帧时取更差的那帧。"""
+    lowest: dict[int, Score] = {}
+    for s in scores:
+        if s.ms not in lowest or s.ai < lowest[s.ms].ai:
+            lowest[s.ms] = s
+    moments = worst([(ms, s.ai) for ms, s in lowest.items()], k=WORST_MOMENTS, min_gap_ms=1000)
+    return {lowest[ms].index for ms in moments}
 
 
 def _size(box: tuple[int, int, int, int]) -> str:

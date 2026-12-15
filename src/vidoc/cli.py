@@ -7,6 +7,7 @@ from pathlib import Path
 
 from vidoc import contract_io, pipeline
 from vidoc.split.probe.contract import UnsupportedInput
+from vidoc.watch.index import contract as index_contract
 from vidoc.watch.replay import contract as replay_contract
 
 
@@ -16,7 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in [
-        ("prepare", "取材、取帧、拼图：产出主图和补充图"),
+        ("prepare", "取材、取帧、拼图、地图：产出主线图、补充图和给 AI 的 README.md"),
         ("replay", "在 prepare 之上，把 AI 看到的格子拼回视频，和原视频并排对比"),
     ]:
         p = sub.add_parser(name, help=help_text)
@@ -32,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.INFO if args.verbose else logging.WARNING,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
-    until = "grid" if args.command == "prepare" else "replay"
+    until = "index" if args.command == "prepare" else "replay"
     try:
         workdir = pipeline.run(args.video, args.workdir, args.budget, until)
     except UnsupportedInput as e:
@@ -42,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"作业目录有问题：{e}", file=sys.stderr)
         return 3
     print(f"作业目录：{workdir}")
+    print(f"给 AI 的入口：{workdir / index_contract.FILE}")
     if until == "replay":
         _summarize(workdir)
     return 0
@@ -55,7 +57,7 @@ def _summarize(workdir: Path) -> None:
     kept, ai, main = r.ssim_kept, r.ssim_ai, r.ssim_ai_main_only
     print(
         f"相似度（SSIM 均值 / 最差 5%）：保留帧原图 {kept.mean:.3f} / {kept.p5:.3f}，"
-        f"AI 看到的 {ai.mean:.3f} / {ai.p5:.3f}，只看主图 {main.mean:.3f}"
+        f"AI 看到的 {ai.mean:.3f} / {ai.p5:.3f}，只看主线图 {main.mean:.3f}"
     )
     print(f"最差时刻截图：{workdir / replay_contract.DIR}/worst_*.jpg")
 
