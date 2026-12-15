@@ -39,10 +39,17 @@ class ExtraSheet:
     tokens: int
 
 
-def render(video: Video, mains: list[MainSheet], extras: list[ExtraSheet], sheets_file: str) -> str:
-    """sheets_file：每格精确时间所在的文件（相对视频目录），细节那一层要用。"""
+def render(
+    video: Video, mains: list[MainSheet], extras: list[ExtraSheet], sheets_file: str, base: str
+) -> str:
+    """sheets_file：每格精确时间所在的文件（相对视频目录），细节那一层要用。
+    base：视频目录的绝对路径。产物在 ~/.vidoc/ 里而 agent 的工作目录在别处，
+    开头写明它，地图里其余的相对路径才找得到。
+    """
     lines = [
         f"# {video.name}",
+        "",
+        f"本目录：`{base}/`，下面的路径都相对它。",
         "",
         f"{timestamp(video.duration_ms)} · {video.width}×{video.height} {_orientation(video)}"
         f" · {video.fps:g} 帧/秒 · {'有音轨（尚未转写）' if video.has_audio else '无音轨'}",

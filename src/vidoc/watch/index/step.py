@@ -1,4 +1,4 @@
-"""地图这一步的外壳：读 source.json 和 sheets.json，写作业目录最上层的 README.md。"""
+"""地图这一步的外壳：读 source.json 和 sheets.json，写视频目录最上层的 README.md。"""
 
 import logging
 from pathlib import Path
@@ -33,6 +33,7 @@ def run(workdir: Path) -> str:
         ],
         [core.ExtraSheet(s.file, s.minute, s.second, len(s.cells), s.tokens) for s in sheets.extra],
         grid_contract.FILE,
+        str(workdir.resolve()),
     )
     contract_io.write_text(workdir / out.FILE, text)
     log.info("地图完成 main=%d extra=%d", len(sheets.main), len(sheets.extra))

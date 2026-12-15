@@ -67,7 +67,8 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
             "index",
             index_contract.FILE,
             (probe_contract.FILE, grid_contract.FILE),
-            "markdown",
+            # 地图开头写着本目录的绝对路径：目录位置也算参数，挪了位置就重写
+            f"markdown base={workdir.resolve()}",
             lambda: index_step.run(workdir),
         ),
         Step(
