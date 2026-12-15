@@ -39,7 +39,8 @@ class ExtraSheet:
     tokens: int
 
 
-def render(video: Video, mains: list[MainSheet], extras: list[ExtraSheet]) -> str:
+def render(video: Video, mains: list[MainSheet], extras: list[ExtraSheet], sheets_file: str) -> str:
+    """sheets_file：每格精确时间所在的文件（相对视频目录），细节那一层要用。"""
     lines = [
         f"# {video.name}",
         "",
@@ -60,7 +61,7 @@ def render(video: Video, mains: list[MainSheet], extras: list[ExtraSheet]) -> st
         "格子按时间先后排，标的是断点编号和精确时间（`0:05-1 0:05.20`）。",
         "3. **细节**：这些都是缩略图，只负责看懂主线和大致轮廓，小字看不清。"
         f"要看清某一刻，从原视频取那一刻的画面：`{video.path}`；"
-        "每格的精确时间在 `.vidoc/sheets.json`。",
+        f"每格的精确时间在 `{sheets_file}`。",
     ]
     extra_by_second = {e.second: e for e in extras}
     for minute, group in groupby(mains, key=lambda m: m.minute):

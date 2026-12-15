@@ -1,4 +1,4 @@
-"""取帧的输出：`.vidoc/frames.json`，记下留哪些帧、各归哪一秒。断点挂在所属的秒下面。
+"""取帧的输出：`.state/frames.json`，记下留哪些帧、各归哪一秒。断点挂在所属的秒下面。
 
 只记帧号和时间，不存图：要画面的步骤按帧号从原视频取。
 """
@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-FILE = ".vidoc/frames.json"
+FILE = ".state/frames.json"
 
 
 class Params(BaseModel):

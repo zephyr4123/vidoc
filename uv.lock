@@ -525,15 +525,6 @@ wheels = [
 ]
 
 [[package]]
-name = "platformdirs"
-version = "4.15.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a2/2d/ee27732f2e2f29a14cbeaebfb5ffd4cd35e1d4336116dfc868c66b8868e6/platformdirs-4.15.1.tar.gz", hash = "sha256:37a065fca59e22cfaa8774a1782e1583323c7675f6c2561f69a015d6669f6251", size = 90190, upload-time = "2026-12-15T00:35:16.39Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/7f/ce/807b8c140698bef8dcd0d878ac05772db37971ba7c31f735aaba62632987/platformdirs-4.15.1-py3-none-any.whl", hash = "sha256:0240841bd188c9faa801d410c660650f3996f9e88c630ac94a3e7d9649f0b630", size = 95574, upload-time = "2026-12-15T00:35:14.959Z" },
-]
-
-[[package]]
 name = "pluggy"
 version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -739,7 +730,6 @@ dependencies = [
     { name = "av" },
     { name = "numpy" },
     { name = "pillow" },
-    { name = "platformdirs" },
     { name = "pydantic" },
 ]
 
@@ -756,7 +746,6 @@ requires-dist = [
     { name = "av", specifier = ">=19.1.0" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pillow", specifier = ">=13.0.0" },
-    { name = "platformdirs", specifier = ">=4.15.1" },
     { name = "pydantic", specifier = ">=2.14.4" },
 ]
 

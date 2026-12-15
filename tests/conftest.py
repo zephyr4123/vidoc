@@ -33,3 +33,18 @@ def plain_mp4(make_video: MakeVideo) -> Path:
         "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
     )  # fmt: skip
+
+
+@pytest.fixture
+def vidoc_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """一个隔离的 vidoc 家目录，测试不碰真实的 ~/.vidoc/。"""
+    home = tmp_path / "vidoc-home"
+    monkeypatch.setenv("VIDOC_HOME", str(home))
+    return home
+
+
+def only_video(home: Path) -> Path:
+    """家目录里唯一一个视频的产物目录。"""
+    dirs = sorted((home / "videos").iterdir())
+    assert len(dirs) == 1, dirs
+    return dirs[0]

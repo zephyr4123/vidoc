@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import vidoc
-from vidoc import workspace
 from vidoc.split.frames import contract as frames_contract
 from vidoc.split.frames import step as frames_step
 from vidoc.split.frames.impl import pyav_x264
@@ -24,8 +23,8 @@ from vidoc.watch.replay import step as replay_step
 
 log = logging.getLogger(__name__)
 
-# 程序自用的文件都在 .vidoc/ 里；最上层只留给 AI 看的东西
-STAMP_DIR = ".vidoc/stamps"
+# 程序自用的文件都在视频目录的 .state/ 里；最上层只留给 AI 看的东西
+STAMP_DIR = ".state/stamps"
 DEFAULT_BUDGET = 3000
 
 
@@ -39,10 +38,8 @@ class Step:
     run: Callable[[], object]
 
 
-def run(video: Path, workdir: Path | None, budget: int, until: str) -> Path:
-    fp = workspace.fingerprint(video)
-    workdir = workdir or workspace.default_dir(fp)
-    workdir.mkdir(parents=True, exist_ok=True)
+def run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
+    """把 video 处理到 until 这一步，产物写进 workdir。fp 是 video 的内容指纹，由调用方算好传入。"""
     (workdir / STAMP_DIR).mkdir(parents=True, exist_ok=True)
     steps = [
         Step(
@@ -98,7 +95,6 @@ def run(video: Path, workdir: Path | None, budget: int, until: str) -> Path:
         stamp_file.unlink(missing_ok=True)  # 先作废旧戳：中途失败时下次必然重跑
         step.run()
         stamp_file.write_text(stamp)
-    return workdir
 
 
 @functools.cache

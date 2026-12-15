@@ -24,13 +24,14 @@ def write_text(path: Path, text: str) -> None:
 
 
 def read[M: BaseModel](path: Path, model: type[M]) -> M:
-    raw: Any = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        raw: Any = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise ContractError(f"{path} 不是合法的 JSON，文件已损坏：{e}") from e
     expected = model.model_fields["version"].default
     found = raw.get("version") if isinstance(raw, dict) else None
     if found != expected:
-        raise ContractError(
-            f"{path} 的格式版本是 {found}，当前要求 {expected}；删掉这个作业目录后重跑即可"
-        )
+        raise ContractError(f"{path} 的格式版本是 {found}，当前要求 {expected}")
     try:
         return model.model_validate(raw)
     except ValidationError as e:

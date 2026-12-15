@@ -1,11 +1,34 @@
-"""作业目录：每个视频按内容指纹一个目录，默认放在用户缓存目录下。"""
+"""vidoc 的家：全局唯一的 ~/.vidoc/，程序、依赖、产物都在这一个地方。
+
+    ~/.vidoc/
+    |-- bin/vidoc               全局命令，PATH 里只加这一个目录
+    |-- env/                    程序本身：私有 uv、独立的 Python、vidoc 和依赖、下载缓存
+    |-- install.sh              安装、升级、卸载；vidoc self 命令也是调它
+    |-- source                  从哪装的
+    `-- videos/
+        `-- <文件名>-<指纹前 8 位>/   一个视频的地图、主线图、补充图，程序自用的在 .state/
+
+只有一个地方：查、删、卸载都不用到处找，删掉这个目录就干干净净。
+VIDOC_HOME 能把它挪走，只给测试隔离用。
+"""
 
 import hashlib
+import os
+import shutil
 from pathlib import Path
 
-import platformdirs
-
+VIDEOS = "videos"
+INSTALLER = "install.sh"
+# 目录名里带的指纹位数：撞上的概率可以忽略；万一撞上，增量戳里有完整指纹，
+# 所有步骤会重跑，不会把两个视频的产物混在一起
+SHORT = 8
+_NAME_MAX = 40
 _CHUNK = 1 << 20
+
+
+def home() -> Path:
+    override = os.environ.get("VIDOC_HOME")
+    return Path(override) if override else Path.home() / ".vidoc"
 
 
 def fingerprint(path: Path) -> str:
@@ -16,5 +39,30 @@ def fingerprint(path: Path) -> str:
     return digest.hexdigest()
 
 
-def default_dir(video_fingerprint: str) -> Path:
-    return platformdirs.user_cache_path("vidoc") / video_fingerprint[:16]
+def dir_name(stem: str, video_fingerprint: str) -> str:
+    """文件名里的字和数字留下，其余换成 -，人和 AI 一看就知道是哪个视频。"""
+    words = "".join(c if c.isalnum() else " " for c in stem).split()
+    readable = "-".join(words)[:_NAME_MAX].strip("-") or "video"
+    return f"{readable}-{video_fingerprint[:SHORT]}"
+
+
+def video_dir(videos: Path, stem: str, video_fingerprint: str) -> Path:
+    """同一内容只占一个目录：先按指纹找已有的（文件改了名也认得），没有再按名字新建。"""
+    short = video_fingerprint[:SHORT]
+    existing = sorted(d for d in videos.glob(f"*-{short}") if d.is_dir())
+    return existing[0] if existing else videos / dir_name(stem, video_fingerprint)
+
+
+def video_dirs(root: Path) -> list[Path]:
+    videos = root / VIDEOS
+    if not videos.is_dir():
+        return []
+    return sorted(d for d in videos.iterdir() if d.is_dir())
+
+
+def size(path: Path) -> int:
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+
+
+def remove(video: Path) -> None:
+    shutil.rmtree(video)

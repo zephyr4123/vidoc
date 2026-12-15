@@ -32,6 +32,7 @@ def run(workdir: Path) -> str:
             for s in sheets.main
         ],
         [core.ExtraSheet(s.file, s.minute, s.second, len(s.cells), s.tokens) for s in sheets.extra],
+        grid_contract.FILE,
     )
     contract_io.write_text(workdir / out.FILE, text)
     log.info("地图完成 main=%d extra=%d", len(sheets.main), len(sheets.extra))

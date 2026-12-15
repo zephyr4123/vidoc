@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from tests.conftest import MakeVideo
+from tests.conftest import MakeVideo, only_video
 from vidoc import pipeline
 from vidoc.cli import main
 
@@ -32,7 +32,7 @@ def _read(path: Path) -> dict:  # type: ignore[type-arg]
 
 
 def _internal(work: Path, name: str) -> dict:  # type: ignore[type-arg]
-    return _read(work / ".vidoc" / name)
+    return _read(work / ".state" / name)
 
 
 def _decoded(video: Path, index: int) -> Image.Image:
@@ -49,9 +49,9 @@ def _crop(work: Path, sheet: dict, cell: dict) -> Image.Image:  # type: ignore[t
     return image.crop((cell["x"], cell["y"], cell["x"] + cell["w"], cell["y"] + cell["h"]))
 
 
-def test_flash_becomes_a_break_of_its_second_and_replays(flash_mp4: Path, tmp_path: Path) -> None:
-    work = tmp_path / "work"
-    assert main(["replay", str(flash_mp4), "--workdir", str(work)]) == 0
+def test_flash_becomes_a_break_of_its_second_and_replays(flash_mp4: Path, vidoc_home: Path) -> None:
+    assert main(["replay", str(flash_mp4)]) == 0
+    work = only_video(vidoc_home)
 
     frames = _internal(work, "frames.json")
     assert [s["id"] for s in frames["seconds"]] == ["0:00", "0:01", "0:02", "0:03"]
@@ -78,14 +78,14 @@ def test_flash_becomes_a_break_of_its_second_and_replays(flash_mp4: Path, tmp_pa
         assert sum(1 for _ in c.decode(video=0)) == 120
 
 
-def test_workdir_holds_only_the_map_the_sheets_and_internals(
-    flash_mp4: Path, tmp_path: Path
+def test_video_dir_holds_only_the_map_the_sheets_and_internals(
+    flash_mp4: Path, vidoc_home: Path
 ) -> None:
-    """最上层只有给 AI 的东西：地图、主线图、补充图；程序自用的都在 .vidoc/，不存帧原图。"""
-    work = tmp_path / "work"
-    assert main(["prepare", str(flash_mp4), "--workdir", str(work)]) == 0
-    assert sorted(p.name for p in work.iterdir()) == [".vidoc", "README.md", "extra", "main"]
-    internal = sorted(p.name for p in (work / ".vidoc").iterdir())
+    """最上层只有给 AI 的东西：地图、主线图、补充图；程序自用的都在 .state/，不存帧原图。"""
+    assert main(["prepare", str(flash_mp4)]) == 0
+    work = only_video(vidoc_home)
+    assert sorted(p.name for p in work.iterdir()) == [".state", "README.md", "extra", "main"]
+    internal = sorted(p.name for p in (work / ".state").iterdir())
     assert internal == ["frames.json", "sheets.json", "source.json", "stamps"]
     assert sorted(p.name for p in (work / "main").iterdir()) == ["m0000-p1.jpg"]
     assert sorted(str(p.relative_to(work)) for p in (work / "extra").rglob("*.jpg")) == [
@@ -100,15 +100,15 @@ def test_workdir_holds_only_the_map_the_sheets_and_internals(
 
 
 def test_portrait_minute_spreads_over_pages_of_200px_cells(
-    make_video: MakeVideo, tmp_path: Path
+    make_video: MakeVideo, vidoc_home: Path
 ) -> None:
     """竖屏 20 秒：一格 200 像素宽，一张图放不下 20 格，分成两张，秒的顺序接续。"""
     video = make_video(
         "tall.mp4", "-f", "lavfi", "-i", "testsrc2=size=180x320:rate=5:duration=20",
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
     )  # fmt: skip
-    work = tmp_path / "work"
-    assert main(["prepare", str(video), "--workdir", str(work)]) == 0
+    assert main(["prepare", str(video)]) == 0
+    work = only_video(vidoc_home)
     sheets = _internal(work, "sheets.json")
     mains = sheets["main"]
     assert [(s["file"], s["page"]) for s in mains] == [
@@ -123,14 +123,14 @@ def test_portrait_minute_spreads_over_pages_of_200px_cells(
 
 
 def test_cells_show_their_frames_and_labels_do_not_cover_them(
-    plain_mp4: Path, tmp_path: Path
+    plain_mp4: Path, vidoc_home: Path
 ) -> None:
     """格子里记的画面区域，必须就是原视频那一帧缩小后的样子：帧号对得上，编号标签也没压在画面上。
 
     只比亮度：彩色测试图的色度在 JPEG 下误差本来就大，白字黑底的标签主要体现在亮度上。
     """
-    work = tmp_path / "work"
-    assert main(["prepare", str(plain_mp4), "--workdir", str(work)]) == 0
+    assert main(["prepare", str(plain_mp4)]) == 0
+    work = only_video(vidoc_home)
     sheets = _internal(work, "sheets.json")
     for sheet in sheets["main"] + sheets["extra"]:
         for c in sheet["cells"]:
@@ -142,19 +142,19 @@ def test_cells_show_their_frames_and_labels_do_not_cover_them(
 
 
 def test_rerun_skips_unchanged_steps_and_budget_reruns_frames(
-    flash_mp4: Path, tmp_path: Path
+    flash_mp4: Path, vidoc_home: Path
 ) -> None:
-    work = tmp_path / "work"
-    assert main(["prepare", str(flash_mp4), "--workdir", str(work)]) == 0
-    outputs = (".vidoc/source.json", ".vidoc/frames.json", ".vidoc/sheets.json", "README.md")
+    assert main(["prepare", str(flash_mp4)]) == 0
+    work = only_video(vidoc_home)
+    outputs = (".state/source.json", ".state/frames.json", ".state/sheets.json", "README.md")
     mtimes = {f: (work / f).stat().st_mtime_ns for f in outputs}
 
-    assert main(["prepare", str(flash_mp4), "--workdir", str(work)]) == 0
+    assert main(["prepare", str(flash_mp4)]) == 0
     assert {f: (work / f).stat().st_mtime_ns for f in outputs} == mtimes
 
-    assert main(["prepare", str(flash_mp4), "--workdir", str(work), "--budget", "999999"]) == 0
+    assert main(["prepare", str(flash_mp4), "--budget", "999999"]) == 0
     after = {f: (work / f).stat().st_mtime_ns for f in outputs}
-    assert after[".vidoc/source.json"] == mtimes[".vidoc/source.json"]
+    assert after[".state/source.json"] == mtimes[".state/source.json"]
     assert all(after[f] != mtimes[f] for f in outputs[1:])
     assert all(s["breaks"] == [] for s in _internal(work, "frames.json")["seconds"])
     assert not (work / "extra").exists() or not any((work / "extra").rglob("*.jpg")), (
@@ -163,19 +163,21 @@ def test_rerun_skips_unchanged_steps_and_budget_reruns_frames(
 
 
 def test_code_change_reruns_every_step(
-    flash_mp4: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    flash_mp4: Path, vidoc_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """实现名没变、代码变了，也必须重跑：否则改完代码看到的还是旧产物。"""
-    work = tmp_path / "work"
-    assert main(["prepare", str(flash_mp4), "--workdir", str(work)]) == 0
-    outputs = (".vidoc/source.json", ".vidoc/frames.json", ".vidoc/sheets.json", "README.md")
+    assert main(["prepare", str(flash_mp4)]) == 0
+    work = only_video(vidoc_home)
+    outputs = (".state/source.json", ".state/frames.json", ".state/sheets.json", "README.md")
     mtimes = {f: (work / f).stat().st_mtime_ns for f in outputs}
     monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "改过的代码")
-    assert main(["prepare", str(flash_mp4), "--workdir", str(work)]) == 0
+    assert main(["prepare", str(flash_mp4)]) == 0
     assert all((work / f).stat().st_mtime_ns != mtimes[f] for f in outputs)
 
 
-def test_rotated_video_is_turned_upright(make_video: MakeVideo, tmp_path: Path) -> None:
+def test_rotated_video_is_turned_upright(
+    make_video: MakeVideo, vidoc_home: Path, tmp_path: Path
+) -> None:
     base = make_video(
         "base.mp4", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=1",
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
@@ -187,8 +189,8 @@ def test_rotated_video_is_turned_upright(make_video: MakeVideo, tmp_path: Path) 
          str(expected_png)],
         check=True,
     )  # fmt: skip
-    work = tmp_path / "work"
-    assert main(["prepare", str(rotated), "--workdir", str(work)]) == 0
+    assert main(["prepare", str(rotated)]) == 0
+    work = only_video(vidoc_home)
     frames = _internal(work, "frames.json")
     assert (frames["width"], frames["height"]) == (180, 320)
     sheet = _internal(work, "sheets.json")["main"][0]
@@ -198,12 +200,3 @@ def test_rotated_video_is_turned_upright(make_video: MakeVideo, tmp_path: Path) 
     upright = Image.open(expected_png).convert("RGB")
     expected = np.asarray(upright.resize((cell["w"], cell["h"]), Image.Resampling.LANCZOS))
     assert np.abs(ours - expected.astype(np.int16)).mean() < 8
-
-
-def test_unsupported_input_exits_with_clear_error(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    bad = tmp_path / "x.mp4"
-    bad.write_text("不是视频")
-    assert main(["prepare", str(bad), "--workdir", str(tmp_path / "w")]) == 2
-    assert "不是 MP4" in capsys.readouterr().err

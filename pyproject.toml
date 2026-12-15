@@ -10,7 +10,6 @@ dependencies = [
     "av>=19.1.0",
     "numpy>=2.5.5",
     "pillow>=13.0.0",
-    "platformdirs>=4.15.1",
     "pydantic>=2.14.4",
 ]
 
@@ -74,4 +73,4 @@ ignore_imports = ["vidoc.** -> vidoc.*.*.contract"]
 name = "core 是纯逻辑：不读写文件、不调外部程序、不引第三方库"
 type = "forbidden"
 source_modules = ["vidoc.*.*.core"]
-forbidden_modules = ["av", "numpy", "PIL", "pydantic", "platformdirs", "os", "io", "pathlib", "shutil", "subprocess"]
+forbidden_modules = ["av", "numpy", "PIL", "pydantic", "os", "io", "pathlib", "shutil", "subprocess"]

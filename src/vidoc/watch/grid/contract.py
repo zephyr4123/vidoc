@@ -1,4 +1,4 @@
-"""拼图的输出：主线图 `main/`、补充图 `extra/`，以及 `.vidoc/sheets.json` 里每张图、每一格的位置。
+"""拼图的输出：主线图 `main/`、补充图 `extra/`，以及 `.state/sheets.json` 里每张图、每一格的位置。
 
 - 主线图：一格一秒（这一秒的最后一帧），按分钟分张。`main/m0000-p1.jpg` 是第 0 分钟第 1 张。
 - 补充图：一秒一张，只在这一秒里画面又变过时才有，格子是这一秒的断点帧。
@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-FILE = ".vidoc/sheets.json"
+FILE = ".state/sheets.json"
 MAIN_DIR = "main"
 EXTRA_DIR = "extra"
 
