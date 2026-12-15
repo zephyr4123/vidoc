@@ -216,3 +216,15 @@ def test_rotated_video_is_turned_upright(
     upright = Image.open(expected_png).convert("RGB")
     expected = np.asarray(upright.resize((cell["w"], cell["h"]), Image.Resampling.LANCZOS))
     assert np.abs(ours - expected.astype(np.int16)).mean() < 8
+
+
+@pytest.mark.parametrize("name", ["clip.mov", "clip.gif"])
+def test_prepare_takes_any_decodable_local_file(
+    make_video: MakeVideo, vidoc_home: Path, name: str
+) -> None:
+    """iPhone 默认录 MOV、网上常见 GIF：不转格式，直接跑完全流程。"""
+    path = make_video(name, "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=15:duration=2")
+    assert main(["prepare", str(path)]) == 0
+    work = only_video(vidoc_home)
+    assert (work / "main" / "m0000-p1.jpg").is_file()
+    assert str(path.resolve()) in (work / "README.md").read_text(encoding="utf-8")

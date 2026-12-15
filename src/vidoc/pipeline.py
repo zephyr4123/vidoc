@@ -14,6 +14,7 @@ from vidoc.split.frames import step as frames_step
 from vidoc.split.frames.impl import pyav_x264
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe import step as probe_step
+from vidoc.split.probe.impl import local_file
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.grid import step as grid_step
 from vidoc.watch.index import contract as index_contract
@@ -46,7 +47,7 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
             "probe",
             probe_contract.FILE,
             (),
-            "local_mp4",
+            local_file.NAME,
             lambda: probe_step.run(video, fp, workdir),
         ),
         Step(

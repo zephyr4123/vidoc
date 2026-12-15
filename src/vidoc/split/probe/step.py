@@ -4,10 +4,10 @@ from pathlib import Path
 
 from vidoc import contract_io
 from vidoc.split.probe import contract as out
-from vidoc.split.probe.impl import local_mp4
+from vidoc.split.probe.impl import local_file
 
 
 def run(video: Path, fingerprint: str, workdir: Path) -> out.Source:
-    source = local_mp4.probe(video, fingerprint)
+    source = local_file.probe(video, fingerprint)
     contract_io.write(workdir / out.FILE, source)
     return source

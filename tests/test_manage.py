@@ -87,7 +87,7 @@ def test_bad_input_leaves_no_video_dir(
     bad = tmp_path / "x.mp4"
     bad.write_text("不是视频")
     assert main(["prepare", str(bad)]) == 2
-    assert "不是 MP4" in capsys.readouterr().err
+    assert "解不出画面" in capsys.readouterr().err
     assert list((vidoc_home / "videos").iterdir()) == []
     assert main(["prepare", str(tmp_path / "没有这个文件.mp4")]) == 2
     assert "找不到" in capsys.readouterr().err

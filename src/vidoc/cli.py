@@ -30,7 +30,9 @@ def main(argv: list[str] | None = None) -> int:
         ("replay", "在 prepare 之上，把 AI 看到的格子拼回视频，和原视频并排对比（验证用）"),
     ]:
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("video", type=Path, help="本地 MP4 文件")
+        p.add_argument(
+            "video", type=Path, help="本地视频文件：MP4、MOV、MKV、WebM、GIF 等，能解出画面就行"
+        )
         p.add_argument(
             "--budget", type=int, default=pipeline.DEFAULT_BUDGET,
             help=f"两张保留帧之间允许没被看到的新增信息量（字节），默认 {pipeline.DEFAULT_BUDGET}",
