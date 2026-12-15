@@ -1,0 +1,96 @@
+"""步骤顺序（写死）与增量判断：输入指纹、参数、实现都没变的步骤直接跳过。"""
+
+import hashlib
+import json
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from vidoc import workspace
+from vidoc.split.frames import contract as frames_contract
+from vidoc.split.frames import step as frames_step
+from vidoc.split.frames.impl import pyav_x264
+from vidoc.split.probe import contract as probe_contract
+from vidoc.split.probe import step as probe_step
+from vidoc.watch.grid import contract as grid_contract
+from vidoc.watch.grid import step as grid_step
+from vidoc.watch.replay import contract as replay_contract
+from vidoc.watch.replay import step as replay_step
+
+log = logging.getLogger(__name__)
+
+STAMP_DIR = ".stamps"
+DEFAULT_BUDGET = 3000
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    output: str
+    # 上游产物（相对作业目录）；它们的内容指纹进入本步的戳
+    inputs: tuple[str, ...]
+    impl: str
+    run: Callable[[], object]
+
+
+def run(video: Path, workdir: Path | None, budget: int, until: str) -> Path:
+    fp = workspace.fingerprint(video)
+    workdir = workdir or workspace.default_dir(fp)
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / STAMP_DIR).mkdir(exist_ok=True)
+    steps = [
+        Step(
+            "probe",
+            probe_contract.FILE,
+            (),
+            "local_mp4",
+            lambda: probe_step.run(video, fp, workdir),
+        ),
+        Step(
+            "frames",
+            frames_contract.FILE,
+            (probe_contract.FILE,),
+            f"{pyav_x264.NAME} budget={budget}",
+            lambda: frames_step.run(workdir, budget),
+        ),
+        Step(
+            "grid",
+            grid_contract.FILE,
+            (frames_contract.FILE,),
+            "pillow_sheet",
+            lambda: grid_step.run(workdir),
+        ),
+        Step(
+            "replay",
+            replay_contract.FILE,
+            (probe_contract.FILE, frames_contract.FILE, grid_contract.FILE),
+            "pyav_compose",
+            lambda: replay_step.run(workdir),
+        ),
+    ]
+    names = [s.name for s in steps]
+    if until not in names:
+        raise ValueError(f"未知步骤 {until}，可选 {names}")
+    for step in steps[: names.index(until) + 1]:
+        stamp = _stamp(workdir, step, fp)
+        stamp_file = workdir / STAMP_DIR / f"{step.name}.json"
+        if (
+            (workdir / step.output).exists()
+            and stamp_file.exists()
+            and stamp_file.read_text() == stamp
+        ):
+            log.info("跳过 %s：输入、参数、实现都没变", step.name)
+            continue
+        log.info("运行 %s", step.name)
+        stamp_file.unlink(missing_ok=True)  # 先作废旧戳：中途失败时下次必然重跑
+        step.run()
+        stamp_file.write_text(stamp)
+    return workdir
+
+
+def _stamp(workdir: Path, step: Step, video_fp: str) -> str:
+    inputs = {"video": video_fp}
+    for name in step.inputs:
+        inputs[name] = hashlib.sha256((workdir / name).read_bytes()).hexdigest()
+    return json.dumps({"inputs": inputs, "impl": step.impl}, sort_keys=True, indent=2)
