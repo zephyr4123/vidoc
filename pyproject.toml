@@ -75,3 +75,11 @@ name = "core 是纯逻辑：不读写文件、不调外部程序、不引第三�
 type = "forbidden"
 source_modules = ["vidoc.*.*.core", "vidoc.sheet.layout"]
 forbidden_modules = ["av", "numpy", "PIL", "pydantic", "os", "io", "pathlib", "shutil", "subprocess"]
+
+[[tool.importlinter.contracts]]
+name = "只有 pipeline 调各步的外壳：命令入口不直接编排步骤"
+type = "forbidden"
+source_modules = ["vidoc.cli"]
+forbidden_modules = ["vidoc.split.*.step", "vidoc.watch.*.step"]
+# 经 pipeline 间接用到不算：管的是 cli 不能自己 import 外壳
+allow_indirect_imports = true

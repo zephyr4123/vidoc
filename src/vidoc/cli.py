@@ -10,11 +10,9 @@ import sys
 from pathlib import Path
 
 from vidoc import contract_io, installer, pipeline, workspace
-from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.timeline.ids import timestamp
-from vidoc.watch.detail import step as detail_step
 from vidoc.watch.detail.core import FORMS, Span, Spec, SpecError, parse
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.index import contract as index_contract
@@ -111,14 +109,13 @@ def _frame(root: Path, video: Path, texts: list[str], verbose: bool) -> int:
     video = video.resolve()
     fp = workspace.fingerprint(video)
     workdir = _video_dir(root, video, fp)
-    # 处理过就用现有产物、不重算：格子编号要和 agent 读过的地图对得上（哪怕当时换过 --budget）
-    if not (workdir / frames_contract.FILE).exists():
+    if not pipeline.prepared(workdir):
         code = _run(video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
         if code:
             return code
         print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
     try:
-        taken = detail_step.run(workdir, video, specs)
+        taken = pipeline.take(video, workdir, specs)
     except SpecError as e:
         print(e, file=sys.stderr)
         return 2

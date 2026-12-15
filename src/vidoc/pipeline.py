@@ -1,4 +1,7 @@
-"""步骤顺序（写死）与增量判断：输入指纹、参数、实现、代码都没变的步骤直接跳过。"""
+"""步骤顺序（写死）与增量判断：输入指纹、参数、实现、代码都没变的步骤直接跳过。
+
+看细节（vidoc frame）不在流水线里：agent 读地图时按需取，也经这里调用。
+"""
 
 import functools
 import hashlib
@@ -15,6 +18,8 @@ from vidoc.split.frames.impl import pyav_x264
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe import step as probe_step
 from vidoc.split.probe.impl import local_file
+from vidoc.watch.detail import step as detail_step
+from vidoc.watch.detail.core import Spec
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.grid import step as grid_step
 from vidoc.watch.index import contract as index_contract
@@ -97,6 +102,17 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
         stamp_file.unlink(missing_ok=True)  # 先作废旧戳：中途失败时下次必然重跑
         step.run()
         stamp_file.write_text(stamp)
+
+
+def prepared(workdir: Path) -> bool:
+    """处理过（有取帧结果）就算，不看增量戳：vidoc frame 用现有产物、不按默认设置重算，
+    格子编号才和 agent 读过的地图对得上（哪怕当时换过 --budget）。"""
+    return (workdir / frames_contract.FILE).exists()
+
+
+def take(video: Path, workdir: Path, specs: list[Spec]) -> list[detail_step.Taken]:
+    """vidoc frame：从原视频取细节。不记增量戳：同样的请求再取一次就是覆盖同一个文件。"""
+    return detail_step.run(workdir, video, specs)
 
 
 @functools.cache
