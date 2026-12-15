@@ -1,14 +1,20 @@
-"""读原视频：取帧、拼图、还原都从这里拿画面。
+"""读原视频：取帧、拼图、还原、看细节都从这里拿画面。
 
-帧号、时间、转正只有这一套算法，三处说的"第几帧""几秒"才对得上。
+帧号、时间、转正只有这一套算法，几处说的"第几帧""几秒"才对得上。
 """
 
-from collections.abc import Generator
+import logging
+import math
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass
+from fractions import Fraction
+from itertools import chain
 from pathlib import Path
 
 import av
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -20,20 +26,36 @@ class Frame:
     raw: av.VideoFrame
 
 
+@dataclass(frozen=True)
+class Timed:
+    """跳到中间解出的帧：不是从头数的，没有帧号，只有时间。"""
+
+    ms: int
+    raw: av.VideoFrame
+
+
 def frames(path: Path, stream_index: int) -> Generator[Frame]:
     """按顺序给出要显示的帧；编辑列表裁掉的预滚帧（时间为负）不给出。"""
     with av.open(str(path)) as container:
-        stream = container.streams[stream_index]
-        if not isinstance(stream, av.VideoStream):
-            raise ValueError(f"流 {stream_index} 不是视频流")
-        stream.codec_context.thread_type = "AUTO"
-        start = stream.start_time or 0
-        for index, frame in enumerate(container.decode(stream)):
-            if frame.pts is None:
-                raise ValueError(f"第 {index} 帧没有时间戳，无法定位")
-            ms = round(float((frame.pts - start) * stream.time_base) * 1000)
-            if ms >= 0:
-                yield Frame(index, ms, frame)
+        stream = _stream(container, stream_index)
+        for index, t in enumerate(_decode(container, stream)):
+            if t.ms >= 0:
+                yield Frame(index, t.ms, t.raw)
+
+
+def frames_from(path: Path, stream_index: int, ms: int) -> Generator[Timed]:
+    """从 ms 那一刻屏幕上显示的那一帧起，按顺序给出帧；ms 早于第一帧就从第一帧起。
+
+    先跳到 ms 之前最近的关键帧再往后解，不用从头解。跳转只是加速，所以要核对落点：
+    第一帧不是关键帧、或晚于 ms（开放 GOP 的前导帧解不出来时会这样），就改为从头解，结果一样。
+    """
+    with av.open(str(path)) as container:
+        stream = _stream(container, stream_index)
+        landed = _seek(container, stream, ms)
+        if landed is not None:
+            yield from _shown_from(landed, ms)
+            return
+    yield from _shown_from((Timed(f.ms, f.raw) for f in frames(path, stream_index)), ms)
 
 
 def upright(
@@ -46,3 +68,56 @@ def upright(
     if rotation == 0:
         return rgb
     return np.ascontiguousarray(np.rot90(rgb, k=rotation // 90), dtype=np.uint8)
+
+
+def _stream(container: av.container.InputContainer, stream_index: int) -> av.VideoStream:
+    stream = container.streams[stream_index]
+    if not isinstance(stream, av.VideoStream):
+        raise ValueError(f"流 {stream_index} 不是视频流")
+    stream.codec_context.thread_type = "AUTO"
+    return stream
+
+
+def _decode(container: av.container.InputContainer, stream: av.VideoStream) -> Generator[Timed]:
+    """从当前位置往后解，每帧带上相对视频开头的毫秒（预滚帧为负）。"""
+    start = stream.start_time or 0
+    for frame in container.decode(stream):
+        if frame.pts is None:
+            raise ValueError("有一帧没有时间戳，无法定位")
+        yield Timed(round(float((frame.pts - start) * stream.time_base) * 1000), frame)
+
+
+def _seek(
+    container: av.container.InputContainer, stream: av.VideoStream, ms: int
+) -> Iterator[Timed] | None:
+    """跳到 ms 之前最近的关键帧；落点能用就返回从落点起的帧，不能用返回 None。"""
+    target = (stream.start_time or 0) + math.floor(Fraction(ms, 1000) / stream.time_base)
+    try:
+        container.seek(target, stream=stream, backward=True, any_frame=False)
+    except av.FFmpegError as e:
+        log.info("跳转失败，改为从头解 ms=%d：%s", ms, e)
+        return None
+    decoded = _decode(container, stream)
+    first = next(decoded, None)
+    if first is None or not first.raw.key_frame or first.ms > ms:
+        landing = "没有帧" if first is None else f"落在 {first.ms}ms，关键帧={first.raw.key_frame}"
+        log.info("跳转落点不能用（%s），改为从头解 ms=%d", landing, ms)
+        return None
+    return chain([first], decoded)
+
+
+def _shown_from(decoded: Iterator[Timed], ms: int) -> Generator[Timed]:
+    """跳过预滚帧和 ms 之前就被换掉的帧，从 ms 那一刻显示的那一帧起给出。"""
+    shown: Timed | None = None
+    for t in decoded:
+        if t.ms < 0:
+            continue
+        if t.ms <= ms:
+            shown = t  # 还没到 ms：先记着，后面有更晚的就换掉
+            continue
+        if shown is not None:
+            yield shown
+            shown = None
+        yield t
+    if shown is not None:
+        yield shown  # ms 在最后一帧之后：最后一帧一直显示到结尾
