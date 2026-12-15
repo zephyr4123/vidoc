@@ -15,7 +15,16 @@ from vidoc import contract_io, installer, pipeline, workspace
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.timeline.ids import timestamp
-from vidoc.watch.detail.core import CROP_HELP, WAYS, Span, SpecError, parse, parse_crop
+from vidoc.watch.detail.core import (
+    CROP_HELP,
+    SHEET_HELP,
+    WAYS,
+    Span,
+    SpecError,
+    check_sheet,
+    parse,
+    parse_crop,
+)
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.index import contract as index_contract
 from vidoc.watch.replay import contract as replay_contract
@@ -52,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；没处理过会先处理")
     fr.add_argument("what", nargs="+", metavar="WHAT", help="取什么，写法见下")
     fr.add_argument("--crop", metavar="左,上,右,下", help=CROP_HELP)
+    fr.add_argument("--sheet", action="store_true", help=SHEET_HELP)
     fr.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
     rm = sub.add_parser("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
@@ -78,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             case "prepare" | "replay":
                 return _process(root, args.video, args.budget, args.command, args.verbose)
             case "frame":
-                return _frame(root, args.video, args.what, args.crop, args.verbose)
+                return _frame(root, args.video, args.what, args.crop, args.sheet, args.verbose)
             case "list":
                 return _list(root)
             case "rm":
@@ -120,27 +130,34 @@ def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) 
     return 0
 
 
-def _frame(root: Path, video: Path, texts: list[str], crop: str | None, verbose: bool) -> int:
+def _frame(
+    root: Path, video: Path, texts: list[str], crop: str | None, sheet: bool, verbose: bool
+) -> int:
     _logging(verbose)
     # 写法先全部核对：写错了不必先处理一遍视频
     specs = [parse(text) for text in texts]
     region = parse_crop(crop) if crop is not None else None
+    if sheet:
+        check_sheet(specs)
     video, fp, workdir = _open(root, video)
     with _products(workdir):
         if not pipeline.prepared(workdir):
             _run(root, video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
             print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
-        taken = pipeline.take(video, workdir, specs, region)
-    for text, spec, t in zip(texts, specs, taken, strict=True):
-        if isinstance(spec, Span):
-            took = "全取" if t.shown == t.total else f"均匀取 {t.shown} 帧"
-            desc = f"{timestamp(t.first_ms)} 至 {timestamp(t.last_ms)}，共 {t.total} 帧，{took}"
+        taken = pipeline.take(video, workdir, specs, region, sheet)
+    for t in taken:
+        times = [timestamp(ms) for ms in t.shown]
+        if isinstance(specs[t.specs[0]], Span):
+            took = "全取" if len(times) == t.total else f"均匀取 {len(times)} 帧"
+            desc = f"{times[0]} 至 {times[-1]}，共 {t.total} 帧，{took}"
+        elif sheet:
+            desc = f"拼成一张，{len(times)} 格：" + "、".join(times)
         else:
-            desc = timestamp(t.first_ms)
+            desc = times[0]
         if t.box:
             (w, h), b = t.box.size, t.box
             desc += f"，裁 ({b.left},{b.top})–({b.right},{b.bottom})，{w}×{h} 像素"
-        print(f"{text} → {desc}  {t.file}")
+        print(f"{' '.join(texts[i] for i in t.specs)} → {desc}  {t.file}")
     return 0
 
 

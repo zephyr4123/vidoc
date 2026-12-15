@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from vidoc.cli import main
-from vidoc.watch.detail.core import CROP_EXAMPLE, MAX_SPAN_FRAMES, WAYS
+from vidoc.watch.detail.core import CROP_EXAMPLE, MAX_CELLS, WAYS
 from vidoc.watch.grid.contract import extra_file
 
 GUIDE = (Path(__file__).parents[1] / "skill" / "SKILL.md").read_text(encoding="utf-8")
@@ -30,8 +30,9 @@ def test_every_command_the_guide_names_exists() -> None:
 def test_guide_teaches_the_forms_and_paths_the_code_uses() -> None:
     for example, _, _ in WAYS:
         assert f"`{example}`" in GUIDE
-    assert f"{MAX_SPAN_FRAMES} 帧" in GUIDE
+    assert f"{MAX_CELLS} 帧" in GUIDE
     assert f"`--crop {CROP_EXAMPLE}`" in GUIDE
+    assert "`--sheet`" in GUIDE
     assert f"`{extra_file(5)}`" in GUIDE and f"`{extra_file(74)}`" in GUIDE
 
 

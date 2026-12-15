@@ -1,6 +1,7 @@
 """端到端：vidoc frame 从原视频取出原尺寸画面，存进这个视频的 detail/。"""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from PIL import Image
 from tests.conftest import MakeVideo, only_video
 from vidoc.cli import main
 from vidoc.sheet import draw
-from vidoc.sheet.layout import LIMITS, fit
+from vidoc.sheet.layout import LIMITS, fit, positions
 
 
 def _decoded(video: Path, index: int) -> np.ndarray:
@@ -143,6 +144,58 @@ def test_unreadable_crops_fail_before_any_work(
 ) -> None:
     assert main(["frame", str(plain_mp4), "0:01", "--crop", crop]) == 2
     assert "--crop" in capsys.readouterr().err
+    assert not (vidoc_home / "videos").exists()
+
+
+def test_sheet_puts_the_single_frames_into_one_image(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """散在各处的几个时刻一次看完：按写的顺序拼成一张；一段时间照旧各成一张。"""
+    args = ["frame", str(plain_mp4), "0:00.5", "0:01", "0:02.25", "0:00..0:01", "--sheet"]
+    for _ in range(2):  # 同样一组时刻再取一次，覆盖同一个文件
+        assert main(args) == 0
+    taken = _taken(capsys.readouterr().out)
+    desc, path = taken["0:00.5 0:01 0:02.25"]
+    assert desc == "拼成一张，3 格：0:00.50、0:01.96、0:02.23"
+    assert re.fullmatch(r"g00000500-00002233-[0-9a-f]{8}\.jpg", path.name)
+    assert "0:00..0:01" in taken
+    detail = only_video(vidoc_home) / "detail"
+    assert sorted(p.name[0] for p in detail.iterdir()) == ["g", "r"]  # 单帧没有各存一张
+    layout = fit(3, 240 / 320, LIMITS, max_cell_w=320, label_h=draw.label_height(2))
+    assert layout.cell_w == 320  # 格子不放大到超过原尺寸
+    sheet = _pixels(path)
+    assert sheet.shape[:2] == (layout.height, layout.width)
+    for (x, y), index in zip(positions(layout, 3), (15, 59, 67), strict=True):
+        cell = sheet[y + layout.label_h : y + layout.cell_h, x : x + layout.cell_w]
+        assert np.abs(cell - _decoded(plain_mp4, index)).mean() < 4
+
+
+def test_a_cropped_sheet_keeps_cells_at_the_cropped_size(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["frame", str(plain_mp4), "0:00.5", "0:01", "--sheet", "--crop", "0.25,0.5,0.75,1"]
+    assert main(args) == 0
+    desc, path = _taken(capsys.readouterr().out)["0:00.5 0:01"]
+    assert desc == "拼成一张，2 格：0:00.50、0:01.96，裁 (80,120)–(240,240)，160×120 像素"
+    assert path.name.endswith("_c80-120-240-240.jpg")
+    layout = fit(2, 120 / 160, LIMITS, max_cell_w=160, label_h=draw.label_height(2))
+    assert Image.open(path).size == (layout.width, layout.height)
+    assert layout.cell_w == 160
+
+
+@pytest.mark.parametrize(
+    ("what", "reason"),
+    [(["0:00..0:01"], "没有单帧"), ([f"0:00.{i:02d}" for i in range(31)], "最多 30 格")],
+)
+def test_sheets_are_checked_before_any_work(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    capsys: pytest.CaptureFixture[str],
+    what: list[str],
+    reason: str,
+) -> None:
+    assert main(["frame", str(plain_mp4), *what, "--sheet"]) == 2
+    assert reason in capsys.readouterr().err
     assert not (vidoc_home / "videos").exists()
 
 

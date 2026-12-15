@@ -6,7 +6,8 @@
   0:17.5       精确时间：那一刻屏幕上显示的帧
   0:14..0:16   一段时间 [起, 止)：里面的连续帧拼成一张，两端都按时间算
 
-另有 --crop 只取画面的一块：按转正后画面的比例写，agent 在缩略图上看到的位置照比例写就行。
+另有 --crop 只取画面的一块：按转正后画面的比例写，agent 在缩略图上看到的位置照比例写就行；
+--sheet 把这次的单帧拼成一张，比较散在各处的几个时刻时一次看完。
 """
 
 import math
@@ -16,8 +17,9 @@ from dataclasses import dataclass
 
 from vidoc.timeline.ids import break_id, second_id, timestamp
 
-# 一段时间最多放几帧：一张图放 30 格时每格还看得清；想看得更密就把时间段缩短
-MAX_SPAN_FRAMES = 30
+# 一张图最多放几格：放 30 格时每格还看得清。一段时间超过就均匀取，想看得更密就把时间段缩短；
+# --sheet 的单帧超过就报错，分几次取
+MAX_CELLS = 30
 
 # 四种写法：例子、名字、取什么。报错里的提示和命令帮助都从这里生成
 WAYS = (
@@ -27,7 +29,7 @@ WAYS = (
     (
         "0:14..0:16",
         "一段时间",
-        f"里面的连续帧拼成一张，超过 {MAX_SPAN_FRAMES} 帧就均匀取 {MAX_SPAN_FRAMES} 帧",
+        f"里面的连续帧拼成一张，超过 {MAX_CELLS} 帧就均匀取 {MAX_CELLS} 帧",
     ),
 )
 FORMS = "写法：" + "、".join(f"{example}（{name}）" for example, name, _ in WAYS)
@@ -36,6 +38,10 @@ CROP_EXAMPLE = "0.2,0.37,0.91,0.85"
 CROP_HELP = (
     f"只取画面的一块：左,上,右,下，按转正后画面的比例写，0 到 1，如 {CROP_EXAMPLE}；"
     "在缩略图上看到的位置照比例写就行。单帧按原尺寸裁出，一段时间裁好再拼"
+)
+SHEET_HELP = (
+    "把这次的单帧（主线格、补充格、精确时间）按写的顺序拼成一张，每格标写法和精确时间，"
+    f"最多 {MAX_CELLS} 格；一段时间照旧各成一张。比较散在各处的几个时刻时用，一次看完"
 )
 
 _DIGITS = re.compile(r"[0-9]+")
@@ -127,6 +133,26 @@ def parse(text: str) -> Spec:
     return Cell(second, 0)
 
 
+def name(spec: Spec) -> str:
+    """写回成文字：编号照原样，时间写到百分之一秒。拼成一张时每格标的就是它。"""
+    match spec:
+        case Cell(second, n):
+            return break_id(second, n) if n else second_id(second)
+        case Instant(ms):
+            return timestamp(ms)
+        case Span(start, end):
+            return f"{timestamp(start)}..{timestamp(end)}"
+
+
+def check_sheet(specs: list[Spec]) -> None:
+    """--sheet 拼的是单帧：一段时间本来就各成一张，不算在内。"""
+    singles = sum(1 for spec in specs if not isinstance(spec, Span))
+    if not singles:
+        raise SpecError("--sheet 拼的是单帧（主线格、补充格、精确时间），这次没有单帧")
+    if singles > MAX_CELLS:
+        raise SpecError(f"--sheet 一张最多 {MAX_CELLS} 格，这次有 {singles} 个单帧，分几次取")
+
+
 def parse_crop(text: str) -> Crop:
     parts = [part.strip() for part in text.split(",")]
     if len(parts) != 4 or not all(_RATIO.fullmatch(part) for part in parts):
@@ -150,29 +176,27 @@ def resolve(spec: Spec, kept: Mapping[int, Kept], duration_ms: int) -> Instant |
     """换成原视频上的时刻，并核对都在视频里。格子换成那一格那一帧的时间，取那一刻显示的就是它。"""
     match spec:
         case Cell(second, n):
-            name = break_id(second, n) if n else second_id(second)
             if second not in kept:
                 last = second_id(max(kept))
-                raise SpecError(f"{name}：视频里没有这一秒，只有 0:00 到 {last}")
+                raise SpecError(f"{name(spec)}：视频里没有这一秒，只有 0:00 到 {last}")
             breaks = kept[second].break_ms
             if n == 0:
                 return Instant(kept[second].main_ms)
             if not breaks:
-                raise SpecError(f"{name}：这一秒没有断点，补充格只在画面变过的秒才有")
+                raise SpecError(f"{name(spec)}：这一秒没有断点，补充格只在画面变过的秒才有")
             if n > len(breaks):
                 have = break_id(second, 1)
                 if len(breaks) > 1:
                     have += f" 到 {break_id(second, len(breaks))}"
-                raise SpecError(f"{name}：这一秒只有 {len(breaks)} 个断点（{have}）")
+                raise SpecError(f"{name(spec)}：这一秒只有 {len(breaks)} 个断点（{have}）")
             return Instant(breaks[n - 1])
         case Instant(ms):
             if ms > duration_ms:
                 raise SpecError(f"{timestamp(ms)}：超过视频时长 {timestamp(duration_ms)}")
             return spec
-        case Span(start, end):
+        case Span(_, end):
             if end > duration_ms:
-                name = f"{timestamp(start)}..{timestamp(end)}"
-                raise SpecError(f"{name}：超过视频时长 {timestamp(duration_ms)}")
+                raise SpecError(f"{name(spec)}：超过视频时长 {timestamp(duration_ms)}")
             return spec
 
 

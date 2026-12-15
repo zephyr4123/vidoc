@@ -112,10 +112,10 @@ def prepared(workdir: Path) -> bool:
 
 
 def take(
-    video: Path, workdir: Path, specs: list[Spec], crop: Crop | None
+    video: Path, workdir: Path, specs: list[Spec], crop: Crop | None, sheet: bool
 ) -> list[detail_step.Taken]:
     """vidoc frame：从原视频取细节。不记增量戳：同样的请求再取一次就是覆盖同一个文件。"""
-    return detail_step.run(workdir, video, specs, crop)
+    return detail_step.run(workdir, video, specs, crop, sheet)
 
 
 @functools.cache

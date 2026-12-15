@@ -4,7 +4,7 @@ import pytest
 
 from vidoc.watch.detail.core import (
     CROP_EXAMPLE,
-    MAX_SPAN_FRAMES,
+    MAX_CELLS,
     Box,
     Cell,
     Crop,
@@ -12,6 +12,8 @@ from vidoc.watch.detail.core import (
     Kept,
     Span,
     SpecError,
+    check_sheet,
+    name,
     parse,
     parse_crop,
     pixels,
@@ -97,7 +99,7 @@ def test_specs_outside_the_video_say_what_exists(spec: Cell | Instant | Span, re
 
 
 def test_sample_takes_all_when_few_and_spreads_evenly_when_many() -> None:
-    assert sample(5, MAX_SPAN_FRAMES) == [0, 1, 2, 3, 4]
+    assert sample(5, MAX_CELLS) == [0, 1, 2, 3, 4]
     assert sample(30, 30) == list(range(30))
     for n in (31, 60, 120, 7_201):
         picks = sample(n, 30)
@@ -142,3 +144,26 @@ def test_crop_rounds_outward_to_whole_pixels() -> None:
     # 浮点误差不多算一像素：0.3 × 10 算出来是 3.0000000000000004
     assert pixels(Crop(0.1, 0.1, 0.3, 0.3), 10, 10) == Box(1, 1, 3, 3)
     assert Box(216, 710, 983, 1632).size == (767, 922)
+
+
+@pytest.mark.parametrize(
+    ("spec", "text"),
+    [
+        (Cell(5, 0), "0:05"),
+        (Cell(3725, 12), "1:02:05-12"),
+        (Instant(17_500), "0:17.50"),
+        (Span(14_000, 16_000), "0:14.00..0:16.00"),
+    ],
+)
+def test_every_spec_writes_back_as_text(spec: Cell | Instant | Span, text: str) -> None:
+    """拼成一张时每格标的写法：编号照原样，时间写到百分之一秒。"""
+    assert name(spec) == text
+
+
+def test_a_sheet_takes_one_to_thirty_single_frames() -> None:
+    check_sheet([Cell(5, 0), Instant(17_500), Span(0, 1000)])
+    check_sheet([Instant(i) for i in range(MAX_CELLS)])
+    with pytest.raises(SpecError, match="最多 30 格"):
+        check_sheet([Instant(i) for i in range(MAX_CELLS + 1)])
+    with pytest.raises(SpecError, match="没有单帧"):
+        check_sheet([Span(0, 1000)])
