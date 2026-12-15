@@ -7,13 +7,15 @@
 import argparse
 import logging
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from vidoc import contract_io, installer, pipeline, workspace
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.timeline.ids import timestamp
-from vidoc.watch.detail.core import WAYS, Span, Spec, SpecError, parse
+from vidoc.watch.detail.core import WAYS, Span, SpecError, parse
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.index import contract as index_contract
 from vidoc.watch.replay import contract as replay_contract
@@ -70,72 +72,63 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     root = workspace.home()
-    match args.command:
-        case "prepare" | "replay":
-            return _process(root, args.video, args.budget, args.command, args.verbose)
-        case "frame":
-            return _frame(root, args.video, args.what, args.verbose)
-        case "list":
-            return _list(root)
-        case "rm":
-            return _rm(root, args.names)
-        case "clean":
-            return _clean(root, args.yes)
-        case "install" | "update":
-            return _install(root, args.source if args.command == "install" else None)
-        case "skill":
-            return _skill(root, args.dir)
-        case _:
-            return _uninstall(root, args.yes)
+    try:
+        match args.command:
+            case "prepare" | "replay":
+                return _process(root, args.video, args.budget, args.command, args.verbose)
+            case "frame":
+                return _frame(root, args.video, args.what, args.verbose)
+            case "list":
+                return _list(root)
+            case "rm":
+                return _rm(root, args.names)
+            case "clean":
+                return _clean(root, args.yes)
+            case "install" | "update":
+                return _install(root, args.source if args.command == "install" else None)
+            case "skill":
+                return _skill(root, args.dir)
+            case _:
+                return _uninstall(root, args.yes)
+    except _Stop as e:
+        print(e, file=sys.stderr)
+        return e.code
+    except SpecError as e:  # 取帧的写法不对，或指向视频里没有的画面
+        print(e, file=sys.stderr)
+        return 2
+
+
+class _Stop(Exception):
+    """命令到此为止：消息写到 stderr，code 是退出码。"""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) -> int:
     _logging(verbose)
-    if not video.is_file():
-        print(f"找不到视频文件：{video}", file=sys.stderr)
-        return 2
-    video = video.resolve()  # 地图里写原视频的绝对路径，换个目录也找得到
-    fp = workspace.fingerprint(video)
-    workdir = _video_dir(root, video, fp)
+    video, fp, workdir = _open(root, video)
     until = "index" if command == "prepare" else "replay"
-    code = _run(video, fp, workdir, budget, until, workspace.guide(root))
-    if code:
-        return code
-    print(f"产物目录：{workdir}")
-    print(f"给 AI 的入口：{workdir / index_contract.FILE}")
-    if until == "replay":
-        _summarize(workdir)
+    with _products(workdir):
+        _run(root, video, fp, workdir, budget, until)
+        print(f"产物目录：{workdir}")
+        print(f"给 AI 的入口：{workdir / index_contract.FILE}")
+        if until == "replay":
+            _summarize(workdir)
     return 0
 
 
 def _frame(root: Path, video: Path, texts: list[str], verbose: bool) -> int:
     _logging(verbose)
-    specs: list[Spec] = []
-    for text in texts:  # 写法先全部核对：写错了不必先处理一遍视频
-        try:
-            specs.append(parse(text))
-        except SpecError as e:
-            print(e, file=sys.stderr)
-            return 2
-    if not video.is_file():
-        print(f"找不到视频文件：{video}", file=sys.stderr)
-        return 2
-    video = video.resolve()
-    fp = workspace.fingerprint(video)
-    workdir = _video_dir(root, video, fp)
-    if not pipeline.prepared(workdir):
-        code = _run(video, fp, workdir, pipeline.DEFAULT_BUDGET, "index", workspace.guide(root))
-        if code:
-            return code
-        print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
-    try:
+    # 写法先全部核对：写错了不必先处理一遍视频
+    specs = [parse(text) for text in texts]
+    video, fp, workdir = _open(root, video)
+    with _products(workdir):
+        if not pipeline.prepared(workdir):
+            _run(root, video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
+            print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
         taken = pipeline.take(video, workdir, specs)
-    except SpecError as e:
-        print(e, file=sys.stderr)
-        return 2
-    except contract_io.ContractError as e:
-        print(f"{e}\n删掉这个视频的产物后重跑：vidoc rm {workdir.name}", file=sys.stderr)
-        return 3
     for text, spec, t in zip(texts, specs, taken, strict=True):
         if isinstance(spec, Span):
             took = "全取" if t.shown == t.total else f"均匀取 {t.shown} 帧"
@@ -153,6 +146,15 @@ def _logging(verbose: bool) -> None:
     )
 
 
+def _open(root: Path, video: Path) -> tuple[Path, str, Path]:
+    """认出视频：原视频的绝对路径、内容指纹、这个视频的产物目录。"""
+    if not video.is_file():
+        raise _Stop(2, f"找不到视频文件：{video}")
+    video = video.resolve()  # 地图里写原视频的绝对路径，换个目录也找得到
+    fp = workspace.fingerprint(video)
+    return video, fp, _video_dir(root, video, fp)
+
+
 def _video_dir(root: Path, video: Path, fp: str) -> Path:
     """这个视频的产物目录：按内容指纹认，改了文件名、挪了位置都是同一个。"""
     videos = root / workspace.VIDEOS
@@ -160,20 +162,24 @@ def _video_dir(root: Path, video: Path, fp: str) -> Path:
     return workspace.video_dir(videos, video.stem, fp)
 
 
-def _run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path) -> int:
-    """跑处理流程；出错时把原因写到 stderr，返回退出码。"""
+@contextmanager
+def _products(workdir: Path) -> Iterator[None]:
+    """用这个视频的产物：契约文件坏了（旧版本留下的、被改过的），提示删掉重跑，退出码 3。"""
+    try:
+        yield
+    except contract_io.ContractError as e:
+        raise _Stop(3, f"{e}\n删掉这个视频的产物后重跑：vidoc rm {workdir.name}") from e
+
+
+def _run(root: Path, video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
+    """跑处理流程到 until；输入不合格就停下，退出码 2。"""
     fresh = not workdir.exists()
     try:
-        pipeline.run(video, fp, workdir, budget, until, guide)
+        pipeline.run(video, fp, workdir, budget, until, workspace.guide(root))
     except UnsupportedInput as e:
         if fresh and workdir.exists():
             workspace.remove(workdir)  # 不合格的输入不留下空目录
-        print(f"输入不符合要求：{e}", file=sys.stderr)
-        return 2
-    except contract_io.ContractError as e:
-        print(f"{e}\n删掉这个视频的产物后重跑：vidoc rm {workdir.name}", file=sys.stderr)
-        return 3
-    return 0
+        raise _Stop(2, f"输入不符合要求：{e}") from e
 
 
 def _summarize(workdir: Path) -> None:
