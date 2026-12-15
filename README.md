@@ -32,11 +32,11 @@ AI 按"地图 → 主线 → 补充 → 原视频"一层层看：主线图看懂
 sh install.sh
 ```
 
-新开一个终端就有全局命令 `vidoc`。不需要先装别的：机器上有 uv 就拷一份私有的用，没有就自动下载；Python 也由它下载，不用系统的。程序、依赖和全部产物都在 `~/.vidoc/` 这一个目录里。
+新开一个终端就有全局命令 `vidoc`，之后所有操作都只用它。不需要先装别的：机器上没有 uv 会自动下载，Python 也由它下载，不用系统的。程序、依赖和全部产物都在 `~/.vidoc/` 这一个目录里。
 
 ```bash
-vidoc self update          # 升级：从安装时的源码目录重装
-vidoc self uninstall --yes # 卸载：删掉整个 ~/.vidoc/，去掉 shell 配置里加的 PATH
+vidoc update               # 升级：从安装时的源码目录重装
+vidoc uninstall --yes      # 卸载：删掉整个 ~/.vidoc/，去掉 shell 配置里加的 PATH
 ```
 
 ## 使用
@@ -57,7 +57,7 @@ vidoc clean --yes          # 删掉全部视频的产物
 
 ## 开发
 
-仓库里用 `uv run vidoc …` 跑当前代码；改完想让全局命令也用上，运行 `vidoc self update`。
+仓库里用 `uv run vidoc …` 跑当前代码；改完想让全局命令也用上，运行 `vidoc update`。
 
 ```bash
 uv run pytest            # 测试（需要系统装有 ffmpeg，用来现场合成测试视频）

@@ -26,7 +26,7 @@
 | 8 | 技术栈：Python 3.13 + uv；PyAV（自带 FFmpeg 和 x264）解码、缩放、编码，numpy、Pillow 处理图像，pydantic 定契约；ruff、mypy（strict）、pytest、import-linter 做门禁。不用 OpenCV（第 9 节） | 已定 |
 | 9 | CLI 是第一性原理：一切能力先做成 `vidoc` 的子命令，人和 agent 用同一套命令；Skill、MCP 只是给 agent 的说明书或薄包装，内部调的仍是 CLI；不做 App（第 0 节） | 已定 |
 | 10 | v1 只做拆和还原：取材 → 取帧 → 拼图 → 地图 → 还原，把 AI 看到的格子拼回视频与原视频对比，肉眼验证切分；阅读、转写、检查、成文以后做（第 8 节） | 已定 |
-| 11 | 全局唯一的家 `~/.vidoc/`：程序、私有 uv 和 Python、依赖、全部产物都在里面；装一次之后只用 `vidoc` 命令，升级、卸载也是（第 0 节） | 已定 |
+| 11 | 全局唯一的家 `~/.vidoc/`：程序、私有 uv 和 Python、依赖、全部产物都在里面；装一次之后只用 `vidoc` 命令，升级、卸载也是；安装逻辑写在 vidoc 里，`install.sh` 只是把 vidoc 先拿到手的引子（第 0 节） | 已定 |
 | — | 断点预算默认 3000 字节，用样本视频实测选定，换更多类型的视频再校；主线图格宽 200 像素（竖屏每分钟约 6000 token），按肉眼看拼图选定（第 8 节） | 实验定 |
 
 ---
@@ -46,19 +46,21 @@ vidoc 的产品形态就是一个命令行工具 `vidoc`。这是第一性原理
 | `vidoc list` | 列出处理过的视频：原视频、时长、图和 token、占用、地图路径 | 已做 |
 | `vidoc rm <名字>…` | 删掉指定视频的产物，原视频不动；有一个名字不对就一个都不删 | 已做 |
 | `vidoc clean --yes` | 删掉全部视频的产物 | 已做 |
-| `vidoc self update` | 从安装时记下的源码重装 | 已做 |
-| `vidoc self uninstall --yes` | 删掉整个 `~/.vidoc/`，去掉 shell 配置里的 PATH | 已做 |
+| `vidoc install --from <源码>` | 把 vidoc 装进 `~/.vidoc/`；平时由引子 `install.sh` 调，用户不用直接敲 | 已做 |
+| `vidoc update` | 从安装时记下的源码重装 | 已做 |
+| `vidoc uninstall --yes` | 删掉整个 `~/.vidoc/`，去掉 shell 配置里的 PATH | 已做 |
 | `vidoc frame` | 按编号或时间从原视频取原尺寸画面，补上"细节"这一层 | 以后 |
 | `vidoc check`、`vidoc merge` | 阅读检查、成文 | 以后 |
 | `vidoc skill install` | 把 Skill 装进 Claude Code、Codex，并把 `~/.vidoc` 配成它们可读写的目录 | 以后 |
 
 **命令的约定**（给 agent 用的工具，按这几条写，新命令照此）：
 
-- 不交互，从不等输入。会成批删东西的命令（`clean`、`self uninstall`）必须显式加 `--yes`，不加只说明会删什么，退出码 1。
+- 不交互，从不等输入。会成批删东西的命令（`clean`、`uninstall`）必须显式加 `--yes`，不加只说明会删什么，退出码 1。
 - 出错时退出码非 0，原因和下一步怎么办写在 stderr：2 是输入不合格，3 是中间文件版本不对或损坏，1 是其他。
 - 产出了东西就打印它的绝对路径，agent 不用猜。
 - 幂等：同一个视频再跑一次，没变的步骤直接跳过；改了参数只重跑受影响的步骤。
 - 没有指定产物位置的选项：位置只有一种，规则才守得住。
+- 命令平铺在顶层，不加 `self` 这类分组：分组只多一层要记的东西。
 
 **家目录：全局唯一的 `~/.vidoc/`**
 
@@ -66,7 +68,6 @@ vidoc 的产品形态就是一个命令行工具 `vidoc`。这是第一性原理
 ~/.vidoc/
 |-- bin/vidoc               全局命令，PATH 里只加这一个目录
 |-- env/                    程序本身：私有 uv、独立的 Python、vidoc 和依赖、下载缓存
-|-- install.sh              安装、升级、卸载的唯一逻辑；vidoc self 调的就是它
 |-- source                  从哪装的（现在是本地源码目录）
 `-- videos/
     `-- <文件名>-<指纹前 8 位>/   一个视频的产物（见第 1 节）
@@ -77,12 +78,27 @@ vidoc 的产品形态就是一个命令行工具 `vidoc`。这是第一性原理
 - 私有的 uv 和 Python：安装时把机器上已有的 uv 拷一份进 `env/`（没有就从官方下载），Python 也由它下载到 `env/`，不用系统的。用户自己的 uv、Python 升级或卸载都不影响 vidoc。依赖版本按源码里的 `uv.lock` 钉死。
 - `VIDOC_HOME` 能把家目录挪走，只给测试隔离用。
 
-**安装、升级、卸载**
+**安装、升级、卸载：vidoc 自己装自己**
 
-- 安装：在源码目录里运行一次 `sh install.sh`。它建好 `~/.vidoc/`，并在 shell 配置里加一段带标记的 PATH。
-- 之后只用 `vidoc`：`vidoc self update` 升级，`vidoc self uninstall --yes` 卸载。卸载按标记删掉那段 PATH，shell 配置文件是软链接（dotfiles）也不会被破坏。
-- 实测（本机，假家目录里完整走一遍）：首次安装约 1 分钟，主要是下载 Python 和依赖；`env/` 约 260 MB（Python 71 MB、vidoc 和依赖 89 MB、下载缓存 96 MB，缓存让升级更快）。安装、升级、处理视频、卸载都成功，家目录里除了 `.vidoc/` 和 shell 配置没有多出任何东西。
-- 待定：仓库有了远端以后，安装改为一行 `curl … | sh`，源码从 git 地址取。
+机器上还没有 vidoc 时，总得有个东西先把它拿到手，这一步绕不开。所以安装分两段，第一段尽量薄：
+
+```text
+sh install.sh（引子，几十行）
+  |  1. 确保有 uv：机器上有就用；没有就从官方下载到临时目录，不写安装记录、不改 PATH
+  |  2. 用这个 uv 临时跑一次 vidoc（依赖照样按 uv.lock 钉死）
+  v
+vidoc install --from <源码>（installer.py，安装逻辑只有这一份）
+     拷一份私有 uv 进 env/ -> 装 vidoc 和依赖 -> 记下源码位置 -> 在 shell 配置里加一段带标记的 PATH
+  |
+  v
+之后只用 vidoc：vidoc update 升级，vidoc uninstall --yes 卸载
+```
+
+- 引子里 uv 的工具环境、Python、缓存也都指到 `~/.vidoc/`，临时跑的那一次不往家目录别处写；结束时清掉它留在缓存里的环境。
+- 安装逻辑用 Python 写在 `installer.py`，和其他步骤一样有测试；测试用一个假的 uv 核对交给它的参数和目录。
+- 卸载按标记删掉那段 PATH，shell 配置文件是软链接（dotfiles）也不会被破坏；家目录里有不是 vidoc 建的东西就不删，防止 `VIDOC_HOME` 指错地方时误删。
+- 实测（本机，假家目录、PATH 里没有 uv，模拟全新用户）：首次安装 73 秒，主要是下载 uv、Python 和依赖；升级 20 秒。`~/.vidoc/` 共 285 MB：Python 74 MB，vidoc 和依赖 88 MB，下载缓存 95 MB（让升级更快），私有 uv 28 MB。安装、升级、处理视频、卸载都成功，家目录里除了 `.vidoc/` 和 shell 配置没有多出任何东西，卸载后 shell 配置恢复原样。
+- 待定：仓库有了远端以后，新用户改为一行 `curl -LsSf <地址>/install.sh | sh`，引子从 git 地址取源码；`vidoc update` 也从那里拉。
 
 **已知风险，待验证**：Codex 默认的沙箱只允许写当前工作目录，在 Codex 里跑 vidoc 写 `~/.vidoc/` 可能被拦；Claude Code 读工作目录之外的图可能弹权限确认。打算由 `vidoc skill install` 顺手把 `~/.vidoc` 配成它们可读写的目录。
 
@@ -327,9 +343,10 @@ RGB 转成编码用的 YUV 时，色彩范围写死（RGB 全范围 → 编码�
 
 ```text
 src/vidoc/
-|-- cli.py                命令入口：prepare / replay / list / rm / clean / self（以后加 frame / check / merge / skill）
+|-- cli.py                命令入口：prepare / replay / list / rm / clean / install / update / uninstall（以后加 frame / check / merge / skill）
 |-- pipeline.py           步骤顺序（写死）与增量判断（指纹没变就跳过）
 |-- workspace.py          家目录 ~/.vidoc/：位置、视频目录命名、按指纹找已有目录
+|-- installer.py          vidoc 自己装自己：install / update / uninstall，私有 uv、钉死依赖、shell 配置里的 PATH
 |-- contract_io.py        按 contract 读写步骤产物：原子写入、版本校验
 |-- timeline/             共享内核：编号规则（分钟 -> 秒 -> 断点）
 |-- video.py              共享内核：读原视频（帧号、时间、转正），取帧、拼图、还原共用
@@ -347,7 +364,7 @@ src/vidoc/
     |-- compose/          成文
     `-- inspect/          查：问答时按编号从原视频取帧、取转写
 skill/vidoc/SKILL.md      主 agent 的读法（未做）
-install.sh                安装、升级、卸载：装到 ~/.vidoc/，装好后 vidoc self 也调它
+install.sh                引子：确保有 uv，临时跑一次 vidoc install；安装逻辑不在这里
 tests/                    每一步纯逻辑的单测；端到端：现场合成小视频跑全流程
 experiments/              实验：测试视频清单、跑分脚本、结果记录
 ```
