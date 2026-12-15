@@ -10,14 +10,14 @@ VIDEO = Video(
     has_audio=True,
 )
 MAINS = [
-    MainSheet("main/m0000-p1.jpg", minute=0, seconds=("0:00", "0:01", "0:02"), tokens=1492),
-    MainSheet("main/m0000-p2.jpg", minute=0, seconds=("0:03", "0:04"), tokens=1000),
-    MainSheet("main/m0001-p1.jpg", minute=1, seconds=("1:00", "1:15"), tokens=700),
+    MainSheet("main/m0000-p1.jpg", minute=0, seconds=("0:00", "0:01", "0:02")),
+    MainSheet("main/m0000-p2.jpg", minute=0, seconds=("0:03", "0:04")),
+    MainSheet("main/m0001-p1.jpg", minute=1, seconds=("1:00", "1:15")),
 ]
 BASE = "/home/u/.vidoc/videos/demo-1a2b3c4d"
 EXTRAS = [
-    ExtraSheet("extra/m0000/s01.jpg", minute=0, second="0:01", breaks=3, tokens=300),
-    ExtraSheet("extra/m0000/s04.jpg", minute=0, second="0:04", breaks=1, tokens=100),
+    ExtraSheet("extra/m0000/s01.jpg", minute=0, second="0:01", breaks=3),
+    ExtraSheet("extra/m0000/s04.jpg", minute=0, second="0:04", breaks=1),
 ]
 
 
@@ -28,27 +28,28 @@ def test_map_lists_every_main_sheet_with_its_seconds_and_extra_seconds() -> None
     assert "| `main/m0001-p1.jpg` | 1:00–1:15 | — |" in text
 
 
-def test_map_groups_by_minute_with_costs_and_where_extra_sheets_live() -> None:
+def test_map_groups_by_minute_with_counts_and_where_extra_sheets_live() -> None:
     text = render(VIDEO, MAINS, EXTRAS, ".state/sheets.json", BASE)
     assert "## 第 0 分钟（0:00–0:04）" in text
-    assert "主线图 2 张约 2492 token；补充图 2 张约 400 token，在 `extra/m0000/`" in text
+    assert "主线图 2 张；补充图 2 张，在 `extra/m0000/`" in text
     assert "## 第 1 分钟（1:00–1:15）" in text
-    assert "主线图 1 张约 700 token；没有补充图" in text
+    assert "主线图 1 张；没有补充图" in text
     assert text.index("第 0 分钟") < text.index("第 1 分钟")
 
 
-def test_map_header_states_the_video_and_total_cost() -> None:
+def test_map_header_states_the_video_and_sheet_counts() -> None:
     text = render(VIDEO, MAINS, EXTRAS, ".state/sheets.json", BASE)
     assert text.startswith("# demo.mp4\n")
     assert "1:15.40 · 1080×1920 竖屏 · 60 帧/秒 · 有音轨（尚未转写）" in text
-    assert "主线图 3 张约 3192 token；补充图 2 张约 400 token" in text
+    assert "主线图 3 张；补充图 2 张" in text
+    assert "token" not in text
     assert "/videos/demo.mp4" in text
 
 
 def test_orientation_and_silence_are_named_plainly() -> None:
     wide = Video("w.mp4", "/w.mp4", 5_000, 1920, 1080, 29.97, has_audio=False)
     text = render(
-        wide, [MainSheet("main/m0000-p1.jpg", 0, ("0:00",), 10)], [], ".state/sheets.json", BASE
+        wide, [MainSheet("main/m0000-p1.jpg", 0, ("0:00",))], [], ".state/sheets.json", BASE
     )
     assert "1920×1080 横屏 · 29.97 帧/秒 · 无音轨" in text
 

@@ -1,6 +1,6 @@
 """拼图排版：多少格、每格多大、放在哪。只做数学，不碰图片。
 
-模型看图按像素面积计 token，超过上限的图会被缩小。排版的目标是在上限之内让每格尽量大。
+模型读图有尺寸上限，超过会被缩小。排版的目标是在上限之内让每格尽量大。
 """
 
 import math
@@ -109,8 +109,3 @@ def positions(layout: Layout, n: int) -> list[tuple[int, int]]:
     return [
         ((i % layout.cols) * layout.cell_w, (i // layout.cols) * layout.cell_h) for i in range(n)
     ]
-
-
-def tokens(width: int, height: int) -> int:
-    """按 Claude 文档的估算：token ≈ 宽 × 高 ÷ 750。"""
-    return math.ceil(width * height / 750)

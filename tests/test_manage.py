@@ -43,7 +43,7 @@ def test_list_shows_each_video_with_its_map(
     assert work.name in out
     assert str(plain_mp4) in out
     assert "0:03.00" in out
-    assert "token" in out
+    assert "token" not in out, "token 随模型而变，只在评测里出现"
     assert str(work / "README.md") in out
 
 

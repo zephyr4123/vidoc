@@ -27,11 +27,8 @@ def run(workdir: Path) -> str:
             fps=v.avg_fps,
             has_audio=source.has_audio,
         ),
-        [
-            core.MainSheet(s.file, s.minute, tuple(c.id for c in s.cells), s.tokens)
-            for s in sheets.main
-        ],
-        [core.ExtraSheet(s.file, s.minute, s.second, len(s.cells), s.tokens) for s in sheets.extra],
+        [core.MainSheet(s.file, s.minute, tuple(c.id for c in s.cells)) for s in sheets.main],
+        [core.ExtraSheet(s.file, s.minute, s.second, len(s.cells)) for s in sheets.extra],
         grid_contract.FILE,
         str(workdir.resolve()),
     )

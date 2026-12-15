@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from vidoc.watch.grid.core import Limits, fit, paginate, positions, tokens
+from vidoc.watch.grid.core import Limits, fit, paginate, positions
 
 LIMITS = Limits(max_edge=1568, max_pixels=1_150_000)
 
@@ -44,11 +44,6 @@ def test_positions_are_row_major_and_do_not_overlap() -> None:
     assert len(set(pos)) == 7
     assert all(0 <= x < layout.width and 0 <= y < layout.height for x, y in pos)
     assert pos[1][1] == 0 or layout.cols == 1
-
-
-def test_tokens_follow_pixel_area() -> None:
-    assert tokens(750, 1) == 1
-    assert tokens(1000, 1000) == 1334
 
 
 def test_invalid_counts_are_rejected() -> None:

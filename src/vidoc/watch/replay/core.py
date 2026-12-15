@@ -1,6 +1,7 @@
 """还原的决策：原视频每一帧该显示哪张保留帧，以及还原最差的是哪几刻。"""
 
 import bisect
+import math
 
 
 class Holder[K]:
@@ -30,3 +31,11 @@ def worst(scores: list[tuple[int, float]], k: int, min_gap_ms: int) -> list[int]
         if all(abs(ms - p) >= min_gap_ms for p in picked):
             picked.append(ms)
     return sorted(picked)
+
+
+def claude_tokens(width: int, height: int) -> int:
+    """评测用：按 Claude 文档的图片计费估算，token ≈ 宽 × 高 ÷ 750。
+
+    只用于说明"省了多少"；其他模型计费方式不同，要比就另写一个，不写进给 AI 看的产物。
+    """
+    return math.ceil(width * height / 750)

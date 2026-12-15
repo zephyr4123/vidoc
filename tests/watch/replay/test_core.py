@@ -1,6 +1,6 @@
 import pytest
 
-from vidoc.watch.replay.core import Holder, worst
+from vidoc.watch.replay.core import Holder, claude_tokens, worst
 
 
 def test_each_moment_shows_the_latest_kept_frame_not_after_it() -> None:
@@ -25,3 +25,9 @@ def test_worst_moments_are_lowest_scores_spread_apart() -> None:
 
 def test_worst_returns_fewer_when_not_enough_distinct_moments() -> None:
     assert worst([(0, 0.1), (10, 0.2)], k=5, min_gap_ms=1000) == [0]
+
+
+def test_claude_tokens_follow_pixel_area() -> None:
+    """评测用：按 Claude 文档的图片计费估算，宽 × 高 ÷ 750，向上取整。"""
+    assert claude_tokens(750, 1) == 1
+    assert claude_tokens(1000, 1000) == 1334

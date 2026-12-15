@@ -35,6 +35,7 @@ class Report(BaseModel):
     main_frames: int
     break_frames: int
     sheets: int
+    # 所有拼图按 Claude 的图片计费公式估算的 token；评测用，其他模型另算
     tokens: int
     # 和原视频逐帧比的结构相似度（SSIM，1 为完全一样）
     ssim_kept: Stat

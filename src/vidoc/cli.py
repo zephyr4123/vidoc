@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
             help=f"两张保留帧之间允许没被看到的新增信息量（字节），默认 {pipeline.DEFAULT_BUDGET}",
         )  # fmt: skip
         p.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
-    sub.add_parser("list", help="列出处理过的视频：原视频、时长、图和 token、占用、地图在哪")
+    sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
     rm = sub.add_parser("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
     rm.add_argument("names", nargs="+", metavar="NAME")
     clean = sub.add_parser("clean", help="删掉全部视频的产物；不加 --yes 只列出会删什么")
@@ -100,7 +100,7 @@ def _summarize(workdir: Path) -> None:
     r = contract_io.read(workdir / replay_contract.FILE, replay_contract.Report)
     print(f"对比视频：{workdir / replay_contract.DIR / r.video}")
     print(f"帧：原视频 {r.frame_count}，主帧 {r.main_frames}，断点 {r.break_frames}")
-    print(f"图：{r.sheets} 张，约 {r.tokens} token")
+    print(f"图：{r.sheets} 张，约 {r.tokens} token（按 Claude 的图片计费估算）")
     kept, ai, main = r.ssim_kept, r.ssim_ai, r.ssim_ai_main_only
     print(
         f"相似度（SSIM 均值 / 最差 5%）：保留帧原图 {kept.mean:.3f} / {kept.p5:.3f}，"
@@ -135,7 +135,6 @@ def _describe(video_dir: Path, size: int) -> list[str]:
     try:
         sheets = contract_io.read(video_dir / grid_contract.FILE, grid_contract.Sheets)
         facts.append(f"主线图 {len(sheets.main)} 张 · 补充图 {len(sheets.extra)} 张")
-        facts.append(f"约 {sheets.tokens} token")
     except FileNotFoundError:
         pass  # 还没拼图：下面会提示未完成
     except contract_io.ContractError as e:

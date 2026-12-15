@@ -1,6 +1,7 @@
 """端到端：从命令行跑完整流程，核对每一步的产物。"""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from PIL import Image
 from tests.conftest import MakeVideo, only_video
 from vidoc import pipeline
 from vidoc.cli import main
+from vidoc.watch.replay.core import claude_tokens
 
 
 @pytest.fixture
@@ -97,6 +99,20 @@ def test_video_dir_holds_only_the_map_the_sheets_and_internals(
     assert "main/m0000-p1.jpg" in readme
     assert "extra/m0000/" in readme
     assert f"0:01 +{n}" in readme
+
+
+def test_token_estimates_stay_out_of_what_the_ai_reads(flash_mp4: Path, vidoc_home: Path) -> None:
+    """token 是评测用的数，且随模型而变：地图和拼图结果只记张数、像素，不写 token；
+    只有评测用的还原报告按 Claude 的公式估算。"""
+    assert main(["replay", str(flash_mp4)]) == 0
+    work = only_video(vidoc_home)
+    # 只认独立的 token 一词：地图开头的本目录路径里带着测试名
+    for f in ("README.md", ".state/sheets.json"):
+        assert re.search(r"\btoken", (work / f).read_text(encoding="utf-8")) is None, f
+    sheets = _internal(work, "sheets.json")
+    pixels = [(s["width"], s["height"]) for s in sheets["main"] + sheets["extra"]]
+    report = _read(work / "replay" / "report.json")
+    assert report["tokens"] == sum(claude_tokens(w, h) for w, h in pixels)
 
 
 def test_portrait_minute_spreads_over_pages_of_200px_cells(

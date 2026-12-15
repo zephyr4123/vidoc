@@ -27,7 +27,6 @@ class MainSheet:
     minute: int
     # 这张图上按顺序排的秒的编号
     seconds: tuple[str, ...]
-    tokens: int
 
 
 @dataclass(frozen=True)
@@ -36,7 +35,6 @@ class ExtraSheet:
     minute: int
     second: str
     breaks: int
-    tokens: int
 
 
 def render(
@@ -54,8 +52,7 @@ def render(
         f"{timestamp(video.duration_ms)} · {video.width}×{video.height} {_orientation(video)}"
         f" · {video.fps:g} 帧/秒 · {'有音轨（尚未转写）' if video.has_audio else '无音轨'}",
         "",
-        f"主线图 {len(mains)} 张约 {_sum(mains)} token；"
-        f"补充图 {len(extras)} 张约 {_sum(extras)} token",
+        f"主线图 {len(mains)} 张；补充图 {len(extras)} 张",
         "",
         "## 怎么读",
         "",
@@ -74,17 +71,17 @@ def render(
     for minute, group in groupby(mains, key=lambda m: m.minute):
         pages = list(group)
         own = [e for e in extras if e.minute == minute]
-        cost = f"主线图 {len(pages)} 张约 {_sum(pages)} token；"
+        count = f"主线图 {len(pages)} 张；"
         if own:
             folder = own[0].file.rsplit("/", 1)[0]
-            cost += f"补充图 {len(own)} 张约 {_sum(own)} token，在 `{folder}/`"
+            count += f"补充图 {len(own)} 张，在 `{folder}/`"
         else:
-            cost += "没有补充图"
+            count += "没有补充图"
         lines += [
             "",
             f"## 第 {minute} 分钟（{pages[0].seconds[0]}–{pages[-1].seconds[-1]}）",
             "",
-            cost,
+            count,
             "",
             "| 主线图 | 覆盖 | 有补充图的秒 |",
             "|---|---|---|",
@@ -104,7 +101,3 @@ def _orientation(video: Video) -> str:
     if video.width == video.height:
         return "方形"
     return "竖屏" if video.height > video.width else "横屏"
-
-
-def _sum(sheets: list[MainSheet] | list[ExtraSheet]) -> int:
-    return sum(s.tokens for s in sheets)

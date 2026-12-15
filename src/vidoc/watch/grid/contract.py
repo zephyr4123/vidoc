@@ -5,6 +5,7 @@
   `extra/m0000/s05.jpg` 是 0:05 这一秒的补充图。
 
 每个格子都记下编号、帧号和位置，下游按编号就能找到 AI 看到的那一格。
+只记跟模型无关的事实（像素）；token 随模型而变，只在评测（还原报告）里估算。
 """
 
 from typing import Literal
@@ -44,7 +45,6 @@ class MainSheet(BaseModel):
     page: int
     width: int
     height: int
-    tokens: int
     cells: list[Cell]
 
 
@@ -57,14 +57,12 @@ class ExtraSheet(BaseModel):
     second: str
     width: int
     height: int
-    tokens: int
     cells: list[Cell]
 
 
 class Sheets(BaseModel):
-    version: Literal[2] = 2
+    version: Literal[3] = 3
     max_edge: int
     max_pixels: int
     main: list[MainSheet]
     extra: list[ExtraSheet]
-    tokens: int

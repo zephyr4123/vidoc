@@ -22,7 +22,7 @@ from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.timeline.ids import timestamp
 from vidoc.watch.grid import contract as out
-from vidoc.watch.grid.core import Layout, Limits, fit, paginate, positions, tokens
+from vidoc.watch.grid.core import Layout, Limits, fit, paginate, positions
 from vidoc.watch.grid.impl import pillow_sheet
 
 log = logging.getLogger(__name__)
@@ -72,12 +72,11 @@ def run(workdir: Path) -> out.Sheets:
         max_pixels=LIMITS.max_pixels,
         main=mains,
         extra=extras,
-        tokens=sum(p.sheet.tokens for p in planned),
     )
     contract_io.write(workdir / out.FILE, result)
     log.info(
-        "拼图完成 main=%d extra=%d tokens=%d elapsed=%.1fs",
-        len(mains), len(extras), result.tokens, time.perf_counter() - started,
+        "拼图完成 main=%d extra=%d elapsed=%.1fs",
+        len(mains), len(extras), time.perf_counter() - started,
     )  # fmt: skip
     return result
 
@@ -101,8 +100,7 @@ def _plan(frames: frames_contract.Frames) -> list[_Planned]:
             ]
             sheet = out.MainSheet(
                 file=out.main_file(minute, page), minute=minute, page=page,
-                width=layout.width, height=layout.height,
-                tokens=tokens(layout.width, layout.height), cells=_cells(layout, entries),
+                width=layout.width, height=layout.height, cells=_cells(layout, entries),
             )  # fmt: skip
             planned.append(_Planned(sheet, layout, [e[3] for e in entries]))
         for s in seconds:
@@ -112,8 +110,7 @@ def _plan(frames: frames_contract.Frames) -> list[_Planned]:
             entries = [(b.id, b.frame, b.ms, (b.id, timestamp(b.ms))) for b in s.breaks]
             extra = out.ExtraSheet(
                 file=out.extra_file(s.second), minute=minute, second=s.id,
-                width=layout.width, height=layout.height,
-                tokens=tokens(layout.width, layout.height), cells=_cells(layout, entries),
+                width=layout.width, height=layout.height, cells=_cells(layout, entries),
             )  # fmt: skip
             planned.append(_Planned(extra, layout, [e[3] for e in entries]))
     return planned

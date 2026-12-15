@@ -16,7 +16,7 @@ from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.replay import contract as out
-from vidoc.watch.replay.core import Holder, worst
+from vidoc.watch.replay.core import Holder, claude_tokens, worst
 from vidoc.watch.replay.impl import pyav_compose as impl
 
 log = logging.getLogger(__name__)
@@ -176,7 +176,8 @@ def run(workdir: Path) -> out.Report:
         main_frames=len({s.frame for s in frames.seconds}),
         break_frames=sum(len(s.breaks) for s in frames.seconds),
         sheets=len(sheets.main) + len(sheets.extra),
-        tokens=sheets.tokens,
+        tokens=sum(claude_tokens(s.width, s.height) for s in sheets.main)
+        + sum(claude_tokens(s.width, s.height) for s in sheets.extra),
         ssim_kept=_stat([s.kept for s in scores]),
         ssim_ai=_stat([s.ai for s in scores]),
         ssim_ai_main_only=_stat([s.main_only for s in scores]),
