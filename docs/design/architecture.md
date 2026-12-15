@@ -200,6 +200,9 @@ vidoc frame <视频> <取什么>... [-v]
 - **装进哪里由 agent 判断**：客户端的 skill 目录各家不同，agent 最清楚自己在哪个客户端；vidoc 不为任何客户端写死位置，多一种客户端不用改代码。
 - **由 vidoc 建软链，不让 agent 自己 `ln -s`**：记了账，卸载时才删得干净，不在客户端里留下指向不存在文件的软链。
 - **不误伤**：客户端的目录本身不在（多半是猜错了）就不建；目录里已有不是 vidoc 建的同名项就不动、报错；卸载只删记录里仍指向 vidoc skill 的软链，用户换成了自己的东西就不碰。
+- **客户端的怪癖记在这里，不进代码**：
+  - agy（Antigravity CLI 1.5.31）不让模型读 `~/.gemini/config/` 下的文件，软链进 `~/.gemini/config/skills/` 的 skill 只有描述生效、正文读不到（它原有的 ae-* skill 也一样）。改在 `~/.gemini/config/skills.json` 登记 `{"entries": [{"path": "~/.vidoc"}]}`，skill 的路径就是 `~/.vidoc/skill/SKILL.md` 本身。这条登记不在 vidoc 的账上，卸载时不会清掉。
+  - agy 的终端沙箱碰不到 `~/.vidoc` 和视频所在目录。在 `~/.gemini/antigravity-cli/settings.json` 的 `permissions.allow` 加 `command(vidoc)`，`vidoc` 到沙箱外运行不用人批准；`command(vidoc clean)`、`command(vidoc uninstall)` 放进 `ask`，照样先问。每条 vidoc 命令仍会先在沙箱里失败一次，再到沙箱外重跑。
 - **怎么触发**：`vidoc install` 装完提示"想让 AI agent 自动想到用 vidoc，对它说：运行命令 `vidoc skill`，按它的提示把 vidoc 装成你的全局 skill"。写成命令：只说"运行 vidoc skill"，实测 agent 当成去找一份叫 vidoc 的 skill（见 8.1）；`vidoc --help` 也指向 `vidoc skill`。
 
 ## 2. 架构风格：以文件为契约的流水线
@@ -639,6 +642,7 @@ SSIM 在灰度、缩小 4 倍后计算，取全部 5323 帧的均值。这个尺
 
 - 装：只对 agent 说"运行 vidoc skill，把 vidoc 装成你的全局 skill"。它自己选对了目录 `~/.claude/skills`，用 `vidoc skill` 建好软链，18.6 秒。但它先把"vidoc skill"当成一份现成的 skill 去翻文件，绕了 5 步才去看 `vidoc skill --help`。
 - 发现：新会话加载了 157 个 skill，只问"我在视频里干啥 IMG_1522.MOV"、不提 vidoc。它第一步就调用 vidoc skill，然后 `prepare` → 读地图 → 看两张主线图 → `vidoc frame` 取 4 张原画面、看了其中 2 张；回答带时间线，并说明没听声音。35.5 秒，干活新增约 1.1 万 token（会话启动时上下文约 2.8 万，大部分是 157 个 skill 的描述）。没往 `~/.vidoc` 以外写文件。
+- agy（Gemini，问 IMG_1521.MOV）：装 skill 时它第一步就运行 `vidoc skill`，自己选了 `~/.gemini/config/skills`，174 秒，大部分花在沙箱拦截后重跑。软链方式下它读不到 skill，直接用文件工具读了视频（Gemini 能看视频），69.6 秒。改用 `skills.json` 登记后：读 skill → `prepare` → 地图 → 两张主线图 → 三张补充图，回答带秒级时间线和断点编号，78 秒；累计输入约 7.4 万、缓存读约 15.3 万、输出约 7000 token，比它直接看视频多。
 - 对照：同一个问题，没加载到 vidoc skill 的会话自己用 ffmpeg 抽 6 帧（每 3 秒一帧）拼成一张图，20 秒，干活新增约 5400 token，回答说出了主要内容，没有时间线。18 秒的短视频上，自己抽几帧更快更省；两份回答都没对着视频核对。差别要在长视频和对比实验里量（8.2 第 5 条）。
 
 自动化测试用 ffmpeg 现场合成的小视频（闪屏、旋转、分页、增量重跑、非法输入），只验证流程和契约；切分效果以真实视频为准。
