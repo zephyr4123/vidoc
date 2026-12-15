@@ -48,6 +48,8 @@ vidoc uninstall --yes      # 卸载：删掉整个 ~/.vidoc/，去掉 shell 配�
 vidoc prepare 视频.mp4     # 处理视频，打印给 AI 的地图 README.md 的路径
 vidoc frame 视频.mp4 0:05 0:05-2 0:17.5 0:14..0:16
                            # 取原画面：主线格、补充格、精确时间、一段时间的连续帧（最多 30 帧拼一张）
+vidoc frame 视频.mp4 0:36..0:39 --crop 0.2,0.37,0.91,0.85
+                           # 只取画面的一块：左上、右下按画面比例写，裁的是原画面
 vidoc replay 视频.mp4      # 验证：把 AI 看到的格子拼回视频，与原视频三栏并排对比
 vidoc list                 # 处理过哪些视频、各占多少、地图在哪
 vidoc rm <名字>            # 删掉一个视频的产物（名字见 vidoc list），原视频不动
