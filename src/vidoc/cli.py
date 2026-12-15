@@ -33,7 +33,7 @@ from vidoc.watch.replay import contract as replay_contract
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="vidoc",
-        description="把视频拆成按秒归属的缩略图和一份地图，帮 AI 又快又省地看懂视频。"
+        description="把视频拆成按秒归属的缩略图和一份地图，给 AI agent 一套统一的看视频流程。"
         "程序和产物都在 ~/.vidoc/ 里。AI agent 怎么用：运行命令 vidoc skill。",
     )
     sub = parser.add_subparsers(dest="command", required=True)

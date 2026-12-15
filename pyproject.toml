@@ -1,7 +1,7 @@
 [project]
 name = "vidoc"
 version = "0.1.0"
-description = "把视频拆成按秒归属的画面与文字，帮 AI agent 又快又省地看懂视频"
+description = "把本地视频拆成按秒归属的缩略图和地图，给 AI agent 一套统一的看视频流程"
 authors = [
     { name = "Zephyr Huang" }
 ]
