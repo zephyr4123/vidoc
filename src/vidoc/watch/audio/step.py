@@ -89,8 +89,8 @@ def zoom(
     alone: Sequence[speech_contract.Speech] | None,
 ) -> list[Zoomed]:
     """把每一段放大成一张图和一张表；grid 是 agent 写回的拍网格，标在每一段上。alone：每一段单独
-    转写出的句子（和 spans 一一对应），代替整片的转写叠在这一段上。不记增量戳：同样的时间段再跑
-    一次覆盖同一个文件。"""
+    转写出的句子（和 spans 一一对应），代替整片的转写叠在这一段上。不记增量戳：同样的时间段（同样
+    的网格、同样的起点）再跑一次覆盖同一个文件。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     track, overlay = _track(workdir), _overlay(workdir, source)
     heard: list[core.Heard | None] = [None] * len(spans)
@@ -99,7 +99,8 @@ def zoom(
     done = []
     for span, own in zip(spans, heard, strict=True):
         window, _ = core.zoom_window(span, source.duration_ms)
-        files = out.zoom_files(window.start_ms, window.end_ms, _suffix(grid, own is not None))
+        suffix = _suffix(grid, None if own is None else own.alone_from_ms)
+        files = out.zoom_files(window.start_ms, window.end_ms, suffix)
         levels = bands.measure(track, window)
         layered = overlay if own is None else replace(overlay, heard=own)
         _, every = _render(
@@ -169,10 +170,12 @@ def _render(
     return peak, every
 
 
-def _suffix(grid: core.Grid | None, alone: bool) -> str:
-    """标了拍网格、单独转写过的放大各另存一份，名字后面带上网格、`_s`：换一张网格、不标网格、
-    转不转写，都不互相覆盖。"""
-    return (f"_g{core.bpm_text(grid)}-{grid.first_ms}" if grid else "") + ("_s" if alone else "")
+def _suffix(grid: core.Grid | None, alone_from_ms: int | None) -> str:
+    """标了拍网格、单独转写过的放大各另存一份，名字后面带上网格、`_s` 和开始听的毫秒数：换一张网格、
+    不标网格、转不转写，都不互相覆盖；起点只差零点几秒也会对齐到同一段放大，结果却可能差很多，
+    所以起点也写进名字。"""
+    marked = f"_g{core.bpm_text(grid)}-{grid.first_ms}" if grid else ""
+    return marked + ("" if alone_from_ms is None else f"_s{alone_from_ms}")
 
 
 def _track(workdir: Path) -> bands.Track:

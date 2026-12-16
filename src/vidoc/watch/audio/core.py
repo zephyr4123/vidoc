@@ -90,7 +90,7 @@ class Frames:
 
 @dataclass(frozen=True)
 class Sentence:
-    # 全片按出现顺序从 1 编号，图上的横条和表里用同一个号
+    # 按出现顺序从 1 编号，图上的横条和表里用同一个号：整片转写是全片的号，单独转写一段是这一段的号
     n: int
     start_ms: int
     end_ms: int
@@ -262,13 +262,16 @@ def speech_status(
     engine: str,
     language: str | None,
     texts: Sequence[str],
+    *,
     here: int | None = None,
     alone_from_ms: int | None = None,
 ) -> str:
     """转写的状态一句话，表和命令输出同一种说法；表里还写这一段有几句（here）。单独转写一段的
-    （alone_from_ms）写明从哪开始听，句子都是这一段的。whisper 把唱的词标上 ♪，带 ♪ 的句数单独
-    写出来：转写的多半是歌词时，agent 一眼就能看出。"""
-    scope = "" if alone_from_ms is None else f"这一段从 {timestamp(alone_from_ms)} 起单独转写，"
+    （alone_from_ms）写明从哪开始听，句子都是这一段的，不再分这一段和全片。whisper 把唱的词标上 ♪，
+    带 ♪ 的句数单独写出来：转写的多半是歌词时，agent 一眼就能看出。"""
+    scope = ""
+    if alone_from_ms is not None:
+        scope, here = f"这一段从 {timestamp(alone_from_ms)} 起单独转写，", None
     if not texts:
         return f"转写：{scope}没有识别出（{engine}）"
     count = f"{len(texts)} 句" if here is None else f"这一段 {here} 句，全片 {len(texts)} 句"
@@ -380,8 +383,8 @@ def table(
             heard.engine,
             heard.language,
             [x.text for x in heard.sentences],
-            None if heard.alone_from_ms is not None else len(said),
-            heard.alone_from_ms,
+            here=len(said),
+            alone_from_ms=heard.alone_from_ms,
         )
         if heard
         else "转写：未做"

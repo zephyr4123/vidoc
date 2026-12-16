@@ -36,9 +36,7 @@ SAMPLE_RATE = 16_000
 _CHUNK = 1 << 20
 
 
-def transcribe(
-    track: Path, models: Path, window: Span | None = None
-) -> tuple[str | None, list[Line]]:
+def transcribe(track: Path, models: Path, window: Span | None) -> tuple[str | None, list[Line]]:
     """识别出的语言和句子，时间是全片的。window：只听这一段、从它的起点开始（单独转写一段）；
     不给就听整条音轨。要听的是空的就什么都没有，不必准备模型。"""
     samples = load(track)

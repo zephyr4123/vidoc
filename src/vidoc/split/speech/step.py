@@ -17,8 +17,7 @@ log = logging.getLogger(__name__)
 
 def run(workdir: Path, models: Path) -> out.Speech:
     """models：模型放在哪（~/.vidoc/models/）。"""
-    sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
-    speech = _speech(workdir / sound.track, models, None, round(sound.samples * 1000 / sound.rate))
+    speech = _speech(workdir, models, window=None)
     contract_io.write(workdir / out.FILE, speech)
     log.info("转写完成 language=%s sentences=%d", speech.language, len(speech.sentences))
     return speech
@@ -27,8 +26,7 @@ def run(workdir: Path, models: Path) -> out.Speech:
 def alone(workdir: Path, models: Path, span: Span) -> out.Speech:
     """单独转写一段：从 span 的起点开始听，到终点为止，时间仍是全片的。whisper 从哪开始听，结果
     就可能不一样（唱段尤其如此），起点由 agent 看过图表再挑；整片转写不受影响。"""
-    sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
-    speech = _speech(workdir / sound.track, models, span, span.end_ms)
+    speech = _speech(workdir, models, window=span)
     log.info(
         "单独转写完成 span=%s language=%s sentences=%d",
         span,
@@ -38,8 +36,11 @@ def alone(workdir: Path, models: Path, span: Span) -> out.Speech:
     return speech
 
 
-def _speech(track: Path, models: Path, window: Span | None, end_ms: int) -> out.Speech:
-    language, found = whisper_cpp.transcribe(track, models, window)
+def _speech(workdir: Path, models: Path, window: Span | None) -> out.Speech:
+    """window 为 None 是整条音轨，句子裁进片长；给了就只听这一段，句子裁到段尾。"""
+    sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
+    language, found = whisper_cpp.transcribe(workdir / sound.track, models, window)
+    end_ms = round(sound.samples * 1000 / sound.rate) if window is None else window.end_ms
     lines = core.tidy(found, end_ms)
     return out.Speech(
         engine=whisper_cpp.NAME,

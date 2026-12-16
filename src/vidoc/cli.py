@@ -101,7 +101,9 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     au.add_argument(
         "--speech", action="store_true",
-        help="加上转写（whisper.cpp small，第一次用时下载约 488 MB 的模型）；转写过就一直带着",
+        help="转写（whisper.cpp small，第一次用时下载约 488 MB 的模型）：不写时间段是转写整片，"
+        "转写过就一直带着；写了时间段只把那几段各自单独转写一遍，从写的那一刻开始听，"
+        "结果在名字带 _s 的放大图表里，不留存",
     )  # fmt: skip
     au.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
@@ -271,10 +273,11 @@ def _audio(
     for text, z in zip(texts, zoomed, strict=True):
         print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
         if (own := z.alone) is not None:
-            heard_here = [s.text for s in own.sentences]
-            print(
-                f"  {speech_status(own.engine, own.language, heard_here, None, own.alone_from_ms)}"
+            said_here = [s.text for s in own.sentences]
+            status = speech_status(
+                own.engine, own.language, said_here, alone_from_ms=own.alone_from_ms
             )
+            print(f"  {status}")
     return 0
 
 

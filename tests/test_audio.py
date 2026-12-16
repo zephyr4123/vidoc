@@ -193,8 +193,8 @@ def test_speech_with_spans_listens_to_each_span_on_its_own(
     assert not (work / ".state" / "speech.json").exists()
     assert not (work / "audio" / "speech.md").exists()
     chart, table = (
-        work / "audio" / "r00001020-00002000_s.png",
-        work / "audio" / "r00001020-00002000_s.md",
+        work / "audio" / "r00001020-00002000_s1030.png",
+        work / "audio" / "r00001020-00002000_s1030.md",
     )
     status = "转写：这一段从 0:01.03 起单独转写，1 句（whisper.cpp ggml-small.bin，语言 en）"
     assert out.splitlines()[-2:] == [
@@ -214,18 +214,31 @@ def test_a_span_heard_on_its_own_shows_only_its_own_sentences(
     assert main(["audio", str(plain_mp4), "0:01..0:02", "--speech"]) == 0
     assert main(["audio", str(plain_mp4), "0:00..0:02"]) == 0
     audio = only_video(vidoc_home) / "audio"
-    alone = (audio / "r00001000-00002000_s.md").read_text(encoding="utf-8")
+    alone = (audio / "r00001000-00002000_s1000.md").read_text(encoding="utf-8")
     assert "[1] 0:01.00..0:02.00 hello" in alone and "0:00.00..0:01.00" not in alone
     whole = (audio / "r00000000-00002000.md").read_text(encoding="utf-8")
     assert "[1] 0:00.00..0:01.00 hello" in whole
     assert fake_whisper.recognized == 2
 
 
+def test_starts_a_fraction_apart_are_kept_apart(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """起点只差零点几秒的两次单独转写对齐到同一段放大，结果可能差很多：各存一份，名字带上起点。"""
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "0:01.01..0:02", "--speech"]) == 0
+    audio = only_video(vidoc_home) / "audio"
+    tables = [audio / f"r00001000-00002000_s{ms}.md" for ms in (1_000, 1_010)]
+    out = capsys.readouterr().out
+    for table, start in zip(tables, ("0:01.00", "0:01.01"), strict=True):
+        assert f"从 {start} 起单独转写" in table.read_text(encoding="utf-8")
+        assert str(table) in out
+
+
 def test_a_span_heard_on_its_own_with_a_grid_keeps_both_in_its_name(
     plain_mp4: Path, vidoc_home: Path
 ) -> None:
     assert main(["audio", str(plain_mp4), "0:01..0:02", "--grid", "120@0:00.25", "--speech"]) == 0
-    assert (only_video(vidoc_home) / "audio" / "r00001000-00002000_g120-250_s.md").exists()
+    assert (only_video(vidoc_home) / "audio" / "r00001000-00002000_g120-250_s1000.md").exists()
 
 
 def test_a_span_cannot_be_heard_without_the_model(

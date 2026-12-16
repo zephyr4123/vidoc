@@ -2,7 +2,8 @@
 
 和画面同一套分钟编号：`audio/m0000.png` 与主线图 `main/m0000-p*.jpg` 是同一分钟；
 放大的一段 `audio/r{起:08d}-{止:08d}` 按毫秒命名，和细节的一段时间同一种写法；标了拍网格的
-后面带上网格（`_g112.81-401`），和细节加了裁剪框一样另存一份。
+后面带上网格（`_g112.81-401`），单独转写过的再带上开始听的毫秒数（`_s88800`），两样都有时网格
+在前，和细节加了裁剪框一样另存一份。
 """
 
 from typing import Literal
@@ -24,7 +25,8 @@ def minute_files(minute: int) -> tuple[str, str]:
 
 
 def zoom_files(start_ms: int, end_ms: int, suffix: str = "") -> tuple[str, str]:
-    """放大的一段的图和表：同样的时间段（和同样的拍网格，写在 suffix 里）再跑一次覆盖同一个文件。"""
+    """放大的一段的图和表：同样的时间段（和同样的拍网格、起点，写在 suffix 里）再跑一次覆盖同一个
+    文件。"""
     stem = f"{DIR}/r{start_ms:08d}-{end_ms:08d}{suffix}"
     return f"{stem}.png", f"{stem}.md"
 
