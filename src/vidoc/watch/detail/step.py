@@ -1,17 +1,15 @@
 """取帧这一步的外壳：按"取什么"从原视频取出画面，存进这个视频的 detail/。
 
-单帧存原尺寸、按旋转信息转正，不为某个模型预先缩小。一段时间先数出有几帧，
-再取出要放的几帧拼成一张；--sheet 把这次的单帧按写的顺序拼成一张。只取一块时先转正、再裁、再缩。
+单帧存原尺寸、按旋转信息转正，不为某个模型预先缩小。一段时间里有哪些帧照取帧时逐帧记下的
+时间算（不再解一遍），取出要放的几帧拼成一张；--sheet 把这次的单帧按写的顺序拼成一张。
+三种都经 video.shown_at 一起取：时刻散在长片子里也是跳着解。只取一块时先转正、再裁、再缩。
 文件名由取到的画面决定：
 同样的请求再取一次是覆盖同一个文件，不会越存越多；它和主线图、补充图一样是缓存，删了再取就回来了。
 """
 
 import hashlib
 import logging
-from collections.abc import Callable
-from contextlib import closing
 from dataclasses import dataclass
-from itertools import takewhile
 from pathlib import Path
 
 import av
@@ -33,6 +31,7 @@ from vidoc.watch.detail.core import (
     pixels,
     resolve,
     sample,
+    span_frames,
 )
 
 log = logging.getLogger(__name__)
@@ -79,11 +78,17 @@ def run(
     v = _Video(path, picture.index, picture.rotation, frames.width, frames.height)
     box = pixels(crop, v.width, v.height) if crop else None
     out_dir = workdir / DIR
+    # 一段时间里有哪些帧，照取帧时逐帧记下的时间；用到才读
+    shown = (
+        contract_io.read(workdir / frames_contract.INFO_FILE, frames_contract.Info).ms
+        if any(isinstance(t, Span) for t in targets)
+        else []
+    )
     taken: list[Taken] = []
     singles: list[tuple[int, int]] = []  # 拼成一张的单帧：第几个写法、哪一刻
     for i, target in enumerate(targets):
         if isinstance(target, Span):
-            taken.append(_span(v, i, target, box, out_dir))
+            taken.append(_span(v, i, target, span_frames(shown, target), box, out_dir))
         elif sheet:
             singles.append((i, target.ms))
         else:
@@ -95,33 +100,28 @@ def run(
 
 
 def _instant(v: _Video, index: int, ms: int, box: Box | None, out_dir: Path) -> Taken:
-    shown, image = _at(v, ms, lambda raw: video.upright(raw, v.rotation, v.width, v.height))
+    [(shown, image)] = video.shown_at(
+        v.path, v.stream, [ms], lambda raw: video.upright(raw, v.rotation, v.width, v.height)
+    )
     out = out_dir / f"t{shown:08d}{_suffix(box)}.jpg"
     draw.save(_cut(image, box) if box else image, out)
     return Taken(out, (index,), (shown,), 1, box)
 
 
-def _span(v: _Video, index: int, span: Span, box: Box | None, out_dir: Path) -> Taken:
-    # 第一遍只解码、数出这段时间里有哪些帧，第二遍只把要放的帧缩成格子：
-    # 不必把整段的原尺寸画面都留在内存里
-    with closing(video.frames_from(v.path, v.stream, span.start_ms)) as shown:
-        first = next(shown, None)
-        if first is None:
-            raise RuntimeError(f"原视频里取不到 {timestamp(span.start_ms)} 的画面：{v.path}")
-        times = [first.ms, *(f.ms for f in takewhile(lambda f: f.ms < span.end_ms, shown))]
+def _span(
+    v: _Video, index: int, span: Span, times: list[int], box: Box | None, out_dir: Path
+) -> Taken:
+    """times：这段时间里每一帧开始显示的时间。只解要放的那几帧，缩成格子。"""
+    if not times:
+        raise RuntimeError(f"取帧记录里没有 {timestamp(span.start_ms)} 起的帧：{v.path}")
     chosen = [times[i] for i in sample(len(times), MAX_CELLS)]
     w, h = box.size if box else (v.width, v.height)
     layout = fit(len(chosen), h / w, LIMITS, label_h=draw.label_height(1))
-    wanted = set(chosen)
-    thumbs = {}
-    with closing(video.frames_from(v.path, v.stream, span.start_ms)) as shown:
-        for frame in shown:
-            if frame.ms in wanted:
-                thumbs[frame.ms] = _thumb(v, frame.raw, box, layout.cell_w, layout.image_h)
-            if frame.ms >= chosen[-1]:
-                break
-    if len(thumbs) < len(chosen):
-        raise RuntimeError(f"两遍解码对不上：{len(chosen)} 帧里只取到 {len(thumbs)} 帧：{v.path}")
+    cells = video.shown_at(
+        v.path, v.stream, chosen, lambda raw: _thumb(v, raw, box, layout.cell_w, layout.image_h)
+    )
+    if [at for at, _ in cells] != chosen:
+        raise RuntimeError(f"原视频和取帧记录对不上（视频换过？先重跑 vidoc prepare）：{v.path}")
     out = out_dir / f"r{span.start_ms:08d}-{span.end_ms:08d}{_suffix(box)}.jpg"
     draw.render(
         layout.width,
@@ -129,8 +129,8 @@ def _span(v: _Video, index: int, span: Span, box: Box | None, out_dir: Path) -> 
         layout.cell_w,
         layout.label_h,
         [
-            draw.Placed(thumbs[ms], x, y, (timestamp(ms),))
-            for ms, (x, y) in zip(chosen, positions(layout, len(chosen)), strict=True)
+            draw.Placed(image, x, y, (timestamp(at),))
+            for (at, image), (x, y) in zip(cells, positions(layout, len(cells)), strict=True)
         ],
         out,
     )
@@ -144,27 +144,24 @@ def _sheet(v: _Video, cells: list[tuple[int, str, int]], box: Box | None, out_di
     """
     w, h = box.size if box else (v.width, v.height)
     layout = fit(len(cells), h / w, LIMITS, max_cell_w=w, label_h=draw.label_height(2))
-    placed, shown = [], []
-    for (_, label, ms), (x, y) in zip(cells, positions(layout, len(cells)), strict=True):
-        at, image = _at(v, ms, lambda raw: _thumb(v, raw, box, layout.cell_w, layout.image_h))
-        placed.append(draw.Placed(image, x, y, (label, timestamp(at))))
-        shown.append(at)
+    images = video.shown_at(
+        v.path,
+        v.stream,
+        [ms for _, _, ms in cells],
+        lambda raw: _thumb(v, raw, box, layout.cell_w, layout.image_h),
+    )
+    placed = [
+        draw.Placed(image, x, y, (label, timestamp(at)))
+        for (_, label, _), (at, image), (x, y) in zip(
+            cells, images, positions(layout, len(cells)), strict=True
+        )
+    ]
+    shown = [at for at, _ in images]
     # 同样一组时刻再取一次是同一个文件：名字由这几帧按顺序的时间决定
     digest = hashlib.sha256(",".join(map(str, shown)).encode()).hexdigest()[:8]
     out = out_dir / f"g{min(shown):08d}-{max(shown):08d}-{digest}{_suffix(box)}.jpg"
     draw.render(layout.width, layout.height, layout.cell_w, layout.label_h, placed, out)
     return Taken(out, tuple(i for i, _, _ in cells), tuple(shown), len(shown), box)
-
-
-def _at(
-    v: _Video, ms: int, convert: Callable[[av.VideoFrame], np.ndarray]
-) -> tuple[int, np.ndarray]:
-    """ms 那一刻屏幕上的帧：它的时间，和转换好的画面（在解码器关掉之前转）。"""
-    with closing(video.frames_from(v.path, v.stream, ms)) as shown:
-        frame = next(shown, None)
-        if frame is None:
-            raise RuntimeError(f"原视频里取不到 {timestamp(ms)} 的画面：{v.path}")
-        return frame.ms, convert(frame.raw)
 
 
 def _thumb(v: _Video, raw: av.VideoFrame, box: Box | None, width: int, height: int) -> np.ndarray:

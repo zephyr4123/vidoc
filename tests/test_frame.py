@@ -240,6 +240,20 @@ def test_frame_keeps_products_made_with_another_budget(plain_mp4: Path, vidoc_ho
     assert {p: p.read_bytes() for p in state.rglob("*") if p.is_file()} == before
 
 
+def test_products_without_frame_times_ask_for_prepare_before_spans(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """旧版 vidoc 处理的视频没记下逐帧时间：一段时间里有哪些帧要靠它算，先说清要重跑 prepare，
+    不自己按默认设置重算（格子编号要和 agent 读过的地图一致）；单帧照取。"""
+    assert main(["prepare", str(plain_mp4)]) == 0
+    (only_video(vidoc_home) / ".state/info.json").unlink()
+    capsys.readouterr()
+    assert main(["frame", str(plain_mp4), "0:01", "0:00..0:02"]) == 2
+    err = capsys.readouterr().err
+    assert "vidoc prepare" in err and str(plain_mp4) in err
+    assert main(["frame", str(plain_mp4), "0:01"]) == 0
+
+
 def test_taking_the_same_thing_again_does_not_pile_up(plain_mp4: Path, vidoc_home: Path) -> None:
     for _ in range(2):
         assert main(["frame", str(plain_mp4), "0:01", "0:01.0", "0:00..0:01"]) == 0

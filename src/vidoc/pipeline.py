@@ -195,6 +195,11 @@ def prepared(workdir: Path) -> bool:
     return (workdir / frames_contract.FILE).exists()
 
 
+def timed(workdir: Path) -> bool:
+    """取帧时逐帧记下了开始显示的时间：一段时间里有哪些帧照它算。旧版 vidoc 的产物没有。"""
+    return (workdir / frames_contract.INFO_FILE).exists()
+
+
 def take(
     video: Path, workdir: Path, specs: list[Spec], crop: Crop | None, sheet: bool
 ) -> list[detail_step.Taken]:

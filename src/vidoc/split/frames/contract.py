@@ -1,5 +1,5 @@
 """取帧的输出：`.state/frames.json`，记下留哪些帧、各归哪一秒。断点挂在所属的秒下面。
-另存一份逐帧量的新增信息 `.state/info.json`：声音图表拿它画画面变化。
+另存一份逐帧的显示时间和新增信息 `.state/info.json`：声音图表拿它画画面变化，细节拿它算一段时间里有哪些帧。
 
 只记帧号和时间，不存图：要画面的步骤按帧号从原视频取。
 """
@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 FILE = ".state/frames.json"
-# 只有声音图表读它，单独一个文件：拼图、细节、还原每次读 frames.json 时不必带上逐帧的数
+# 单独一个文件：拼图、单帧、还原每次读 frames.json 时不必带上逐帧的数
 INFO_FILE = ".state/info.json"
 
 

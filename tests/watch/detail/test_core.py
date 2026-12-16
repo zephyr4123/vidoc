@@ -19,6 +19,7 @@ from vidoc.watch.detail.core import (
     pixels,
     resolve,
     sample,
+    span_frames,
 )
 
 
@@ -172,3 +173,13 @@ def test_a_sheet_takes_one_to_thirty_single_frames() -> None:
         check_sheet([Instant(i) for i in range(MAX_CELLS + 1)])
     with pytest.raises(SpecError, match="没有单帧"):
         check_sheet([Span(0, 1000)])
+
+
+def test_a_span_lists_its_frames_from_the_recorded_times() -> None:
+    """取帧时逐帧记下了开始显示的时间：一段时间里有哪些帧照它算，不用再解一遍。和从原视频解的
+    一样：起点那一刻屏幕上的那一帧，加上起止之间开始显示的。"""
+    ms = [0, 33, 67, 100, 133]
+    assert span_frames(ms, Span(40, 110)) == [33, 67, 100]
+    assert span_frames(ms, Span(33, 100)) == [33, 67]
+    assert span_frames([33, 67], Span(0, 10)) == [33]  # 早于第一帧：从第一帧起
+    assert span_frames(ms, Span(500, 600)) == [133]  # 最后一帧一直显示到结尾

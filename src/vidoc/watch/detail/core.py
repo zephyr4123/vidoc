@@ -10,9 +10,10 @@
 --sheet 把这次的单帧拼成一张，比较散在各处的几个时刻时一次看完。
 """
 
+import bisect
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from vidoc.timeline.ids import (
@@ -194,6 +195,18 @@ def resolve(spec: Spec, kept: Mapping[int, Kept], duration_ms: int) -> Instant |
         case Span():
             check_within(spec, duration_ms)
             return spec
+
+
+def span_frames(ms: Sequence[int], span: Span) -> list[int]:
+    """这段时间里有哪些帧：起点那一刻屏幕上的那一帧，加上起止之间开始显示的。
+
+    ms：每一帧开始显示的时间，取帧时逐帧记下的（info.json），按先后排好。
+    """
+    if not ms:
+        return []
+    first = max(bisect.bisect_right(ms, span.start_ms) - 1, 0)  # 早于第一帧：从第一帧起
+    end = bisect.bisect_left(ms, span.end_ms)
+    return list(ms[first : max(end, first + 1)])
 
 
 def sample(n: int, k: int) -> list[int]:
