@@ -102,9 +102,9 @@ def listen(
 ) -> audio_contract.Audio:
     """vidoc audio：导出对齐画面的音轨，每分钟画声音图、排逐秒表。调用方先确认有音轨。
 
-    speech 为真，或之前转写过，人声也在链里：转写一次就记下，之后不加 --speech 也带着。
-    models 是转写模型的目录，cache 是画图的字体缓存。"""
-    heard = speech or (workdir / speech_contract.FILE).exists()
+    转写只在 speech 为真时跑（models 是模型的目录）；转写过的就记下，之后不加 --speech 也叠在
+    图表上，不重新识别，模型不在也照常出图。cache 是画图的字体缓存。"""
+    with_speech = speech or (workdir / speech_contract.FILE).exists()
     steps = [
         _probe(video, fp, workdir),
         Step(
@@ -116,7 +116,7 @@ def listen(
             lambda: sound_step.run(workdir, video),
         ),
     ]
-    if heard:
+    if speech:
         # 转写排在音轨之后：模型准备不了（如断网）时，导出的音轨留着，重跑时跳过
         steps.append(
             Step(
@@ -131,7 +131,11 @@ def listen(
         Step(
             "audio",
             audio_contract.FILE,
-            (probe_contract.FILE, sound_contract.FILE, *([speech_contract.FILE] if heard else [])),
+            (
+                probe_contract.FILE,
+                sound_contract.FILE,
+                *([speech_contract.FILE] if with_speech else []),
+            ),
             f"{bands.NAME} {chart.NAME}",
             lambda: audio_step.run(workdir, cache),
         )

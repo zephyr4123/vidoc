@@ -70,7 +70,7 @@ class FakeWhisper:
     # 设了就模拟模型准备失败（如断网），值是失败原因
     unavailable: str | None = None
     models_asked: int = 0
-    heard: int = 0
+    recognized: int = 0
 
 
 @pytest.fixture(autouse=True)
@@ -84,7 +84,7 @@ def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> FakeWhisper:
         return models / whisper_cpp.MODEL_FILE
 
     def recognize(samples: np.ndarray, model: Path) -> tuple[str | None, list[Line]]:
-        fake.heard += 1
+        fake.recognized += 1
         return fake.language, list(fake.lines)
 
     monkeypatch.setattr(whisper_cpp, "ensure_model", ensure_model)

@@ -7,15 +7,14 @@
 """
 
 import hashlib
+import http.client
 import logging
 import os
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
 
 import av
 import numpy as np
-from pywhispercpp.model import Model
 
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.core import Line
@@ -32,18 +31,12 @@ SAMPLE_RATE = 16_000
 _CHUNK = 1 << 20
 
 
-@dataclass(frozen=True)
-class Heard:
-    language: str | None
-    lines: list[Line]
-
-
-def transcribe(track: Path, models: Path) -> Heard:
+def transcribe(track: Path, models: Path) -> tuple[str | None, list[Line]]:
+    """识别出的语言和句子；音轨是空的就什么都没有，不必准备模型。"""
     samples = load(track)
     if samples.size == 0:
-        return Heard(None, [])
-    language, lines = recognize(samples, ensure_model(models))
-    return Heard(language, lines)
+        return None, []
+    return recognize(samples, ensure_model(models))
 
 
 def load(track: Path) -> np.ndarray:
@@ -65,6 +58,8 @@ def ensure_model(models: Path) -> Path:
     if path.is_file() and path.stat().st_size == MODEL_SIZE:
         return path
     models.mkdir(parents=True, exist_ok=True)
+    for left in models.glob(f"{MODEL_FILE}.*.part"):
+        left.unlink(missing_ok=True)  # 上次下载被强行结束（如命令超时被杀），来不及清理的半截文件
     log.warning(
         "第一次转写，先下载 Whisper 模型 %s（约 %d MB）到 %s",
         MODEL_FILE,
@@ -73,7 +68,7 @@ def ensure_model(models: Path) -> Path:
     )
     try:
         download(MODEL_URL, path, MODEL_SIZE, MODEL_SHA256)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise SpeechUnavailable(
             f"下载转写模型失败：{e}（{MODEL_URL}）。网络通了重跑同一条命令即可，做好的部分不会重做"
         ) from e
@@ -107,10 +102,16 @@ def download(url: str, dest: Path, size: int, sha256: str) -> None:
 def recognize(samples: np.ndarray, model: Path) -> tuple[str | None, list[Line]]:
     """识别人声：先认语言（whisper 看开头 30 秒），再按这个语言转写。时间相对 samples 的开头。
 
-    whisper.cpp 自己的日志和进度不打到终端，stdout 只留命令的输出。
+    whisper.cpp 自己的日志、进度和释放模型时的那一行都不打到终端：stdout、stderr 只留命令的输出。
+    pywhispercpp 连带原生库加载要一会儿，到这里才加载，其他命令不受拖累。
     """
+    from pywhispercpp.model import Model
+    from pywhispercpp.utils import redirect_stderr
+
     whisper = Model(str(model), redirect_whispercpp_logs_to=None, print_progress=False)
     (language, _), _ = whisper.auto_detect_language(samples)
     segments = whisper.transcribe(samples, language=language)
+    with redirect_stderr(to=None):
+        del whisper
     # whisper.cpp 的时间单位是 10 毫秒
     return language, [Line(s.t0 * 10, s.t1 * 10, s.text) for s in segments]

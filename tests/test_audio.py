@@ -6,6 +6,8 @@
 """
 
 import re
+import subprocess
+import sys
 import wave
 from pathlib import Path
 
@@ -13,6 +15,7 @@ import numpy as np
 import pytest
 
 from tests.conftest import FakeWhisper, MakeVideo, only_video
+from vidoc import pipeline
 from vidoc.cli import main
 from vidoc.split.speech.core import Line
 
@@ -92,7 +95,33 @@ def test_speech_is_optional_and_remembered_once_done(
 
     assert main(["audio", str(plain_mp4)]) == 0  # 不加 --speech 也带着，不再识别一遍
     assert "人声：2 句" in capsys.readouterr().out
-    assert fake_whisper.heard == 1
+    assert fake_whisper.recognized == 1
+
+
+def test_speech_reruns_only_when_asked(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """转写过的视频，vidoc 更新以后不加 --speech 也不重新识别：旧的句子照样叠在图上，
+    模型不在（如断网）也照常出图。要按新版本重新识别，再加一次 --speech。"""
+    assert main(["audio", str(plain_mp4), "--speech"]) == 0
+    monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "vidoc 更新过")
+    fake_whisper.unavailable = "下载转写模型失败：网络不通"
+    assert main(["audio", str(plain_mp4)]) == 0
+    assert fake_whisper.recognized == 1
+    table = (only_video(vidoc_home) / "audio" / "m0000.md").read_text(encoding="utf-8")
+    assert "hello from the fake whisper" in table
+    assert main(["audio", str(plain_mp4), "--speech"]) == 4
+
+
+def test_heavy_libraries_load_only_when_used() -> None:
+    """每条 vidoc 命令都会导入各步；转写的 pywhispercpp、画图的 matplotlib 只在真用到时才加载。"""
+    heavy = "('pywhispercpp', 'matplotlib')"
+    code = f"import sys, vidoc.cli; print([m for m in {heavy} if m in sys.modules])"
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == "[]"
 
 
 def test_spans_are_zoomed_one_line_each(

@@ -5,6 +5,7 @@ conftest 里把 ensure_model、recognize 换成了假的（测试不联网、不
 """
 
 import hashlib
+import http.client
 import wave
 from pathlib import Path
 
@@ -112,3 +113,31 @@ def test_model_that_cannot_be_fetched_stops_with_a_clear_reason(
     with pytest.raises(SpeechUnavailable, match="下载转写模型失败"):
         ensure_model(models)
     assert list(models.iterdir()) == []
+
+
+def test_a_download_cut_off_mid_way_stops_with_a_clear_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """分块传输的下载中途断开抛 http.client.IncompleteRead（不是 OSError）：同样说明原因停下。"""
+
+    def cut_off(*_: object) -> None:
+        raise http.client.IncompleteRead(b"half")
+
+    monkeypatch.setattr(whisper_cpp, "download", cut_off)
+    with pytest.raises(SpeechUnavailable, match="下载转写模型失败"):
+        ensure_model(tmp_path / "models")
+
+
+def test_leftovers_of_a_killed_download_are_cleared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """下载被强行结束（如命令超时被杀）来不及清理半截文件：下次下载前清掉，不越积越多。"""
+    url, size, sha = _blob(tmp_path, b"small model")
+    monkeypatch.setattr(whisper_cpp, "MODEL_URL", url)
+    monkeypatch.setattr(whisper_cpp, "MODEL_SIZE", size)
+    monkeypatch.setattr(whisper_cpp, "MODEL_SHA256", sha)
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / f"{whisper_cpp.MODEL_FILE}.4242.part").write_bytes(b"half")
+    ensure_model(models)
+    assert sorted(p.name for p in models.iterdir()) == [whisper_cpp.MODEL_FILE]

@@ -1,5 +1,5 @@
 """转写这一步的外壳：读声音这一步导出的音轨，转写人声，写 speech.json。只在 vidoc audio --speech
-（或之前转写过）时跑。"""
+时跑：转写过的视频之后不加 --speech 不再识别，图表照旧叠着这份结果。"""
 
 import logging
 from pathlib import Path
@@ -16,13 +16,13 @@ log = logging.getLogger(__name__)
 def run(workdir: Path, models: Path) -> out.Speech:
     """models：模型放在哪（~/.vidoc/models/）。"""
     sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
-    heard = whisper_cpp.transcribe(workdir / sound.track, models)
-    lines = core.tidy(heard.lines, round(sound.samples * 1000 / sound.rate))
+    language, found = whisper_cpp.transcribe(workdir / sound.track, models)
+    lines = core.tidy(found, round(sound.samples * 1000 / sound.rate))
     speech = out.Speech(
         engine=whisper_cpp.NAME,
-        language=heard.language if lines else None,
+        language=language if lines else None,
         sentences=[out.Sentence(start_ms=x.start_ms, end_ms=x.end_ms, text=x.text) for x in lines],
     )
     contract_io.write(workdir / out.FILE, speech)
-    log.info("转写完成 language=%s sentences=%d", heard.language, len(lines))
+    log.info("转写完成 language=%s sentences=%d", language, len(lines))
     return speech
