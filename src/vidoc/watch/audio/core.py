@@ -131,7 +131,8 @@ def ticks(axis: Span, every: int) -> Ticks:
 
 
 def rows(levels: Levels, window: Span, step_ms: int) -> list[Row]:
-    """按 step_ms 一行汇总：均值是这一行的平均功率，峰值是其中最响的 10 毫秒，起音取其中最强的一格。"""
+    """按 step_ms 一行汇总：均值是这一行的平均功率，峰值是其中最响的 10 毫秒，起音是其中
+    最强的一格。"""
     out = []
     for start in range(window.start_ms, window.end_ms, step_ms):
         a, b = _cells(levels, start, min(start + step_ms, window.end_ms))
