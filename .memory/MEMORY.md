@@ -10,3 +10,4 @@
 - [功能保持轻量](keep-features-light.md) — 新能力先考虑 skill 教方法加通用预处理命令；精度不够不叠算法，改为提供另一路证据
 - [一条时间轴](one-timeline.md) — 画面、声音、人声等产物共用一个原点、一种时间写法、一套分钟分区
 - [macOS awk 比较中文会误判](macos-awk-cjk-compare.md) — UTF-8 下不同中文字符串 == 为真，删除类筛选用 ASCII 标记或 Python
+- [不为十几秒加并行](no-concurrency-for-seconds.md) — 提速先去浪费，不加进程池、线程池；简单到几乎不会出错更重要
