@@ -1,5 +1,5 @@
-"""声音图表这一步的外壳：读对齐好的音轨，每分钟画一张图、排一张逐秒表，转写过就叠上人声；
-按需把一段放大。只动 audio/ 里自己生成的文件，音轨是声音这一步的。"""
+"""声音图表这一步的外壳：读对齐好的音轨，每分钟画一张图、排一张逐秒表，写上节拍候选，转写过就
+叠上转写；按需把一段放大。只动 audio/ 里自己生成的文件，音轨是声音这一步的。"""
 
 import logging
 from collections.abc import Sequence
@@ -13,7 +13,7 @@ from vidoc.split.speech import contract as speech_contract
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio import contract as out
 from vidoc.watch.audio import core
-from vidoc.watch.audio.impl import bands, chart
+from vidoc.watch.audio.impl import bands, chart, tempo
 
 log = logging.getLogger(__name__)
 
@@ -71,20 +71,26 @@ def _render(
     table_file: str,
 ) -> tuple[tuple[int, float], int]:
     """画一张图、排一张表，返回最响的时刻和分贝、表的行距。行距按横轴算：最后一分钟不满也是
-    每行 1 秒；放大的一段已对齐到它的行距。"""
+    每行 1 秒；放大的一段已对齐到它的行距。每分钟的估节拍候选，放大的一段不估。"""
     levels = bands.measure(track, window)
     span = axis.end_ms - axis.start_ms
     every, fine = core.row_step(span, core.TABLE_ROWS), core.row_step(span, chart.CELLS)
     peak = core.loudest(levels, window)
     zh, en = core.titles(window, minute)
+    beat_zh, beat_en = None, None
+    if minute is not None:
+        long_enough = window.end_ms - window.start_ms >= core.TEMPO_FROM_MS
+        found = tempo.candidates(levels.rise, window.start_ms) if long_enough else None
+        beat_zh, beat_en = core.tempo_notes(found)
     text = core.table(
-        zh, Path(chart_file).name, window, core.rows(levels, window, every), every, peak, heard
-    )
+        zh, Path(chart_file).name, window, core.rows(levels, window, every), every, peak, heard,
+        beat_zh,
+    )  # fmt: skip
     contract_io.write_text(workdir / table_file, text)
     said = core.overlapping(heard.sentences, axis) if heard else None
     plot = chart.Plot(
         en, window, axis, core.rows(levels, window, fine), fine, core.ticks(axis, every), peak,
-        said,
+        said, beat_en,
     )  # fmt: skip
     chart.draw(plot, workdir / chart_file)
     return peak, every

@@ -25,7 +25,7 @@ def _plot(sentences: list[Sentence] | None) -> Plot:
     fine = row_step(axis.end_ms - axis.start_ms, CELLS)
     return Plot(
         "minute 1  1:00–1:28", window, axis, rows(lv, window, fine), fine, ticks(axis, 1_000),
-        loudest(lv, window), sentences,
+        loudest(lv, window), sentences, "tempo candidates: 150.00 BPM from 1:00.00 (0.30)",
     )  # fmt: skip
 
 

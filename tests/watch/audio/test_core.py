@@ -7,6 +7,7 @@ from vidoc.watch.audio.core import (
     Heard,
     Levels,
     Sentence,
+    Tempo,
     label,
     loudest,
     minutes,
@@ -14,6 +15,7 @@ from vidoc.watch.audio.core import (
     rows,
     speech_status,
     table,
+    tempo_notes,
     ticks,
     titles,
     zoom_window,
@@ -131,19 +133,30 @@ def test_speech_status_reads_the_same_in_tables_and_command_output() -> None:
     )
 
 
+def test_tempo_notes_list_the_candidates_strongest_first() -> None:
+    zh, en = tempo_notes([Tempo(75.0, 388, 0.35), Tempo(150.0, 391, 0.27)])
+    assert zh == (
+        "节拍候选（起音的自相关，强的在前）：75.00 BPM，第一拍 0:00.388，强度 0.35；"
+        "150.00 BPM，第一拍 0:00.391，强度 0.27。"
+    )
+    assert en == "tempo candidates: 75.00 BPM from 0:00.388 (0.35), 150.00 BPM from 0:00.391 (0.27)"
+    assert tempo_notes(None)[0] == "节拍候选：这一段不到 10 秒，不估。"
+    assert tempo_notes([])[0] == "节拍候选：没有起音。"
+
+
 def _minute_table(heard: Heard | None) -> str:
     lv = levels([QUIET] * 100 + [LOUD] * 100 + [0.0] * 100, rise=[0.0] * 100 + [30.0] + [0.0] * 199)
     window = Span(0, 3_000)
     return table(
         "第 0 分钟的声音（0:00–0:02）", "m0000.png", window, rows(lv, window, 1_000),
-        1_000, loudest(lv, window), heard,
+        1_000, loudest(lv, window), heard, "节拍候选：这一段不到 10 秒，不估。",
     )  # fmt: skip
 
 
 def test_table_has_one_row_a_second_and_a_bar_for_the_mean() -> None:
     text = _minute_table(None)
     assert text.startswith("# 第 0 分钟的声音（0:00–0:02）\n\n")
-    assert "图：`m0000.png`。每行 1 秒。最响：0:01.00，0 dB。人声：未转写。" in text
+    assert "图：`m0000.png`。每行 1 秒。最响：0:01.00，0 dB。人声：未转写。\n节拍候选：" in text
     lines = text.split("```text\n")[1].split("```")[0].splitlines()
     assert lines[0].split() == ["时间", "均", "峰", "低", "中", "高", "起"]
     assert lines[1].split() == ["0:00", "-20", "-20", "-23", "-26", "-90", "0", "█" * 13]

@@ -24,6 +24,8 @@ RISE_SHOWN_TO_DB = 60
 # 行距和刻度都从这组好读的步长里挑（毫秒）
 STEPS = (10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 300_000)
 TABLE_ROWS = 60
+# 一段不到 10 秒不估节拍：拍数太少，自相关靠不住；放大的一段也不估
+TEMPO_FROM_MS = 10_000
 MAJOR_TICKS = 12
 COLUMNS = ("均", "峰", "低", "中", "高", "起")
 
@@ -69,6 +71,17 @@ class Heard:
     engine: str
     language: str | None
     sentences: list[Sentence]
+
+
+@dataclass(frozen=True)
+class Tempo:
+    """一个节拍的周期候选：第 n 拍 = first_ms + n × 60000 / bpm 毫秒。"""
+
+    bpm: float
+    # 这一段里第一拍的时刻（拍网格的原点）
+    first_ms: int
+    # 起音的自相关在这个周期上的系数：越大，这个周期越明显
+    strength: float
 
 
 @dataclass(frozen=True)
@@ -170,6 +183,21 @@ def speech_status(engine: str, language: str | None, total: int, here: int | Non
     return f"人声：{count}（{engine}，语言 {language}）"
 
 
+def tempo_notes(tempos: Sequence[Tempo] | None) -> tuple[str, str]:
+    """节拍候选写成一句话：表里的中文、图上的英文。None 是这一段不到 10 秒、没有估。"""
+    if tempos is None:
+        return "节拍候选：这一段不到 10 秒，不估。", "tempo: under 10 s, not estimated"
+    if not tempos:
+        return "节拍候选：没有起音。", "tempo: no onsets"
+    zh = "；".join(
+        f"{t.bpm:.2f} BPM，第一拍 {timestamp(t.first_ms)}，强度 {t.strength:.2f}" for t in tempos
+    )
+    en = ", ".join(
+        f"{t.bpm:.2f} BPM from {timestamp(t.first_ms)} ({t.strength:.2f})" for t in tempos
+    )
+    return f"节拍候选（起音的自相关，强的在前）：{zh}。", f"tempo candidates: {en}"
+
+
 def table(
     title: str,
     chart: str,
@@ -178,8 +206,10 @@ def table(
     step_ms: int,
     peak: tuple[int, float],
     heard: Heard | None,
+    tempo: str | None,
 ) -> str:
-    """逐行表（Markdown）：和同名的图是同一份数据。只写这个视频的数，读法在 skill 的 audio.md。"""
+    """逐行表（Markdown）：和同名的图是同一份数据。只写这个视频的数，读法在 skill 的 audio.md。
+    tempo：每分钟的表写节拍候选（tempo_notes），放大的一段不写。"""
     said = overlapping(heard.sentences, window) if heard else []
     speech = (
         speech_status(heard.engine, heard.language, len(heard.sentences), len(said))
@@ -205,7 +235,8 @@ def table(
         for s in under.get(r.start_ms, []):
             sentence = span_text(Span(s.start_ms, s.end_ms))
             body.append(f"{'':{width + 2}}[{s.n}] {sentence} {s.text}")
-    return f"# {title}\n\n{info}\n\n```text\n" + "\n".join(body) + "\n```\n"
+    notes = f"{info}\n{tempo}" if tempo else info
+    return f"# {title}\n\n{notes}\n\n```text\n" + "\n".join(body) + "\n```\n"
 
 
 def _grid(window: Span, every: int) -> list[int]:

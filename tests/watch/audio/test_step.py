@@ -1,5 +1,6 @@
 """声音图表这一步：每分钟一张图和一张逐秒表，放大一段，转写过就叠上人声；只动自己的文件。"""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,7 @@ def test_each_minute_gets_a_chart_and_a_table(work: Path) -> None:
     peaks = {k: int(v[1]) for k, v in rows.items()}
     assert peaks["0:02"] > peaks["0:01"] > peaks["0:00"]
     assert "人声：未转写。" in table
+    assert "节拍候选：这一段不到 10 秒，不估。" in table
     assert (work / minute.chart).stat().st_size > 0
     assert contract_io.read(work / out.FILE, out.Audio) == audio
 
@@ -56,8 +58,29 @@ def test_a_zoom_finds_the_hit_to_the_hundredth(work: Path) -> None:
     assert zoomed.chart == work / "audio" / "r00002400-00002700.png"
     assert zoomed.table == work / "audio" / "r00002400-00002700.md"
     assert zoomed.step_ms == 10
-    rows = _rows(zoomed.table.read_text(encoding="utf-8"))
+    text = zoomed.table.read_text(encoding="utf-8")
+    rows = _rows(text)
     assert max(rows, key=lambda k: int(rows[k][1])) in ("0:02.50", "0:02.51")
+    assert "节拍" not in text  # 放大的一段太短，节拍只在每分钟的表里估
+
+
+def test_a_minute_with_a_beat_names_its_tempo(make_video: MakeVideo, tmp_path: Path) -> None:
+    """12 秒、120 BPM 的点击（第一下在 0.25 秒）：从视频一路算到表头的节拍候选。从数字静音突然
+    起声，起音可能早一格（见 test_bands），第一拍容 10 毫秒。"""
+    video = make_video(
+        "beat.mp4", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=12",
+        "-f", "lavfi", "-i",
+        "aevalsrc=0.9*lt(mod(t-0.25\\,0.5)\\,0.01)*sin(2*PI*1000*t):s=44100:d=12",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+    )  # fmt: skip
+    work = tmp_path / "beat"
+    export_track(video, work)
+    (minute,) = audio_step.run(work).minutes
+    line = next(x for x in (work / minute.table).read_text("utf-8").splitlines() if "节拍" in x)
+    found = [(float(b), t) for b, t in re.findall(r"(\d+\.\d\d) BPM，第一拍 (\S+)，", line)]
+    assert any(abs(bpm - 120) < 0.1 and first in ("0:00.24", "0:00.25") for bpm, first in found), (
+        line
+    )
 
 
 def test_a_zoom_is_widened_to_whole_rows(work: Path) -> None:

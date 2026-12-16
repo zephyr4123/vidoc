@@ -79,6 +79,8 @@ class Plot:
     peak: tuple[int, float]
     # 没转写过是 None；转写过但这一段没人说话是空列表
     sentences: Sequence[Sentence] | None
+    # 节拍候选（英文的一句），写在起音栏的标题后面；放大的一段没有
+    tempo: str | None
 
 
 def draw(plot: Plot, dest: Path) -> None:
@@ -105,7 +107,8 @@ def draw(plot: Plot, dest: Path) -> None:
         ax.set_yticks([panel.low + i * third for i in range(4)])
         for i in (1, 2):
             ax.axhline(panel.low + i * third, color=GRID, linewidth=0.72, zorder=0)
-        _frame(ax, plot, panel.name)
+        notes = plot.tempo if panel.column == "rise_db" and plot.tempo else ""
+        _frame(ax, plot, f"{panel.name}   {notes}".rstrip())
     _peak(axes[0], plot)
     if plot.sentences is not None:
         _speech(axes[-1], plot, plot.sentences)

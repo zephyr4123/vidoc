@@ -29,7 +29,7 @@ from vidoc.split.speech.impl import whisper_cpp
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio import step as audio_step
-from vidoc.watch.audio.impl import bands, chart
+from vidoc.watch.audio.impl import bands, chart, tempo
 from vidoc.watch.detail import step as detail_step
 from vidoc.watch.detail.core import Crop, Spec
 from vidoc.watch.grid import contract as grid_contract
@@ -135,7 +135,7 @@ def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> a
                 sound_contract.FILE,
                 *([speech_contract.FILE] if with_speech else []),
             ),
-            f"{bands.NAME} {chart.NAME}",
+            f"{bands.NAME} {tempo.NAME} {chart.NAME}",
             lambda: audio_step.run(workdir),
         )
     )
