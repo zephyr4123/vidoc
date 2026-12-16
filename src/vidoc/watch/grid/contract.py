@@ -38,10 +38,9 @@ class Cell(BaseModel):
 
 
 class MainSheet(BaseModel):
-    """主线图：第 minute 分钟的第 page 张（从 1 起），一格一秒。"""
+    """主线图：一分钟里的第 page 张（从 1 起），一格一秒；第几分钟在文件名里（m0001）。"""
 
     file: str
-    minute: int
     page: int
     width: int
     height: int
@@ -52,7 +51,6 @@ class ExtraSheet(BaseModel):
     """补充图：只属于 second 这一秒，格子是这一秒的断点帧，按时间先后排。"""
 
     file: str
-    minute: int
     # 所属秒的编号，如 "0:05"
     second: str
     width: int

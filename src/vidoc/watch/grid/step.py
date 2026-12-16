@@ -95,7 +95,7 @@ def _plan(frames: frames_contract.Frames) -> list[_Planned]:
                 for s in chunk
             ]
             sheet = out.MainSheet(
-                file=out.main_file(minute, page), minute=minute, page=page,
+                file=out.main_file(minute, page), page=page,
                 width=layout.width, height=layout.height, cells=_cells(layout, entries),
             )  # fmt: skip
             planned.append(_Planned(sheet, layout, [e[3] for e in entries]))
@@ -105,7 +105,7 @@ def _plan(frames: frames_contract.Frames) -> list[_Planned]:
             layout = fit(len(s.breaks), aspect, LIMITS, full.cell_w, extra_label_h)
             entries = [(b.id, b.frame, b.ms, (b.id, timestamp(b.ms))) for b in s.breaks]
             extra = out.ExtraSheet(
-                file=out.extra_file(s.second), minute=minute, second=s.id,
+                file=out.extra_file(s.second), second=s.id,
                 width=layout.width, height=layout.height, cells=_cells(layout, entries),
             )  # fmt: skip
             planned.append(_Planned(extra, layout, [e[3] for e in entries]))
