@@ -14,6 +14,8 @@ from vidoc.watch.audio.core import (
     COLUMNS,
     HIGH_HZ,
     LOW_HZ,
+    PICTURE_COLUMN,
+    PICTURE_SHOWN_BYTES,
     RISE_SHOWN_TO_DB,
     TABLE_ROWS,
     TEMPO_FROM_MS,
@@ -78,8 +80,10 @@ def test_audio_page_matches_the_files_and_numbers_the_code_uses() -> None:
         f"<{LOW_HZ} Hz" in AUDIO and f"{LOW_HZ}–{HIGH_HZ} Hz" in AUDIO and f">{HIGH_HZ} Hz" in AUDIO
     )
     assert f"最多约 {TABLE_ROWS} 行" in AUDIO
-    assert all(f"`{c}`" in AUDIO for c in COLUMNS)
+    assert all(f"`{c}`" in AUDIO for c in (*COLUMNS, PICTURE_COLUMN))
     assert f"0 到 {RISE_SHOWN_TO_DB} dB" in AUDIO
+    low, high = PICTURE_SHOWN_BYTES
+    assert f"从 {low} 到 {high // 10_000} 万字节" in AUDIO
     assert f"在 {LOW_BPM}–{HIGH_BPM} BPM 里找，每分钟最多 {KEEP} 个" in AUDIO
     assert f"不到 {TEMPO_FROM_MS // 1_000} 秒的分钟不估" in AUDIO
     assert "token" not in AUDIO.lower()

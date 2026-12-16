@@ -18,6 +18,7 @@ class SpeechUnavailable(Exception):
 class Sentence(BaseModel):
     start_ms: int
     end_ms: int
+    # 引擎给的原文；whisper 标在唱的词上的 ♪、♫ 照样留着，下游据此数出带 ♪ 的句子
     text: str
 
 
