@@ -128,7 +128,7 @@ def _runs(seconds: tuple[str, ...], extra_by_second: Mapping[str, ExtraSheet]) -
         if extra is None:
             continue
         n = parse_second(second)
-        if runs and last is not None and n is not None and n == last + 1:
+        if last is not None and n == last + 1:
             runs[-1].append(extra)
         else:
             runs.append([extra])

@@ -187,7 +187,10 @@ def _frame(
         if not pipeline.prepared(workdir):
             _run(root, video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
             print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
-        elif any(isinstance(s, Span) for s in specs) and not pipeline.timed(workdir):
+        elif (
+            any(isinstance(s, Span) for s in specs)
+            and not (workdir / frames_contract.INFO_FILE).exists()
+        ):
             old = "这个视频是旧版 vidoc 处理的，没记下逐帧时间"
             raise _Stop(2, f"{old}；取一段时间前先重跑：vidoc prepare {video}")
         taken = pipeline.take(video, workdir, specs, region, sheet)

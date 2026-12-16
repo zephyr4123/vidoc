@@ -48,7 +48,7 @@ def run(workdir: Path) -> out.Audio:
     if overlay.heard is None:
         said.unlink(missing_ok=True)
     else:
-        said.write_text(core.transcript(overlay.heard), encoding="utf-8")
+        contract_io.write_text(said, core.transcript(overlay.heard))
     minutes: list[out.Minute] = []
     # 每分钟的起音接起来就是全片的：每个窗口的第一格都和它前面那一格比
     rise: list[float] = []
