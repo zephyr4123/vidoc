@@ -13,7 +13,8 @@
 import math
 import os
 import wave
-from itertools import pairwise
+from collections.abc import Iterator
+from itertools import chain, pairwise
 from pathlib import Path
 
 import av
@@ -48,14 +49,16 @@ def extract(
             picture = container.streams[picture_index]
             # 画面流的起点换到音轨的时间单位：减掉它，时间戳 0 就是画面的 0:00
             origin = round((picture.start_time or 0) * (picture.time_base or 0) / audio.time_base)
-            graph, track, loudness = _graph(audio, rate, total)
-            for frame in container.decode(audio):
-                if frame.pts is not None:
+            graph, to_track, to_meter = _graph(audio, rate, total)
+            for frame in chain(container.decode(audio), [None]):
+                if frame is not None and frame.pts is not None:
                     frame.pts -= origin
-                graph.push(frame)
-                _drain(track, out, loudness, meter)
-            graph.push(None)
-            _drain(track, out, loudness, meter)
+                graph.push(frame)  # None 是收尾：让两路把剩下的都吐出来
+                # 每推一帧就把两路都取空，否则分路的缓冲会一直涨
+                for done in _ready(to_track):
+                    out.writeframes(done.to_ndarray().astype("<i2", copy=False).tobytes())
+                for done in _ready(to_meter):
+                    meter.take(done)
         os.replace(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -71,7 +74,7 @@ def _graph(
     source = graph.add_abuffer(template=audio)
     split = graph.add("asplit", "2")
     source.link_to(split)
-    track = [
+    track_chain = [
         # 按时间戳补静音、裁掉多出来的；first_pts=0：开头也按时间戳对齐到 0
         graph.add("aresample", f"{rate}:async=1:min_hard_comp=0.01:first_pts=0"),
         graph.add("aformat", "sample_fmts=s16:channel_layouts=mono"),
@@ -79,13 +82,13 @@ def _graph(
         graph.add("atrim", f"end_sample={total}"),
         graph.add("abuffersink"),
     ]
-    meter = [graph.add("ebur128", "metadata=1:peak=true"), graph.add("abuffersink")]
-    split.link_to(track[0], 0)
-    split.link_to(meter[0], 1)
-    for a, b in [*pairwise(track), *pairwise(meter)]:
+    meter_chain = [graph.add("ebur128", "metadata=1:peak=true"), graph.add("abuffersink")]
+    split.link_to(track_chain[0], 0)
+    split.link_to(meter_chain[0], 1)
+    for a, b in [*pairwise(track_chain), *pairwise(meter_chain)]:
         a.link_to(b)
     graph.configure()
-    return graph, track[-1], meter[-1]
+    return graph, track_chain[-1], meter_chain[-1]
 
 
 class _Meter:
@@ -122,23 +125,13 @@ class _Meter:
         )
 
 
-def _drain(
-    track: av.filter.context.FilterContext,
-    out: wave.Wave_write,
-    loudness: av.filter.context.FilterContext,
-    meter: _Meter,
-) -> None:
-    """把两路已经做好的帧取走：音轨写进 out，响度交给 meter。一路要更多输入（BlockingIOError）
-    或全部做完（EOFError）就换下一路；两路都要取空，否则分路的缓冲会一直涨。"""
-    for sink in (track, loudness):
-        while True:
-            try:
-                frame = sink.pull()
-            except (BlockingIOError, EOFError):
-                break
-            if not isinstance(frame, av.AudioFrame):
-                raise RuntimeError(f"滤镜吐出的不是音频帧：{type(frame).__name__}")
-            if sink is track:
-                out.writeframes(frame.to_ndarray().astype("<i2", copy=False).tobytes())
-            else:
-                meter.take(frame)
+def _ready(sink: av.filter.context.FilterContext) -> Iterator[av.AudioFrame]:
+    """这一路已经做好的帧：要更多输入（BlockingIOError）或全部做完（EOFError）就停。"""
+    while True:
+        try:
+            frame = sink.pull()
+        except (BlockingIOError, EOFError):
+            return
+        if not isinstance(frame, av.AudioFrame):
+            raise RuntimeError(f"滤镜吐出的不是音频帧：{type(frame).__name__}")
+        yield frame
