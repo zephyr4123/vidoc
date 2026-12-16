@@ -7,7 +7,7 @@ import bisect
 import logging
 import math
 from collections.abc import Callable, Generator, Iterator
-from contextlib import closing
+from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import chain, pairwise
@@ -45,42 +45,37 @@ def frames(path: Path, stream_index: int) -> Generator[Frame]:
                 yield Frame(index, t.ms, t.raw)
 
 
-def frames_from(path: Path, stream_index: int, ms: int) -> Generator[Timed]:
-    """从 ms 那一刻屏幕上显示的那一帧起，按顺序给出帧；ms 早于第一帧就从第一帧起。
-
-    先跳到 ms 之前最近的关键帧再往后解，不用从头解。跳转只是加速，所以要核对落点：
-    第一帧不是关键帧、或晚于 ms（开放 GOP 的前导帧解不出来时会这样），就改为从头解，结果一样。
-    """
-    with av.open(str(path)) as container:
-        stream = _stream(container, stream_index)
-        landed = _seek(container, stream, ms)
-        if landed is not None:
-            yield from _shown_from(landed, ms)
-            return
-    yield from _shown_from((Timed(f.ms, f.raw) for f in frames(path, stream_index)), ms)
-
-
 def shown_at[T](
     path: Path, stream_index: int, targets: list[int], convert: Callable[[av.VideoFrame], T]
 ) -> list[tuple[int, T]]:
     """每个时刻屏幕上的那一帧：它的时间和转换好的画面，按 targets 的顺序给出（可乱序、可重复）。
+    早于第一帧给第一帧，晚于最后一帧给最后一帧。
 
     时刻按先后排好，相邻两刻之间有关键帧就跳过去，没有就接着往下解：解的帧数只取决于要的
-    那几刻，不取决于片子多长。每次跳转都经 frames_from 核对落点，关键帧找漏了也只是慢，不会取错。
+    那几刻，不取决于片子多长。跳转只是加速，所以要核对落点：落点不是关键帧、或晚于目标（开放 GOP
+    的前导帧解不出来、没有索引的 TS 常落在后一组），就改为从头解，剩下的时刻都接着这一路往后取、
+    不再跳，整次最多从头解一遍。关键帧找漏了也只是慢，不会取错。
     """
     wanted = sorted(set(targets))
     keys = _key_times(path, stream_index, wanted[0], wanted[-1]) if len(wanted) > 1 else []
     got: dict[int, tuple[int, T]] = {}
     converted: dict[int, T] = {}  # 几刻落在同一帧上，只转一次
-    for run in _runs(wanted, keys):
-        with closing(frames_from(path, stream_index, run[0])) as decoded:
-            frame = next(decoded, None)
-            if frame is None:
-                raise RuntimeError(f"原视频里取不到 {run[0]} 毫秒的画面：{path}")
-            ahead = next(decoded, None)
+    with ExitStack() as stack:
+        container = stack.enter_context(av.open(str(path)))
+        stream = _stream(container, stream_index)
+        cursor: _Cursor | None = None
+        for run in _runs(wanted, keys):
+            if cursor is None or cursor.jumped:
+                landed = _seek(container, stream, run[0])
+                if landed is not None:
+                    cursor = _Cursor(landed, jumped=True)
+                else:
+                    whole = stack.enter_context(closing(frames(path, stream_index)))
+                    cursor = _Cursor((Timed(f.ms, f.raw) for f in whole), jumped=False)
             for ms in run:
-                while ahead is not None and ahead.ms <= ms:
-                    frame, ahead = ahead, next(decoded, None)
+                frame = cursor.at(ms)
+                if frame is None:
+                    raise RuntimeError(f"原视频里取不到 {ms} 毫秒的画面：{path}")
                 if frame.ms not in converted:
                     converted[frame.ms] = convert(frame.raw)
                 got[ms] = (frame.ms, converted[frame.ms])
@@ -115,24 +110,54 @@ def _stream(container: av.container.InputContainer, stream_index: int) -> av.Vid
     return stream
 
 
+class _Cursor:
+    """按时间往后走的一路帧：at(ms) 给出 ms 那一刻屏幕上的那一帧，ms 只能往后。
+
+    jumped：这一路是跳转来的，后面隔着关键帧的时刻可以再跳；从头解的一路就一直走下去。
+    """
+
+    def __init__(self, decoded: Iterator[Timed], jumped: bool) -> None:
+        self.jumped = jumped
+        self._decoded = (t for t in decoded if t.ms >= 0)  # 预滚帧不显示
+        self._shown = next(self._decoded, None)
+        self._ahead = next(self._decoded, None)
+
+    def at(self, ms: int) -> Timed | None:
+        while self._ahead is not None and self._ahead.ms <= ms:
+            self._shown, self._ahead = self._ahead, next(self._decoded, None)
+        return self._shown
+
+
+def _ms(stream: av.VideoStream, pts: int) -> int:
+    """时间戳换成相对视频开头的毫秒：帧和关键帧的包用同一种换算，时间才对得上。"""
+    return round(float((pts - (stream.start_time or 0)) * stream.time_base) * 1000)
+
+
+def _jump(container: av.container.InputContainer, stream: av.VideoStream, ms: int) -> bool:
+    """跳到 ms 之前最近的关键帧；跳转失败（容器不支持等）返回 False，位置不变。"""
+    target = (stream.start_time or 0) + math.floor(Fraction(ms, 1000) / stream.time_base)
+    try:
+        container.seek(target, stream=stream, backward=True, any_frame=False)
+    except av.FFmpegError as e:
+        log.info("跳转失败 ms=%d：%s", ms, e)
+        return False
+    return True
+
+
 def _decode(container: av.container.InputContainer, stream: av.VideoStream) -> Generator[Timed]:
     """从当前位置往后解，每帧带上相对视频开头的毫秒（预滚帧为负）。"""
-    start = stream.start_time or 0
     for frame in container.decode(stream):
         if frame.pts is None:
             raise ValueError("有一帧没有时间戳，无法定位")
-        yield Timed(round(float((frame.pts - start) * stream.time_base) * 1000), frame)
+        yield Timed(_ms(stream, frame.pts), frame)
 
 
 def _seek(
     container: av.container.InputContainer, stream: av.VideoStream, ms: int
 ) -> Iterator[Timed] | None:
-    """跳到 ms 之前最近的关键帧；落点能用就返回从落点起的帧，不能用返回 None。"""
-    target = (stream.start_time or 0) + math.floor(Fraction(ms, 1000) / stream.time_base)
-    try:
-        container.seek(target, stream=stream, backward=True, any_frame=False)
-    except av.FFmpegError as e:
-        log.info("跳转失败，改为从头解 ms=%d：%s", ms, e)
+    """跳到 ms 之前最近的关键帧；落点能用就返回从落点起的帧，不能用返回 None（调用方从头解）。"""
+    if not _jump(container, stream, ms):
+        log.info("改为从头解 ms=%d", ms)
         return None
     decoded = _decode(container, stream)
     first = next(decoded, None)
@@ -147,17 +172,12 @@ def _key_times(path: Path, stream_index: int, start_ms: int, end_ms: int) -> lis
     """start_ms 到 end_ms 之间关键帧的时间：只拆包不解码，52 分钟的课 0.2 秒。"""
     with av.open(str(path)) as container:
         stream = _stream(container, stream_index)
-        start = stream.start_time or 0
-        target = start + math.floor(Fraction(start_ms, 1000) / stream.time_base)
-        try:
-            container.seek(target, stream=stream, backward=True, any_frame=False)
-        except av.FFmpegError as e:
-            log.info("找关键帧时跳转失败，从头拆包：%s", e)
+        _jump(container, stream, start_ms)  # 跳不了就从头拆包，结果一样
         keys = []
         for packet in container.demux(stream):
             if packet.pts is None or not packet.is_keyframe:
                 continue
-            ms = round(float((packet.pts - start) * stream.time_base) * 1000)
+            ms = _ms(stream, packet.pts)
             if ms > end_ms:
                 break
             keys.append(ms)
@@ -173,20 +193,3 @@ def _runs(wanted: list[int], keys: list[int]) -> list[list[int]]:
         else:
             runs[-1].append(ms)
     return runs
-
-
-def _shown_from(decoded: Iterator[Timed], ms: int) -> Generator[Timed]:
-    """跳过预滚帧和 ms 之前就被换掉的帧，从 ms 那一刻显示的那一帧起给出。"""
-    shown: Timed | None = None
-    for t in decoded:
-        if t.ms < 0:
-            continue
-        if t.ms <= ms:
-            shown = t  # 还没到 ms：先记着，后面有更晚的就换掉
-            continue
-        if shown is not None:
-            yield shown
-            shown = None
-        yield t
-    if shown is not None:
-        yield shown  # ms 在最后一帧之后：最后一帧一直显示到结尾
