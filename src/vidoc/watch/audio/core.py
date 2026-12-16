@@ -19,22 +19,26 @@ FLOOR_DB = -90.0
 # 图的纵轴、表的条形都从 -60 dBFS 画起，每 3 dB 一格条形（0 dB 是 20 格）
 SHOWN_FROM_DB = -60
 BAR_DB = 3
+# 图上的起音栏画到 60 dB（再高的截顶，表里写实际的数）：节拍上的起音多在 15–60
+RISE_SHOWN_TO_DB = 60
 # 行距和刻度都从这组好读的步长里挑（毫秒）
 STEPS = (10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 300_000)
 TABLE_ROWS = 60
 MAJOR_TICKS = 12
-COLUMNS = ("均", "峰", "低", "中", "高")
+COLUMNS = ("均", "峰", "低", "中", "高", "起")
 
 
 @dataclass(frozen=True)
 class Levels:
-    """从 start_ms 起每 10 毫秒一格的均方功率：全频和低、中、高三个频段。"""
+    """从 start_ms 起每 10 毫秒一格的均方功率：全频和低、中、高三个频段；rise 是每格的起音强度
+    （三个频段的分贝比前一格涨了多少，涨的部分相加）。"""
 
     start_ms: int
     full: Sequence[float]
     low: Sequence[float]
     mid: Sequence[float]
     high: Sequence[float]
+    rise: Sequence[float]
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,8 @@ class Row:
     low_db: float
     mid_db: float
     high_db: float
+    # 这一行里最强的起音（分贝）
+    rise_db: float
 
 
 @dataclass(frozen=True)
@@ -125,7 +131,7 @@ def ticks(axis: Span, every: int) -> Ticks:
 
 
 def rows(levels: Levels, window: Span, step_ms: int) -> list[Row]:
-    """按 step_ms 一行汇总：均值是这一行的平均功率，峰值是其中最响的 10 毫秒。"""
+    """按 step_ms 一行汇总：均值是这一行的平均功率，峰值是其中最响的 10 毫秒，起音取其中最强的一格。"""
     out = []
     for start in range(window.start_ms, window.end_ms, step_ms):
         a, b = _cells(levels, start, min(start + step_ms, window.end_ms))
@@ -138,6 +144,7 @@ def rows(levels: Levels, window: Span, step_ms: int) -> list[Row]:
                 _db(_mean(levels.low[a:b])),
                 _db(_mean(levels.mid[a:b])),
                 _db(_mean(levels.high[a:b])),
+                max(levels.rise[a:b]),
             )
         )
     return out
@@ -190,7 +197,7 @@ def table(
         at = max(s.start_ms, window.start_ms)
         under.setdefault(at - (at - window.start_ms) % step_ms, []).append(s)
     for r in lines:
-        values = (r.mean_db, r.peak_db, r.low_db, r.mid_db, r.high_db)
+        values = (r.mean_db, r.peak_db, r.low_db, r.mid_db, r.high_db, r.rise_db)
         bar = "█" * max(0, round((r.mean_db - SHOWN_FROM_DB) / BAR_DB))
         cells = "".join(f"{round(v):>5}" for v in values)
         body.append(f"{label(r.start_ms, step_ms):<{width}}{cells}  {bar}".rstrip())

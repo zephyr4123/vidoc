@@ -65,9 +65,32 @@ def test_a_zoom_reads_the_same_numbers_as_the_minute_tables(tmp_path: Path) -> N
     track = write_track(tmp_path / "t.wav", 0.3 * rng.standard_normal(70 * RATE))
     minutes = [measure(track, Span(0, 60_000)), measure(track, Span(60_000, 70_000))]
     zoom = measure(track, Span(59_500, 60_500))
-    for band in ("full", "low", "mid", "high"):
+    for band in ("full", "low", "mid", "high", "rise"):
         joined = [*getattr(minutes[0], band)[-50:], *getattr(minutes[1], band)[:50]]
         assert list(getattr(zoom, band)) == joined
+
+
+def test_rise_is_how_much_the_bands_got_louder(tmp_path: Path) -> None:
+    """起音：低、中、高三个频段的分贝各比前一格涨了多少，涨的部分相加；持续的声音、变轻都不算。
+
+    频段的平滑过渡会把一下突然的响声往前后摊开约 30 毫秒：从数字静音突然起声，最强的一格可能
+    早一格（确切的起点看全频的均值，它不经过滤）；突然断掉时，断掉前一两格也会冒出一点起音。"""
+    samples = np.zeros(3 * RATE)
+    samples[RATE : 2 * RATE] = _tone(1_000, 1)
+    track = write_track(tmp_path / "t.wav", samples)
+    rise = measure(track, Span(0, 3_000)).rise
+    assert int(np.argmax(rise)) in (99, 100) and max(rise[99:101]) > 60  # 从 -90 涨到约 -9 dB
+    assert max(rise[102:195]) < 1  # 持续的音不再涨
+    assert max(rise[:95]) == 0 and max(rise[201:]) == 0  # 静音、声音停下后都没有起音
+    # 任何窗口的第一格都和它前面那一格比，读到的和整段算的相同
+    assert measure(track, Span(1_000, 1_500)).rise[0] == rise[100]
+
+
+def test_a_sound_right_at_the_start_rises_from_silence(tmp_path: Path) -> None:
+    """视频开头之前当作静音：从 0:00 就有的声音，第一格就是起音。"""
+    track = write_track(tmp_path / "t.wav", _tone(1_000, 2))
+    rise = measure(track, Span(0, 2_000)).rise
+    assert rise[0] > 60 and max(rise[2:190]) < 1
 
 
 def test_a_window_off_the_10_ms_cells_is_a_bug(tmp_path: Path) -> None:

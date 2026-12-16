@@ -17,7 +17,10 @@ MAX_HEIGHT_PX = 700
 
 def _plot(sentences: list[Sentence] | None) -> Plot:
     full = [0.01 * (1 + i % 7) for i in range(2_900)] + [0.0] * 100
-    lv = Levels(60_000, full, [p / 2 for p in full], [p / 4 for p in full], [p / 8 for p in full])
+    rise = [30.0 * (i % 40 == 0) for i in range(3_000)]  # 每 0.4 秒一下
+    lv = Levels(
+        60_000, full, [p / 2 for p in full], [p / 4 for p in full], [p / 8 for p in full], rise
+    )
     window, axis = Span(60_000, 89_000), Span(60_000, 120_000)
     fine = row_step(axis.end_ms - axis.start_ms, CELLS)
     return Plot(

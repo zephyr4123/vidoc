@@ -23,8 +23,11 @@ from vidoc.watch.audio.core import (
 LOUD, QUIET = 1.0, 0.01
 
 
-def levels(full: list[float], start_ms: int = 0) -> Levels:
-    return Levels(start_ms, full, [p / 2 for p in full], [p / 4 for p in full], [0.0] * len(full))
+def levels(full: list[float], start_ms: int = 0, rise: list[float] | None = None) -> Levels:
+    zeros = [0.0] * len(full)
+    return Levels(
+        start_ms, full, [p / 2 for p in full], [p / 4 for p in full], zeros, rise or zeros
+    )
 
 
 def test_minutes_cover_the_video_and_the_last_one_is_cut_at_the_end() -> None:
@@ -87,8 +90,9 @@ def test_labels_are_written_at_their_own_step() -> None:
 
 def test_rows_average_power_and_keep_the_loudest_cell_as_peak() -> None:
     # 一秒 100 格：前 99 格很轻，最后一格很响（一记短促的重击）
-    lv = levels([QUIET] * 99 + [LOUD] + [0.0] * 100)
+    lv = levels([QUIET] * 99 + [LOUD] + [0.0] * 100, rise=[0.0] * 99 + [20.0] + [0.5] * 100)
     first, second = rows(lv, Span(0, 2_000), 1_000)
+    assert (first.rise_db, second.rise_db) == (20.0, 0.5)  # 起音取这一行里最强的一格
     assert first.start_ms == 0 and second.start_ms == 1_000
     assert first.peak_db == pytest.approx(0.0)
     assert first.mean_db == pytest.approx(-17.0, abs=0.1)  # 重击在均值里被摊薄
@@ -128,7 +132,7 @@ def test_speech_status_reads_the_same_in_tables_and_command_output() -> None:
 
 
 def _minute_table(heard: Heard | None) -> str:
-    lv = levels([QUIET] * 100 + [LOUD] * 100 + [0.0] * 100)
+    lv = levels([QUIET] * 100 + [LOUD] * 100 + [0.0] * 100, rise=[0.0] * 100 + [30.0] + [0.0] * 199)
     window = Span(0, 3_000)
     return table(
         "第 0 分钟的声音（0:00–0:02）", "m0000.png", window, rows(lv, window, 1_000),
@@ -141,10 +145,10 @@ def test_table_has_one_row_a_second_and_a_bar_for_the_mean() -> None:
     assert text.startswith("# 第 0 分钟的声音（0:00–0:02）\n\n")
     assert "图：`m0000.png`。每行 1 秒。最响：0:01.00，0 dB。人声：未转写。" in text
     lines = text.split("```text\n")[1].split("```")[0].splitlines()
-    assert lines[0].split() == ["时间", "均", "峰", "低", "中", "高"]
-    assert lines[1].split() == ["0:00", "-20", "-20", "-23", "-26", "-90", "█" * 13]
-    assert lines[2].split() == ["0:01", "0", "0", "-3", "-6", "-90", "█" * 20]
-    assert lines[3].split() == ["0:02", "-90", "-90", "-90", "-90", "-90"]
+    assert lines[0].split() == ["时间", "均", "峰", "低", "中", "高", "起"]
+    assert lines[1].split() == ["0:00", "-20", "-20", "-23", "-26", "-90", "0", "█" * 13]
+    assert lines[2].split() == ["0:01", "0", "0", "-3", "-6", "-90", "30", "█" * 20]
+    assert lines[3].split() == ["0:02", "-90", "-90", "-90", "-90", "-90", "0"]
 
 
 def test_sentences_sit_under_the_row_where_they_start_in_this_table() -> None:
