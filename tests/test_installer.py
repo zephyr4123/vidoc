@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from vidoc import installer
+from vidoc import installer, workspace
 from vidoc.cli import main
 
 ORIGINAL = "# 用户原有配置\nalias ll='ls -l'\n"
@@ -231,6 +231,14 @@ def test_uninstall_refuses_a_home_holding_things_vidoc_did_not_make(
     with pytest.raises(installer.InstallError, match=re.escape("我的论文.docx")):
         installer.uninstall(vidoc_home)
     assert (vidoc_home / "我的论文.docx").exists()
+
+
+def test_uninstall_removes_downloaded_models(vidoc_home: Path, user_home: Path) -> None:
+    """转写模型是 vidoc 自己下载的（~/.vidoc/models/），卸载时一并删掉，不当成别人的东西。"""
+    (vidoc_home / workspace.MODELS).mkdir(parents=True)
+    (vidoc_home / workspace.MODELS / "ggml-small.bin").write_bytes(b"model")
+    installer.uninstall(vidoc_home)
+    assert not vidoc_home.exists()
 
 
 def test_path_block_keeps_symlinked_rc_a_symlink(user_home: Path, tmp_path: Path) -> None:
