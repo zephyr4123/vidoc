@@ -1,4 +1,4 @@
-"""转写的外部实现：读音轨、下模型、交给 whisper 时用的参数。识别本身要真模型，见 test_whisper_real.py。
+"""转写的外部实现：读音轨、下模型、交给 whisper 的参数。识别本身要真模型，见 test_whisper_real.py。
 
 conftest 里把 ensure_model、recognize 换成了假的（测试不联网、不下模型）；
 这里在模块导入时就拿到了真函数，测的是它们本身。
@@ -7,6 +7,7 @@ conftest 里把 ensure_model、recognize 换成了假的（测试不联网、不
 import hashlib
 import http.client
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -140,7 +141,7 @@ class _Segment:
 class _Whisper:
     """替代 pywhispercpp 的 Model：记下转写时传进来的参数，给出一句话。"""
 
-    asked: dict[str, object] = {}
+    asked: ClassVar[dict[str, object]] = {}
 
     def __init__(self, model: str, **options: object) -> None:
         pass
