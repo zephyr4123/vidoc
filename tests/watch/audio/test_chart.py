@@ -8,25 +8,36 @@ from pathlib import Path
 from PIL import Image
 
 from vidoc.timeline.ids import Span
-from vidoc.watch.audio.core import Levels, Sentence, loudest, row_step, rows, ticks
+from vidoc.watch.audio.core import Frames, Levels, Sentence, loudest, row_step, rows, ticks
 from vidoc.watch.audio.impl.chart import CELLS, WIDTH_PX, Plot, draw
 
 # 读一张图约 宽×高/750 token：一分钟的图不超过约 1500
 MAX_HEIGHT_PX = 700
 
 
-def _plot(sentences: list[Sentence] | None) -> Plot:
+def _plot(sentences: list[Sentence] | None, picture: bool = False) -> Plot:
     full = [0.01 * (1 + i % 7) for i in range(2_900)] + [0.0] * 100
     rise = [30.0 * (i % 40 == 0) for i in range(3_000)]  # 每 0.4 秒一下
     lv = Levels(
         60_000, full, [p / 2 for p in full], [p / 4 for p in full], [p / 8 for p in full], rise
     )
+    # 60 帧/秒，静止时几十字节，每 2.4 秒切一次镜头
+    ms = [60_000 + round(i * 1000 / 60) for i in range(29 * 60)]
+    frames = Frames(ms, [9_000 if i % 144 == 0 else 50 for i in range(len(ms))])
     window, axis = Span(60_000, 89_000), Span(60_000, 120_000)
     fine = row_step(axis.end_ms - axis.start_ms, CELLS)
     return Plot(
-        "minute 1  1:00–1:28", window, axis, rows(lv, window, fine), fine, ticks(axis, 1_000),
-        loudest(lv, window), sentences, "tempo candidates: 150.00 BPM from 1:00.00 (0.30)",
-    )  # fmt: skip
+        title="minute 1  1:00–1:28",
+        window=window,
+        axis=axis,
+        lines=rows(lv, window, fine, frames if picture else None),
+        step_ms=fine,
+        ticks=ticks(axis, 1_000),
+        peak=loudest(lv, window),
+        sentences=sentences,
+        picture=picture,
+        tempo_note="tempo candidates: 150.00 BPM from 1:00.00 (0.30)",
+    )
 
 
 def _size(path: Path) -> tuple[int, int]:
@@ -47,3 +58,11 @@ def test_speech_adds_a_lane_below(tmp_path: Path) -> None:
     draw(_plot(said), tmp_path / "speech.png")
     (_, plain), (width, height) = _size(tmp_path / "plain.png"), _size(tmp_path / "speech.png")
     assert width == WIDTH_PX and plain < height <= MAX_HEIGHT_PX
+
+
+def test_picture_change_adds_a_panel_and_everything_stays_in_bounds(tmp_path: Path) -> None:
+    said = [Sentence(1, 61_000, 63_500, "hello")]
+    draw(_plot(said), tmp_path / "sound.png")
+    draw(_plot(said, picture=True), tmp_path / "all.png")
+    (_, sound), (width, height) = _size(tmp_path / "sound.png"), _size(tmp_path / "all.png")
+    assert width == WIDTH_PX and sound < height <= MAX_HEIGHT_PX

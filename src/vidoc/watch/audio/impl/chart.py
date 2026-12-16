@@ -1,12 +1,13 @@
 """画声音图：matplotlib（存成 PNG，不弹窗口）。只在画图时才加载，prepare、frame 不受它拖累；
 字体缓存的位置由命令入口设好（MPLCONFIGDIR）。
 
-几栏共用一条横轴（视频时间）：响度，低、中、高三个频段，起音，转写过再加一栏转写。纵轴固定（分贝
--60 到 0 dBFS，起音 0 到 60 dB），每分钟、每个视频之间能直接比。图上只用英文和数字，不依赖本机
-有没有中文字体。
+几栏共用一条横轴（视频时间）：响度，低、中、高三个频段，起音；取过帧加一栏画面变化，转写过再加
+一栏转写。纵轴固定（分贝 -60 到 0 dBFS，起音 0 到 60 dB，画面变化 10 到 10 万字节按对数），每分钟、
+每个视频之间能直接比。图上只用英文和数字，不依赖本机有没有中文字体。
 配色按 dataviz 的默认色板：系列色只给图形，文字一律用文字墨色，网格是发丝线。
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ from vidoc.timeline.ids import Span, timestamp
 from vidoc.watch.audio.core import (
     HIGH_HZ,
     LOW_HZ,
+    PICTURE_SHOWN_BYTES,
     RISE_SHOWN_TO_DB,
     SHOWN_FROM_DB,
     Row,
@@ -43,27 +45,36 @@ SPEECH = "#b6d5f8"
 @dataclass(frozen=True)
 class Panel:
     name: str
-    # 画 Row 的哪一列
+    # 画 Row 的哪一列；为空的格画在底边
     column: str
     color: str
     # 纵轴的范围，固定不变：超出的截在边上
-    low: float
-    high: float
+    bottom: float = SHOWN_FROM_DB
+    top: float = 0
     # 高度（英寸）
-    inches: float
+    inches: float = 0.7
+    # 按对数画，刻度在每个数量级上
+    log: bool = False
 
 
-# 默认色板的蓝、橙、青、紫、绿
-PANELS = (
-    Panel("loudness (loudest 10 ms)", "peak_db", "#257de0", SHOWN_FROM_DB, 0, 0.85),
-    Panel(f"low ~<{LOW_HZ} Hz", "low_db", "#f47230", SHOWN_FROM_DB, 0, 0.85),
-    Panel(f"mid ~{LOW_HZ}-{HIGH_HZ} Hz", "mid_db", "#00b894", SHOWN_FROM_DB, 0, 0.85),
-    Panel(f"high ~>{HIGH_HZ} Hz", "high_db", "#6a4ce2", SHOWN_FROM_DB, 0, 0.85),
-    Panel("onset: dB the bands rose (strongest 10 ms)", "rise_db", "#008a17", 0, RISE_SHOWN_TO_DB,
-          0.7),
+# 默认色板的蓝、橙、青、紫、绿、品红
+SOUND = (
+    Panel("loudness (loudest 10 ms)", "peak_db", "#257de0"),
+    Panel(f"low ~<{LOW_HZ} Hz", "low_db", "#f47230"),
+    Panel(f"mid ~{LOW_HZ}-{HIGH_HZ} Hz", "mid_db", "#00b894"),
+    Panel(f"high ~>{HIGH_HZ} Hz", "high_db", "#6a4ce2"),
+)
+# 节拍候选写在这一栏的标题后面
+ONSET = Panel(
+    "onset: dB the bands rose (strongest 10 ms)", "rise_db", "#008a17",
+    bottom=0, top=RISE_SHOWN_TO_DB, inches=0.6,
+)  # fmt: skip
+PICTURE = Panel(
+    "picture: new information in one frame (bytes, most in the step)", "picture_bytes", "#e24d8b",
+    bottom=PICTURE_SHOWN_BYTES[0], top=PICTURE_SHOWN_BYTES[1], inches=0.6, log=True,
 )  # fmt: skip
 # 转写一栏的高度、栏间距和上下留白（英寸）；每栏的名字写在它上方的间隙里，不压在数据上
-SPEECH_IN, GAP_IN, TOP_IN, BOTTOM_IN = 0.45, 0.26, 0.6, 0.4
+SPEECH_IN, GAP_IN, TOP_IN, BOTTOM_IN = 0.45, 0.24, 0.6, 0.4
 
 
 @dataclass(frozen=True)
@@ -79,14 +90,17 @@ class Plot:
     peak: tuple[int, float]
     # 没转写过是 None；转写过但这一段没人说话是空列表
     sentences: Sequence[Sentence] | None
+    # 取过帧：多画一栏画面变化
+    picture: bool
     # 节拍候选（英文的一句），写在起音栏的标题后面；放大的一段没有
-    tempo: str | None
+    tempo_note: str | None
 
 
 def draw(plot: Plot, dest: Path) -> None:
     from matplotlib.figure import Figure
 
-    heights = [p.inches for p in PANELS] + ([SPEECH_IN] if plot.sentences is not None else [])
+    panels = (*SOUND, ONSET, *([PICTURE] if plot.picture else []))
+    heights = [p.inches for p in panels] + ([SPEECH_IN] if plot.sentences is not None else [])
     fig_h = TOP_IN + BOTTOM_IN + sum(heights) + GAP_IN * (len(heights) - 1)
     fig = Figure(figsize=(WIDTH_PX / DPI, fig_h), dpi=DPI, facecolor=SURFACE)
     axes = fig.subplots(
@@ -97,17 +111,9 @@ def draw(plot: Plot, dest: Path) -> None:
         },
     )  # fmt: skip
     xs = [r.start_ms / 1000 for r in plot.lines] + [plot.window.end_ms / 1000]
-    for ax, panel in zip(axes, PANELS, strict=False):
-        ys = [min(panel.high, max(panel.low, getattr(r, panel.column))) for r in plot.lines]
-        ys.append(ys[-1])
-        ax.fill_between(xs, ys, panel.low, step="post", color=panel.color, alpha=0.18, linewidth=0)
-        ax.step(xs, ys, where="post", color=panel.color, linewidth=1.0)
-        ax.set_ylim(panel.low, panel.high)
-        third = (panel.high - panel.low) / 3
-        ax.set_yticks([panel.low + i * third for i in range(4)])
-        for i in (1, 2):
-            ax.axhline(panel.low + i * third, color=GRID, linewidth=0.72, zorder=0)
-        notes = plot.tempo if panel.column == "rise_db" and plot.tempo else ""
+    for ax, panel in zip(axes, panels, strict=False):
+        _values(ax, panel, xs, [getattr(r, panel.column) for r in plot.lines])
+        notes = plot.tempo_note if panel is ONSET and plot.tempo_note else ""
         _frame(ax, plot, f"{panel.name}   {notes}".rstrip())
     _peak(axes[0], plot)
     if plot.sentences is not None:
@@ -122,11 +128,39 @@ def draw(plot: Plot, dest: Path) -> None:
     fig.text(
         1 - RIGHT_PX / WIDTH_PX, 1 - 0.2 / fig_h,
         f"dBFS (RMS)   each step {plot.step_ms} ms: loudness = loudest 10 ms, bands = mean, "
-        "onset = strongest 10 ms",
+        "onset = strongest 10 ms" + (", picture = most in one frame" if plot.picture else ""),
         color=INK_2, fontsize=9, va="center", ha="right",
     )  # fmt: skip
     dest.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(dest, dpi=DPI, facecolor=SURFACE)
+
+
+def _values(ax: "Axes", panel: Panel, xs: Sequence[float], values: Sequence[float | None]) -> None:
+    """一栏的阶梯线和底下的浅色填充。线性的纵轴三等分，对数的每个数量级一条网格线。"""
+    ys = [panel.bottom if v is None else min(panel.top, max(panel.bottom, v)) for v in values]
+    ys.append(ys[-1])
+    ax.fill_between(xs, ys, panel.bottom, step="post", color=panel.color, alpha=0.18, linewidth=0)
+    ax.step(xs, ys, where="post", color=panel.color, linewidth=1.0)
+    if panel.log:
+        ax.set_yscale("log")
+        marks = [
+            10.0**k
+            for k in range(round(math.log10(panel.bottom)), round(math.log10(panel.top)) + 1)
+        ]
+        # 每个数量级一条网格线，标签隔一个写一个：一栏只有约 60 像素高
+        ax.set_yticks(marks[::2], [_short(m) for m in marks[::2]])
+        ax.minorticks_off()
+    else:
+        marks = [panel.bottom + i * (panel.top - panel.bottom) / 3 for i in range(4)]
+        ax.set_yticks(marks)
+    ax.set_ylim(panel.bottom, panel.top)
+    for mark in marks[1:-1]:
+        ax.axhline(mark, color=GRID, linewidth=0.72, zorder=0)
+
+
+def _short(n: float) -> str:
+    """对数刻度的标签：10、100、1k、10k、100k。"""
+    return f"{n / 1000:g}k" if n >= 1000 else f"{n:g}"
 
 
 def _frame(ax: "Axes", plot: Plot, name: str) -> None:

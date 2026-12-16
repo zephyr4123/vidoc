@@ -35,6 +35,18 @@ class Minute(BaseModel):
     loudest_db: float
 
 
+class Tempo(BaseModel):
+    """全片的一个节拍候选：第 n 拍 = first_ms + n × 60000 / bpm 毫秒。"""
+
+    bpm: float
+    first_ms: int
+    # 起音的自相关在这个周期上的系数，只在几个候选之间比
+    strength: float
+
+
 class Audio(BaseModel):
-    version: Literal[1] = 1
+    # v2 加了全片的节拍候选；v1 的旧文件由这一步重跑覆盖（代码变了，增量戳就变）
+    version: Literal[2] = 2
     minutes: list[Minute]
+    # 全片的节拍候选，强的在前；片子不到 10 秒不估为空，起音不成周期是空列表
+    tempo: list[Tempo] | None

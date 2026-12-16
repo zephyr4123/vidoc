@@ -101,8 +101,10 @@ def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> a
     """vidoc audio：导出对齐画面的音轨，每分钟画声音图、排逐秒表。调用方先确认有音轨。
 
     转写只在 speech 为真时跑（models 是模型的目录）；转写过的就记下，之后不加 --speech 也叠在
-    图表上，不重新识别，模型不在也照常出图。"""
+    图表上，不重新识别，模型不在也照常出图。取过帧（vidoc prepare）就把画面变化也叠上；不为它
+    先拆画面。"""
     with_speech = speech or (workdir / speech_contract.FILE).exists()
+    with_picture = (workdir / frames_contract.INFO_FILE).exists()
     steps = [
         _probe(video, fp, workdir),
         Step(
@@ -134,6 +136,7 @@ def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> a
                 probe_contract.FILE,
                 sound_contract.FILE,
                 *([speech_contract.FILE] if with_speech else []),
+                *([frames_contract.INFO_FILE] if with_picture else []),
             ),
             f"{bands.NAME} {tempo.NAME} {chart.NAME}",
             lambda: audio_step.run(workdir),

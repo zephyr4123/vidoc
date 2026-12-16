@@ -52,11 +52,18 @@ def test_audio_charts_each_minute_without_making_the_map(
     loudness = r"^整体响度（EBU R128）：-\d+\.\d LUFS，响度范围 \d+\.\d LU，真峰值 -\d+\.\d dBTP$"
     assert re.search(loudness, out, re.MULTILINE), out
     assert "\n转写：未做（要转写加 --speech）\n" in out
+    assert "\n全片节拍候选：不到 10 秒，不估。\n" in out
+    assert "\n画面变化：未取（先跑 vidoc prepare）\n" in out
     assert fake_whisper.models_asked == 0
     table = (audio / "m0000.md").read_text(encoding="utf-8")
     assert table.startswith("# 第 0 分钟的声音（0:00–0:02）\n")
     assert main(["prepare", str(plain_mp4)]) == 0
     assert (work / "README.md").exists() and (audio / "m0000.md").exists()
+    # 取过帧，再看声音时画面变化叠进图表：取帧的结果是声音图表的输入，变了就重画
+    capsys.readouterr()
+    assert main(["audio", str(plain_mp4)]) == 0
+    assert "\n画面变化：已叠进图表（每帧新增的信息，字节）\n" in capsys.readouterr().out
+    assert "画面变化：已叠进图表" in (audio / "m0000.md").read_text(encoding="utf-8")
 
 
 def test_deleted_charts_are_drawn_again(plain_mp4: Path, vidoc_home: Path) -> None:

@@ -13,13 +13,14 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from vidoc import contract_io, installer, pipeline, workspace
+from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.timeline.ids import Span, SpanError, check_within, parse_span, span_text, timestamp
-from vidoc.watch.audio.core import speech_status
+from vidoc.watch.audio.core import Tempo, picture_status, speech_status, tempo_notes
 from vidoc.watch.detail.core import (
     CROP_HELP,
     SHEET_HELP,
@@ -205,10 +206,15 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
         sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
         said = workdir / speech_contract.FILE
         heard = contract_io.read(said, speech_contract.Speech) if said.exists() else None
+        picture = (workdir / frames_contract.INFO_FILE).exists()
     track = workdir / sound.track
     length = timestamp(source.duration_ms)
     print(f"音轨：{track}（{sound.rate} Hz 单声道，{length}）")
     print(f"整体响度（EBU R128）：{_loudness(sound.loudness)}")
+    whole = (
+        None if audio.tempo is None else [Tempo(t.bpm, t.first_ms, t.strength) for t in audio.tempo]
+    )
+    print(f"全片{tempo_notes(whole)[0]}")
     first = audio.minutes[0]
     print(
         f"声音图和逐秒表：{workdir / first.chart}、{Path(first.table).name} 起，"
@@ -220,6 +226,7 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
         print("转写：未做（要转写加 --speech）")
     else:
         print(speech_status(heard.engine, heard.language, [x.text for x in heard.sentences]))
+    print(picture_status(picture))
     for text, z in zip(texts, zoomed, strict=True):
         print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
     return 0

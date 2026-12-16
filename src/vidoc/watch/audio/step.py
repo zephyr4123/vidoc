@@ -1,5 +1,6 @@
-"""声音图表这一步的外壳：读对齐好的音轨，每分钟画一张图、排一张逐秒表，写上节拍候选，转写过就
-叠上转写；按需把一段放大。只动 audio/ 里自己生成的文件，音轨是声音这一步的。"""
+"""声音图表这一步的外壳：读对齐好的音轨，每分钟画一张图、排一张逐秒表，写上节拍候选，取过帧就叠上
+画面变化，转写过就叠上转写；全片再估一次节拍候选；按需把一段放大。只动 audio/ 里自己生成的文件，
+音轨是声音这一步的。"""
 
 import logging
 from collections.abc import Sequence
@@ -7,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from vidoc import contract_io
+from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as speech_contract
@@ -28,70 +30,114 @@ class Zoomed:
     table: Path
 
 
+@dataclass(frozen=True)
+class _Overlay:
+    """叠在声音上的：转写（转写过才有）和画面变化（取过帧才有）。"""
+
+    heard: core.Heard | None
+    frames: core.Frames | None
+
+
 def run(workdir: Path) -> out.Audio:
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
-    track, heard = _track(workdir), _heard(workdir)
+    track, overlay = _track(workdir), _overlay(workdir)
     for old in (workdir / out.DIR).glob("[mr][0-9]*"):
         old.unlink()  # 上一次的图表（每分钟的、放大的）：这次整套重画，放大的可能写着旧的转写状态
-    minutes = []
+    minutes: list[out.Minute] = []
+    # 每分钟的起音接起来就是全片的：每个窗口的第一格都和它前面那一格比
+    rise: list[float] = []
     for minute, window in enumerate(core.minutes(source.duration_ms)):
+        levels = bands.measure(track, window)
+        rise += levels.rise
         axis = Span(window.start_ms, window.start_ms + core.MINUTE_MS)
+        notes = core.tempo_notes(_tempo(levels.rise, window))
         chart_file, table_file = out.minute_files(minute)
-        (ms, db), _ = _render(workdir, track, window, axis, minute, heard, chart_file, table_file)
+        (ms, db), _ = _render(
+            workdir, levels, window, axis, minute, notes, overlay, (chart_file, table_file)
+        )
         minutes.append(out.Minute(
             minute=minute, chart=chart_file, table=table_file, loudest_ms=ms, loudest_db=db,
         ))  # fmt: skip
-    audio = out.Audio(minutes=minutes)
+    whole = _tempo(rise, Span(0, source.duration_ms))
+    audio = out.Audio(
+        minutes=minutes,
+        tempo=None if whole is None else [
+            out.Tempo(bpm=t.bpm, first_ms=t.first_ms, strength=t.strength) for t in whole
+        ],
+    )  # fmt: skip
     contract_io.write(workdir / out.FILE, audio)
-    log.info("声音图表完成 minutes=%d speech=%s", len(minutes), heard is not None)
+    log.info(
+        "声音图表完成 minutes=%d speech=%s picture=%s",
+        len(minutes), overlay.heard is not None, overlay.frames is not None,
+    )  # fmt: skip
     return audio
 
 
 def zoom(workdir: Path, spans: Sequence[Span]) -> list[Zoomed]:
     """把每一段放大成一张图和一张表。不记增量戳：同样的时间段再跑一次覆盖同一个文件。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
-    track, heard = _track(workdir), _heard(workdir)
+    track, overlay = _track(workdir), _overlay(workdir)
     done = []
     for span in spans:
         window, _ = core.zoom_window(span, source.duration_ms)
-        chart_file, table_file = out.zoom_files(window.start_ms, window.end_ms)
-        _, every = _render(workdir, track, window, window, None, heard, chart_file, table_file)
-        done.append(Zoomed(window, every, workdir / chart_file, workdir / table_file))
+        files = out.zoom_files(window.start_ms, window.end_ms)
+        levels = bands.measure(track, window)
+        _, every = _render(workdir, levels, window, window, None, None, overlay, files)
+        done.append(Zoomed(window, every, workdir / files[0], workdir / files[1]))
     return done
+
+
+def _tempo(rise: Sequence[float], window: Span) -> list[core.Tempo] | None:
+    """一段的节拍候选；不到 TEMPO_FROM_MS 不估。"""
+    if window.end_ms - window.start_ms < core.TEMPO_FROM_MS:
+        return None
+    return tempo.candidates(rise, window.start_ms)
 
 
 def _render(
     workdir: Path,
-    track: Path,
+    levels: core.Levels,
     window: Span,
     axis: Span,
     minute: int | None,
-    heard: core.Heard | None,
-    chart_file: str,
-    table_file: str,
+    tempo_notes: tuple[str, str] | None,
+    overlay: _Overlay,
+    files: tuple[str, str],
 ) -> tuple[tuple[int, float], int]:
     """画一张图、排一张表，返回最响的时刻和分贝、表的行距。行距按横轴算：最后一分钟不满也是
-    每行 1 秒；放大的一段已对齐到它的行距。每分钟的估节拍候选，放大的一段不估。"""
-    levels = bands.measure(track, window)
+    每行 1 秒；放大的一段已对齐到它的行距。tempo_notes：每分钟的节拍候选（中文、英文），放大的
+    一段没有。"""
+    chart_file, table_file = files
     span = axis.end_ms - axis.start_ms
     every, fine = core.row_step(span, core.TABLE_ROWS), core.row_step(span, chart.CELLS)
     peak = core.loudest(levels, window)
     zh, en = core.titles(window, minute)
-    beat_zh, beat_en = None, None
-    if minute is not None:
-        long_enough = window.end_ms - window.start_ms >= core.TEMPO_FROM_MS
-        found = tempo.candidates(levels.rise, window.start_ms) if long_enough else None
-        beat_zh, beat_en = core.tempo_notes(found)
+    tempo_zh, tempo_en = tempo_notes or (None, None)
+    heard, frames = overlay.heard, overlay.frames
     text = core.table(
-        zh, Path(chart_file).name, window, core.rows(levels, window, every), every, peak, heard,
-        beat_zh,
-    )  # fmt: skip
+        title=zh,
+        chart=Path(chart_file).name,
+        window=window,
+        lines=core.rows(levels, window, every, frames),
+        step_ms=every,
+        peak=peak,
+        heard=heard,
+        picture=frames is not None,
+        tempo_note=tempo_zh,
+    )
     contract_io.write_text(workdir / table_file, text)
-    said = core.overlapping(heard.sentences, axis) if heard else None
     plot = chart.Plot(
-        en, window, axis, core.rows(levels, window, fine), fine, core.ticks(axis, every), peak,
-        said, beat_en,
-    )  # fmt: skip
+        title=en,
+        window=window,
+        axis=axis,
+        lines=core.rows(levels, window, fine, frames),
+        step_ms=fine,
+        ticks=core.ticks(axis, every),
+        peak=peak,
+        sentences=core.overlapping(heard.sentences, axis) if heard else None,
+        picture=frames is not None,
+        tempo_note=tempo_en,
+    )
     chart.draw(plot, workdir / chart_file)
     return peak, every
 
@@ -99,6 +145,19 @@ def _render(
 def _track(workdir: Path) -> Path:
     sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
     return workdir / sound.track
+
+
+def _overlay(workdir: Path) -> _Overlay:
+    return _Overlay(_heard(workdir), _frames(workdir))
+
+
+def _frames(workdir: Path) -> core.Frames | None:
+    """取过帧就有逐帧的新增信息。"""
+    path = workdir / frames_contract.INFO_FILE
+    if not path.exists():
+        return None
+    info = contract_io.read(path, frames_contract.Info)
+    return core.Frames(info.ms, info.info)
 
 
 def _heard(workdir: Path) -> core.Heard | None:

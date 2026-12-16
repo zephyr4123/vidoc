@@ -1,4 +1,5 @@
-"""声音图表这一步：每分钟一张图和一张逐秒表，放大一段，写上节拍候选，转写过就叠上转写；只动自己的文件。"""
+"""声音图表这一步：每分钟一张图和一张逐秒表，放大一段，写上节拍候选，转写过就叠上转写，取过帧就叠上
+画面变化；只动自己的文件。"""
 
 import re
 from pathlib import Path
@@ -7,6 +8,7 @@ import pytest
 
 from tests.conftest import MakeVideo, export_track
 from vidoc import contract_io
+from vidoc.split.frames import contract as frames_contract
 from vidoc.split.sound import contract as sound_contract
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio import contract as out
@@ -47,10 +49,24 @@ def test_each_minute_gets_a_chart_and_a_table(work: Path) -> None:
     assert list(rows) == ["0:00", "0:01", "0:02"]
     peaks = {k: int(v[1]) for k, v in rows.items()}
     assert peaks["0:02"] > peaks["0:01"] > peaks["0:00"]
-    assert "转写：未做。" in table
-    assert "节拍候选：这一段不到 10 秒，不估。" in table
+    assert "转写：未做。画面变化：未取（先跑 vidoc prepare）。" in table
+    assert "节拍候选：不到 10 秒，不估。" in table
+    assert audio.tempo is None  # 全片也不到 10 秒
     assert (work / minute.chart).stat().st_size > 0
     assert contract_io.read(work / out.FILE, out.Audio) == audio
+
+
+def test_taken_frames_add_the_picture_change(work: Path) -> None:
+    """取帧时逐帧量的新增信息：30 帧/秒，2 秒处切了一下。"""
+    ms = [round(i * 1000 / 30) for i in range(90)]
+    info = frames_contract.Info(meter="x264", ms=ms, info=[60 if t != 2_000 else 9_000 for t in ms])
+    contract_io.write(work / frames_contract.INFO_FILE, info)
+    (minute,) = audio_step.run(work).minutes
+    table = (work / minute.table).read_text(encoding="utf-8")
+    assert "画面变化：已叠进图表（每帧新增的信息，字节）。" in table
+    body = table.split("```text\n")[1].split("```")[0].splitlines()
+    assert body[0].split()[-1] == "画"
+    assert [line.split()[7] for line in body[1:]] == ["60", "60", "9000"]
 
 
 def test_a_zoom_finds_the_hit_to_the_hundredth(work: Path) -> None:
@@ -75,7 +91,10 @@ def test_a_minute_with_a_beat_names_its_tempo(make_video: MakeVideo, tmp_path: P
     )  # fmt: skip
     work = tmp_path / "beat"
     export_track(video, work)
-    (minute,) = audio_step.run(work).minutes
+    audio = audio_step.run(work)
+    # 全片的候选按全片的起音估：一分钟以内和这一分钟的一样
+    assert any(abs(t.bpm - 120) < 0.1 for t in audio.tempo or [])
+    (minute,) = audio.minutes
     line = next(x for x in (work / minute.table).read_text("utf-8").splitlines() if "节拍" in x)
     found = [(float(b), t) for b, t in re.findall(r"(\d+\.\d\d) BPM，第一拍 (\S+)，", line)]
     assert any(abs(bpm - 120) < 0.1 and first in ("0:00.24", "0:00.25") for bpm, first in found), (

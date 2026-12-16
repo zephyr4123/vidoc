@@ -1,10 +1,13 @@
-"""声音图表的纯逻辑：一张图、一张表覆盖哪段时间，行距和刻度怎么取，每行的分贝，转写挂在哪一行。
+"""声音图表的纯逻辑：一张图、一张表覆盖哪段时间，行距和刻度怎么取，每行的分贝和画面变化，转写挂在
+哪一行。
 
-输入是每 10 毫秒一格的均方功率（线性，满幅正弦约 0.5），由 impl/bands.py 从音轨算出；
-这里只做加减、取对数和排版。时间写法全部来自 timeline，和画面同一条时间轴。
+输入是每 10 毫秒一格的均方功率（线性，满幅正弦约 0.5），由 impl/bands.py 从音轨算出；取过帧的
+还有逐帧的新增信息（split/frames 记下的）。这里只做加减、取对数和排版。时间写法全部来自 timeline，
+和画面同一条时间轴。
 """
 
 import math
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -30,6 +33,10 @@ SUNG = ("♪", "♫")
 TEMPO_FROM_MS = 10_000
 MAJOR_TICKS = 12
 COLUMNS = ("均", "峰", "低", "中", "高", "起")
+# 取过帧才有的一列：画面变化
+PICTURE_COLUMN = "画"
+# 图上的画面变化栏按对数画，从 10 字节到 10 万字节：静止几十，动起来几百，切镜头上千到上万
+PICTURE_SHOWN_BYTES = (10, 100_000)
 
 
 @dataclass(frozen=True)
@@ -55,6 +62,18 @@ class Row:
     high_db: float
     # 这一行里最强的起音（分贝）
     rise_db: float
+    # 这一行里开始显示的帧，新增信息最多的那一帧有多少字节；没取帧、或没有帧在这一行开始（画面
+    # 没换）为空
+    picture_bytes: int | None
+
+
+@dataclass(frozen=True)
+class Frames:
+    """取帧时逐帧量的新增信息：第 i 帧从 ms[i] 毫秒起显示（ms 递增），带来 info[i] 字节的
+    新增信息。"""
+
+    ms: Sequence[int]
+    info: Sequence[int]
 
 
 @dataclass(frozen=True)
@@ -80,7 +99,8 @@ class Tempo:
     """一个节拍的周期候选：第 n 拍 = first_ms + n × 60000 / bpm 毫秒。"""
 
     bpm: float
-    # 这一段里第一拍的时刻（拍网格的原点）
+    # 这一段开头之后网格上的第一个点（拍网格的原点）。网格比真实拍点早约 10 毫秒，正好压在开头
+    # （含 0:00）的那一拍会估到开头之前，是 n = -1 那一拍
     first_ms: int
     # 起音的自相关在这个周期上的系数：越大，这个周期越明显
     strength: float
@@ -145,22 +165,24 @@ def ticks(axis: Span, every: int) -> Ticks:
     return Ticks(_grid(axis, every), major, [label(ms, major_every) for ms in major])
 
 
-def rows(levels: Levels, window: Span, step_ms: int) -> list[Row]:
+def rows(levels: Levels, window: Span, step_ms: int, frames: Frames | None = None) -> list[Row]:
     """按 step_ms 一行汇总：均值是这一行的平均功率，峰值是其中最响的 10 毫秒，起音是其中
-    最强的一格。"""
+    最强的一格，画面变化是其中新增信息最多的一帧（取过帧才有）。"""
     out = []
     for start in range(window.start_ms, window.end_ms, step_ms):
-        a, b = _cells(levels, start, min(start + step_ms, window.end_ms))
+        end = min(start + step_ms, window.end_ms)
+        a, b = _cells(levels, start, end)
         full = levels.full[a:b]
         out.append(
             Row(
-                start,
-                _db(_mean(full)),
-                _db(max(full)),
-                _db(_mean(levels.low[a:b])),
-                _db(_mean(levels.mid[a:b])),
-                _db(_mean(levels.high[a:b])),
-                max(levels.rise[a:b]),
+                start_ms=start,
+                mean_db=_db(_mean(full)),
+                peak_db=_db(max(full)),
+                low_db=_db(_mean(levels.low[a:b])),
+                mid_db=_db(_mean(levels.mid[a:b])),
+                high_db=_db(_mean(levels.high[a:b])),
+                rise_db=max(levels.rise[a:b]),
+                picture_bytes=_most(frames, start, end) if frames is not None else None,
             )
         )
     return out
@@ -191,12 +213,21 @@ def speech_status(
     return f"转写：{count}（{engine}，语言 {language}）"
 
 
+def picture_status(measured: bool) -> str:
+    """画面变化的状态一句话，表和命令输出同一种说法。"""
+    if measured:
+        return "画面变化：已叠进图表（每帧新增的信息，字节）"
+    return "画面变化：未取（先跑 vidoc prepare）"
+
+
 def tempo_notes(tempos: Sequence[Tempo] | None) -> tuple[str, str]:
-    """节拍候选写成一句话：表里的中文、图上的英文。None 是这一段不到 10 秒、没有估。"""
+    """节拍候选写成一句话：表里、命令输出里的中文，图上的英文。None 是不够长、没有估；空列表是
+    起音全是 0 或者不成周期（一下响声、几下零星的点击）。"""
     if tempos is None:
-        return "节拍候选：这一段不到 10 秒，不估。", "tempo: under 10 s, not estimated"
+        least = TEMPO_FROM_MS // 1_000
+        return f"节拍候选：不到 {least} 秒，不估。", f"tempo: under {least} s, not estimated"
     if not tempos:
-        return "节拍候选：没有起音。", "tempo: no onsets"
+        return "节拍候选：起音没有重复的周期。", "tempo: no repeating onset period"
     zh = "；".join(
         f"{t.bpm:.2f} BPM，第一拍 {timestamp(t.first_ms)}，强度 {t.strength:.2f}" for t in tempos
     )
@@ -214,10 +245,12 @@ def table(
     step_ms: int,
     peak: tuple[int, float],
     heard: Heard | None,
-    tempo: str | None,
+    picture: bool,
+    tempo_note: str | None,
 ) -> str:
     """逐行表（Markdown）：和同名的图是同一份数据。只写这个视频的数，读法在 skill 的 audio.md。
-    tempo：每分钟的表写节拍候选（tempo_notes），放大的一段不写。"""
+    picture：取过帧，多一列画面变化。tempo_note：每分钟的表写节拍候选（tempo_notes），放大的一段
+    不写。"""
     said = overlapping(heard.sentences, window) if heard else []
     speech = (
         speech_status(heard.engine, heard.language, [x.text for x in heard.sentences], len(said))
@@ -226,11 +259,12 @@ def table(
     )
     info = (
         f"图：`{chart}`。每行 {step_ms / 1000:g} 秒。"
-        f"最响：{timestamp(peak[0])}，{round(peak[1])} dB。{speech}。"
+        f"最响：{timestamp(peak[0])}，{round(peak[1])} dB。{speech}。{picture_status(picture)}。"
     )
     width = max(len(label(r.start_ms, step_ms)) for r in lines)
-    # 两个汉字在终端里占四格
-    body = ["时间".ljust(width - 2) + "".join(f"{'':3}{c}" for c in COLUMNS)]
+    # 一个汉字在终端里占两格；画面变化可到五位数，那一列宽些
+    head = "".join(f"{'':3}{c}" for c in COLUMNS) + (f"{'':5}{PICTURE_COLUMN}" if picture else "")
+    body = ["时间".ljust(width - 2) + head]
     under: dict[int, list[Sentence]] = {}
     for s in said:
         at = max(s.start_ms, window.start_ms)
@@ -239,17 +273,25 @@ def table(
         values = (r.mean_db, r.peak_db, r.low_db, r.mid_db, r.high_db, r.rise_db)
         bar = "█" * max(0, round((r.mean_db - SHOWN_FROM_DB) / BAR_DB))
         cells = "".join(f"{round(v):>5}" for v in values)
+        if picture:
+            cells += f"{'-' if r.picture_bytes is None else r.picture_bytes:>7}"
         body.append(f"{label(r.start_ms, step_ms):<{width}}{cells}  {bar}".rstrip())
         for s in under.get(r.start_ms, []):
             sentence = span_text(Span(s.start_ms, s.end_ms))
             body.append(f"{'':{width + 2}}[{s.n}] {sentence} {s.text}")
-    notes = f"{info}\n{tempo}" if tempo else info
+    notes = f"{info}\n{tempo_note}" if tempo_note else info
     return f"# {title}\n\n{notes}\n\n```text\n" + "\n".join(body) + "\n```\n"
 
 
 def _grid(window: Span, every: int) -> list[int]:
     first = -(-window.start_ms // every) * every
     return list(range(first, window.end_ms + 1, every))
+
+
+def _most(frames: Frames, start_ms: int, end_ms: int) -> int | None:
+    """[start_ms, end_ms) 里开始显示的帧，新增信息最多的一帧；一帧都没有为空。"""
+    a, b = bisect_left(frames.ms, start_ms), bisect_left(frames.ms, end_ms)
+    return max(frames.info[a:b]) if a < b else None
 
 
 def _cells(levels: Levels, start_ms: int, end_ms: int) -> tuple[int, int]:

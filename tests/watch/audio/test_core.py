@@ -1,9 +1,11 @@
-"""声音图表的纯逻辑：分钟窗口、行距和刻度、逐行的分贝、最响的时刻、转写编号、节拍候选、逐秒表的排版。"""
+"""声音图表的纯逻辑：分钟窗口、行距和刻度、逐行的分贝和画面变化、最响的时刻、转写编号、节拍候选、
+逐秒表的排版。"""
 
 import pytest
 
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio.core import (
+    Frames,
     Heard,
     Levels,
     Sentence,
@@ -11,6 +13,7 @@ from vidoc.watch.audio.core import (
     label,
     loudest,
     minutes,
+    picture_status,
     row_step,
     rows,
     speech_status,
@@ -109,6 +112,14 @@ def test_rows_start_from_the_window_not_from_the_levels() -> None:
     assert row.start_ms == 44_000 and row.mean_db == pytest.approx(0.0)
 
 
+def test_rows_take_the_frame_with_the_most_new_information() -> None:
+    """画面变化：这一行里开始显示的帧，取新增信息最多的一帧；没有帧在这一行开始为空（画面没换）。"""
+    lv = levels([QUIET] * 300)
+    frames = Frames(ms=[0, 400, 800, 1_200, 1_700], info=[5_000, 48, 300, 47, 900])
+    assert [r.picture_bytes for r in rows(lv, Span(0, 3_000), 1_000, frames)] == [5_000, 900, None]
+    assert all(r.picture_bytes is None for r in rows(lv, Span(0, 3_000), 1_000))
+
+
 def test_loudest_is_the_earliest_loudest_cell() -> None:
     lv = levels([QUIET, LOUD, QUIET, LOUD])
     assert loudest(lv, Span(0, 40)) == (10, 0.0)
@@ -147,28 +158,55 @@ def test_tempo_notes_list_the_candidates_strongest_first() -> None:
         "150.00 BPM，第一拍 0:00.391，强度 0.27。"
     )
     assert en == "tempo candidates: 75.00 BPM from 0:00.388 (0.35), 150.00 BPM from 0:00.391 (0.27)"
-    assert tempo_notes(None)[0] == "节拍候选：这一段不到 10 秒，不估。"
-    assert tempo_notes([])[0] == "节拍候选：没有起音。"
+    assert tempo_notes(None) == ("节拍候选：不到 10 秒，不估。", "tempo: under 10 s, not estimated")
+    # 起音有，只是不成周期（一下响声、几下零星的点击）：不能说成没有起音
+    assert tempo_notes([]) == ("节拍候选：起音没有重复的周期。", "tempo: no repeating onset period")
 
 
-def _minute_table(heard: Heard | None) -> str:
+def test_picture_status_reads_the_same_in_tables_and_command_output() -> None:
+    assert picture_status(True) == "画面变化：已叠进图表（每帧新增的信息，字节）"
+    assert picture_status(False) == "画面变化：未取（先跑 vidoc prepare）"
+
+
+def _minute_table(heard: Heard | None, frames: Frames | None = None) -> str:
     lv = levels([QUIET] * 100 + [LOUD] * 100 + [0.0] * 100, rise=[0.0] * 100 + [30.0] + [0.0] * 199)
     window = Span(0, 3_000)
     return table(
-        "第 0 分钟的声音（0:00–0:02）", "m0000.png", window, rows(lv, window, 1_000),
-        1_000, loudest(lv, window), heard, "节拍候选：这一段不到 10 秒，不估。",
-    )  # fmt: skip
+        title="第 0 分钟的声音（0:00–0:02）",
+        chart="m0000.png",
+        window=window,
+        lines=rows(lv, window, 1_000, frames),
+        step_ms=1_000,
+        peak=loudest(lv, window),
+        heard=heard,
+        picture=frames is not None,
+        tempo_note="节拍候选：不到 10 秒，不估。",
+    )
 
 
 def test_table_has_one_row_a_second_and_a_bar_for_the_mean() -> None:
     text = _minute_table(None)
     assert text.startswith("# 第 0 分钟的声音（0:00–0:02）\n\n")
-    assert "图：`m0000.png`。每行 1 秒。最响：0:01.00，0 dB。转写：未做。\n节拍候选：" in text
+    assert (
+        "图：`m0000.png`。每行 1 秒。最响：0:01.00，0 dB。转写：未做。"
+        "画面变化：未取（先跑 vidoc prepare）。\n节拍候选："
+    ) in text
     lines = text.split("```text\n")[1].split("```")[0].splitlines()
     assert lines[0].split() == ["时间", "均", "峰", "低", "中", "高", "起"]
     assert lines[1].split() == ["0:00", "-20", "-20", "-23", "-26", "-90", "0", "█" * 13]
     assert lines[2].split() == ["0:01", "0", "0", "-3", "-6", "-90", "30", "█" * 20]
     assert lines[3].split() == ["0:02", "-90", "-90", "-90", "-90", "-90", "0"]
+
+
+def test_picture_change_is_one_more_column_once_frames_are_taken() -> None:
+    frames = Frames(ms=[0, 400, 1_200, 1_700], info=[11_301, 48, 47, 900])
+    text = _minute_table(None, frames)
+    assert "画面变化：已叠进图表（每帧新增的信息，字节）。" in text
+    lines = text.split("```text\n")[1].split("```")[0].splitlines()
+    assert lines[0].split() == ["时间", "均", "峰", "低", "中", "高", "起", "画"]
+    assert lines[1].split()[6:] == ["0", "11301", "█" * 13]  # 五位数也和前一列隔开
+    assert lines[2].split()[6:] == ["30", "900", "█" * 20]
+    assert lines[3].split()[6:] == ["0", "-"]  # 这一秒没有新的一帧
 
 
 def test_sentences_sit_under_the_row_where_they_start_in_this_table() -> None:
