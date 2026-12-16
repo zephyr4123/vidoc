@@ -35,14 +35,6 @@ class Minute(BaseModel):
     loudest_db: float
 
 
-class Speech(BaseModel):
-    engine: str
-    language: str | None
-    sentences: int
-
-
 class Audio(BaseModel):
     version: Literal[1] = 1
     minutes: list[Minute]
-    # 没转写过是 None
-    speech: Speech | None

@@ -6,6 +6,7 @@
 
 import argparse
 import logging
+import os
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,9 +16,10 @@ from vidoc import contract_io, installer, pipeline, workspace
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.split.sound import contract as sound_contract
+from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.timeline.ids import Span, SpanError, check_within, parse_span, span_text, timestamp
-from vidoc.watch.audio import contract as audio_contract
+from vidoc.watch.audio.core import speech_status
 from vidoc.watch.detail.core import (
     CROP_HELP,
     SHEET_HELP,
@@ -69,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         "audio",
         help="按需看声音：对齐画面的音轨，每分钟一张声音图和一张逐秒表；可放大一段、加人声转写",
     )
-    au.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；没处理过会先处理")
+    au.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；不必先 prepare")
     au.add_argument(
         "spans", nargs="*", metavar="起..止",
         help="把这一段放大成一张图和一张表，如 0:44..0:50、1:02.5..1:03；可以写多个",
@@ -181,28 +183,30 @@ def _frame(
 
 def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: bool) -> int:
     _logging(verbose)
-    windows = [parse_span(text) for text in texts]  # 写法先全部核对：写错了不必先处理一遍视频
+    spans = [parse_span(text) for text in texts]  # 写法先全部核对：写错了不必先处理一遍视频
+    # matplotlib 默认把字体缓存写进 ~/.matplotlib/：放进 ~/.vidoc/，随环境一起删
+    os.environ["MPLCONFIGDIR"] = str(workspace.chart_cache(root))
     video, fp, workdir = _open(root, video)
     with _products(workdir):
-        if not pipeline.prepared(workdir):
-            _run(root, video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
-            print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
+        # 只看声音不必先拆画面：取材就够了
+        _run(root, video, fp, workdir, pipeline.DEFAULT_BUDGET, "probe")
         source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
-        for window in windows:
-            check_within(window, source.duration_ms)
+        for span in spans:
+            check_within(span, source.duration_ms)
         if not source.has_audio:
             print(f"这个视频没有音轨：{video}")
             return 0
-        cache = workspace.chart_cache(root)
         try:
-            audio = pipeline.listen(video, fp, workdir, speech, workspace.models(root), cache)
+            audio = pipeline.listen(video, fp, workdir, speech, workspace.models(root))
         except SpeechUnavailable as e:
             # 导出的音轨留着：重跑同一条命令时跳过，只补转写和图表
             raise _Stop(4, str(e)) from e
-        zoomed = pipeline.zoom(workdir, windows, cache)
+        zoomed = pipeline.zoom(workdir, spans)
         sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
+        said = workdir / speech_contract.FILE
+        heard = contract_io.read(said, speech_contract.Speech) if said.exists() else None
     track = workdir / sound.track
-    length = timestamp(round(sound.samples * 1000 / sound.rate))
+    length = timestamp(source.duration_ms)
     print(f"音轨：{track}（{sound.rate} Hz 单声道，{length}）")
     first = audio.minutes[0]
     print(
@@ -211,18 +215,13 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
     )
     top = max(audio.minutes, key=lambda m: (m.loudest_db, -m.loudest_ms))
     print(f"最响：{timestamp(top.loudest_ms)}，{round(top.loudest_db)} dB")
-    print(_speech_status(audio.speech))
+    if heard is None:
+        print("人声：未转写（要转写加 --speech）")
+    else:
+        print(speech_status(heard.engine, heard.language, len(heard.sentences)))
     for text, z in zip(texts, zoomed, strict=True):
         print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
     return 0
-
-
-def _speech_status(speech: audio_contract.Speech | None) -> str:
-    if speech is None:
-        return "人声：未转写（要转写加 --speech）"
-    if not speech.sentences:
-        return f"人声：没有识别出（{speech.engine}）"
-    return f"人声：{speech.sentences} 句（{speech.engine}，语言 {speech.language}）"
 
 
 def _logging(verbose: bool) -> None:

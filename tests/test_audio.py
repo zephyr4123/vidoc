@@ -5,6 +5,7 @@
 真模型的识别见 tests/split/speech/test_whisper_real.py。
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -20,15 +21,6 @@ from vidoc.cli import main
 from vidoc.split.speech.core import Line
 
 
-@pytest.fixture
-def silent_mp4(make_video: MakeVideo) -> Path:
-    return make_video(
-        "silent.mp4",
-        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=2",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p",
-    )  # fmt: skip
-
-
 def test_prepare_leaves_sound_alone(
     plain_mp4: Path, vidoc_home: Path, fake_whisper: FakeWhisper
 ) -> None:
@@ -41,15 +33,16 @@ def test_prepare_leaves_sound_alone(
     assert "audio/" not in readme and "转写" not in readme
 
 
-def test_audio_prepares_first_and_charts_each_minute(
+def test_audio_charts_each_minute_without_making_the_map(
     plain_mp4: Path,
     vidoc_home: Path,
     fake_whisper: FakeWhisper,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """只看声音不必先拆画面：取材之后直接导出音轨、画图。之后再 prepare，取材的结果共用。"""
     assert main(["audio", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
-    assert (work / "README.md").exists()  # 没处理过的视频先处理一遍
+    assert not (work / "README.md").exists() and not (work / "main").exists()
     audio = work / "audio"
     assert sorted(p.name for p in audio.iterdir()) == ["m0000.md", "m0000.png", "track.wav"]
     out = capsys.readouterr().out
@@ -60,6 +53,34 @@ def test_audio_prepares_first_and_charts_each_minute(
     assert fake_whisper.models_asked == 0
     table = (audio / "m0000.md").read_text(encoding="utf-8")
     assert table.startswith("# 第 0 分钟的声音（0:00–0:02）\n")
+    assert main(["prepare", str(plain_mp4)]) == 0
+    assert (work / "README.md").exists() and (audio / "m0000.md").exists()
+
+
+def test_deleted_charts_are_drawn_again(plain_mp4: Path, vidoc_home: Path) -> None:
+    """audio/ 被删了：音轨重新导出，图表也跟着重画，不因为输入没变就跳过。"""
+    assert main(["audio", str(plain_mp4)]) == 0
+    audio = only_video(vidoc_home) / "audio"
+    for f in audio.iterdir():
+        f.unlink()
+    audio.rmdir()
+    assert main(["audio", str(plain_mp4)]) == 0
+    assert sorted(p.name for p in audio.iterdir()) == ["m0000.md", "m0000.png", "track.wav"]
+
+
+def test_chart_font_cache_stays_in_vidoc_home(plain_mp4: Path, tmp_path: Path) -> None:
+    """matplotlib 默认把字体缓存写进 ~/.matplotlib/：vidoc 把它放进 ~/.vidoc/。matplotlib 只在
+    进程里第一次加载时读缓存位置，所以在全新的进程里跑一次。"""
+    home, root = tmp_path / "home", tmp_path / "vidoc-home"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if k not in ("MPLCONFIGDIR", "XDG_CACHE_HOME")}
+    code = "import sys; from vidoc.cli import main; sys.exit(main(sys.argv[1:]))"
+    subprocess.run(
+        [sys.executable, "-c", code, "audio", str(plain_mp4)],
+        env={**env, "HOME": str(home), "VIDOC_HOME": str(root)}, check=True, capture_output=True,
+    )  # fmt: skip
+    assert any((root / "env" / "matplotlib").iterdir())
+    assert list(home.iterdir()) == []
 
 
 def test_a_moved_video_is_heard_from_where_it_is_now(

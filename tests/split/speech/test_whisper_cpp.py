@@ -6,12 +6,12 @@ conftest 里把 ensure_model、recognize 换成了假的（测试不联网、不
 
 import hashlib
 import http.client
-import wave
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from tests.conftest import write_track
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.impl import whisper_cpp
 from vidoc.split.speech.impl.whisper_cpp import download, ensure_model, load
@@ -26,20 +26,9 @@ def _blob(tmp_path: Path, data: bytes) -> tuple[str, int, str]:
     return src.as_uri(), len(data), hashlib.sha256(data).hexdigest()
 
 
-def _track(tmp_path: Path, samples: np.ndarray) -> Path:
-    """和 split/sound 导出的一样：22050 Hz、单声道、16 位。"""
-    path = tmp_path / "track.wav"
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(22_050)
-        w.writeframes((samples * 32767).astype("<i2").tobytes())
-    return path
-
-
 def test_load_gives_16k_mono_float_samples(tmp_path: Path) -> None:
     t = np.arange(SECONDS * 22_050) / 22_050
-    samples = load(_track(tmp_path, 0.5 * np.sin(2 * np.pi * 440 * t)))
+    samples = load(write_track(tmp_path / "track.wav", 0.5 * np.sin(2 * np.pi * 440 * t)))
     assert samples.dtype == np.float32 and samples.ndim == 1
     assert abs(len(samples) - SECONDS * whisper_cpp.SAMPLE_RATE) < 100
     assert float(np.abs(samples).max()) == pytest.approx(0.5, abs=0.02)
@@ -49,13 +38,13 @@ def test_load_keeps_the_timeline(tmp_path: Path) -> None:
     """音轨第 0 个采样是画面的 0:00：换采样率之后，1 秒处的一下还在 1 秒，识别的时间不用再校正。"""
     samples = np.zeros(SECONDS * 22_050)
     samples[22_050 : 22_050 + 220] = 0.9
-    loaded = load(_track(tmp_path, samples))
+    loaded = load(write_track(tmp_path / "track.wav", samples))
     onset = int(np.argmax(np.abs(loaded) > 0.45))
     assert abs(onset - whisper_cpp.SAMPLE_RATE) <= 16  # 1 毫秒以内
 
 
 def test_load_of_an_empty_track_is_empty(tmp_path: Path) -> None:
-    assert load(_track(tmp_path, np.zeros(0))).size == 0
+    assert load(write_track(tmp_path / "track.wav", np.zeros(0))).size == 0
 
 
 def test_download_lands_whole_or_not_at_all(tmp_path: Path) -> None:

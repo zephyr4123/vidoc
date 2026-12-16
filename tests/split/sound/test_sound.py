@@ -9,12 +9,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.conftest import MakeVideo
+from tests.conftest import MakeVideo, export_track
 from vidoc import contract_io
 from vidoc.split.probe import contract as probe_contract
-from vidoc.split.probe import step as probe_step
 from vidoc.split.sound import contract as sound_contract
-from vidoc.split.sound import step as sound_step
 
 # 1、2、3 秒处各一下 10 毫秒的 1 kHz，其余是静音
 CLICKS = (
@@ -22,12 +20,6 @@ CLICKS = (
     "\\,sin(2*PI*1000*t)\\,0):s=44100:d=3.5"
 )
 PICTURE = "testsrc2=size=160x120:rate=30:duration=4"
-
-
-def _prepare(video: Path, workdir: Path) -> sound_contract.Sound:
-    (workdir / ".state").mkdir(parents=True)
-    probe_step.run(video, "fp", workdir)
-    return sound_step.run(workdir, video)
 
 
 def _track(workdir: Path) -> tuple[np.ndarray, wave.Wave_read]:
@@ -46,7 +38,7 @@ def _onsets_ms(samples: np.ndarray, rate: int) -> list[float]:
 def test_track_is_mono_22050_16bit_and_as_long_as_the_video(
     plain_mp4: Path, tmp_path: Path
 ) -> None:
-    sound = _prepare(plain_mp4, tmp_path / "work")
+    sound = export_track(plain_mp4, tmp_path / "work")
     samples, w = _track(tmp_path / "work")
     assert (w.getnchannels(), w.getframerate(), w.getsampwidth()) == (1, 22_050, 2)
     source = contract_io.read(tmp_path / "work" / probe_contract.FILE, probe_contract.Source)
@@ -81,7 +73,7 @@ def test_sample_zero_is_the_first_picture(
         "-itsoffset", audio_delay, "-f", "lavfi", "-i", CLICKS,
         "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", codec,
     )  # fmt: skip
-    sound = _prepare(video, tmp_path / "work")
+    sound = export_track(video, tmp_path / "work")
     samples, _ = _track(tmp_path / "work")
     assert _onsets_ms(samples, sound.rate) == pytest.approx(expected_ms, abs=2)
 
@@ -96,7 +88,7 @@ def test_a_gap_in_the_audio_timestamps_stays_a_gap(
         "-af", "asetpts='if(gte(T,1.5),PTS+0.5/TB,PTS)'",
         "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
     )  # fmt: skip
-    sound = _prepare(video, tmp_path / "work")
+    sound = export_track(video, tmp_path / "work")
     samples, _ = _track(tmp_path / "work")
     assert _onsets_ms(samples, sound.rate) == pytest.approx([1000, 2500, 3500], abs=2)
 
@@ -109,7 +101,7 @@ def test_the_default_audio_track_is_the_one_used(make_video: MakeVideo, tmp_path
         "-disposition:a:0", "0", "-disposition:a:1", "default",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
     )  # fmt: skip
-    sound = _prepare(video, tmp_path / "work")
+    sound = export_track(video, tmp_path / "work")
     samples, _ = _track(tmp_path / "work")
     assert _onsets_ms(samples, sound.rate) == pytest.approx([1000, 2000, 3000], abs=2)
 
@@ -121,20 +113,13 @@ def test_stereo_is_mixed_down(make_video: MakeVideo, tmp_path: Path) -> None:
         "-f", "lavfi", "-i", "sine=frequency=440:duration=1:sample_rate=48000",
         "-ac", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
     )  # fmt: skip
-    _prepare(video, tmp_path / "work")
+    export_track(video, tmp_path / "work")
     samples, w = _track(tmp_path / "work")
     assert w.getnchannels() == 1 and np.abs(samples).max() > 1000
 
 
-def test_calling_it_on_a_video_without_audio_is_a_bug(
-    make_video: MakeVideo, tmp_path: Path
-) -> None:
+def test_calling_it_on_a_video_without_audio_is_a_bug(silent_mp4: Path, tmp_path: Path) -> None:
     """调用方先看 source.has_audio：没有音轨还调用是代码写错了，不留下 audio/。"""
-    silent = make_video(
-        "silent.mp4",
-        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=1",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p",
-    )  # fmt: skip
     with pytest.raises(RuntimeError, match="没有音轨"):
-        _prepare(silent, tmp_path / "work")
+        export_track(silent_mp4, tmp_path / "work")
     assert not (tmp_path / "work" / "audio").exists()

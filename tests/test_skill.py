@@ -9,8 +9,7 @@ import pytest
 from vidoc.cli import main
 from vidoc.split.sound.contract import RATE
 from vidoc.watch.audio.contract import minute_files, zoom_files
-from vidoc.watch.audio.core import TABLE_ROWS
-from vidoc.watch.audio.impl.bands import HIGH_HZ, LOW_HZ
+from vidoc.watch.audio.core import HIGH_HZ, LOW_HZ, TABLE_ROWS
 from vidoc.watch.detail.core import CROP_EXAMPLE, MAX_CELLS, WAYS
 from vidoc.watch.grid.contract import extra_file
 

@@ -11,9 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.conftest import MakeVideo
-from vidoc.split.probe import step as probe_step
-from vidoc.split.sound import step as sound_step
+from tests.conftest import MakeVideo, export_track
 from vidoc.split.speech.impl.whisper_cpp import load, recognize
 
 MODEL = os.environ.get("VIDOC_TEST_WHISPER_MODEL")
@@ -32,9 +30,7 @@ def _spoken(make_video: MakeVideo, tmp_path: Path, voice: str, text: str) -> np.
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
     )  # fmt: skip
     work = tmp_path / "work"
-    (work / ".state").mkdir(parents=True)
-    probe_step.run(video, "fp", work)
-    return load(work / sound_step.run(work, video).track)
+    return load(work / export_track(video, work).track)
 
 
 def test_real_whisper_hears_mandarin(make_video: MakeVideo, tmp_path: Path) -> None:

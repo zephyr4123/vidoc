@@ -97,13 +97,11 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Pat
     _advance(workdir, fp, steps[: names.index(until) + 1])
 
 
-def listen(
-    video: Path, fp: str, workdir: Path, speech: bool, models: Path, cache: Path
-) -> audio_contract.Audio:
+def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> audio_contract.Audio:
     """vidoc audio：导出对齐画面的音轨，每分钟画声音图、排逐秒表。调用方先确认有音轨。
 
     转写只在 speech 为真时跑（models 是模型的目录）；转写过的就记下，之后不加 --speech 也叠在
-    图表上，不重新识别，模型不在也照常出图。cache 是画图的字体缓存。"""
+    图表上，不重新识别，模型不在也照常出图。"""
     with_speech = speech or (workdir / speech_contract.FILE).exists()
     steps = [
         _probe(video, fp, workdir),
@@ -130,23 +128,24 @@ def listen(
     steps.append(
         Step(
             "audio",
-            audio_contract.FILE,
+            # 做完的标志是第一分钟的表：audio/ 被删了，音轨重新导出后图表也重画
+            audio_contract.minute_files(0)[1],
             (
                 probe_contract.FILE,
                 sound_contract.FILE,
                 *([speech_contract.FILE] if with_speech else []),
             ),
             f"{bands.NAME} {chart.NAME}",
-            lambda: audio_step.run(workdir, cache),
+            lambda: audio_step.run(workdir),
         )
     )
     _advance(workdir, fp, steps)
     return contract_io.read(workdir / audio_contract.FILE, audio_contract.Audio)
 
 
-def zoom(workdir: Path, windows: list[Span], cache: Path) -> list[audio_step.Zoomed]:
+def zoom(workdir: Path, spans: list[Span]) -> list[audio_step.Zoomed]:
     """把一段声音放大：在 listen 之后。不记增量戳，同样的时间段再跑一次覆盖同一个文件。"""
-    return audio_step.zoom(workdir, windows, cache)
+    return audio_step.zoom(workdir, spans)
 
 
 def _probe(video: Path, fp: str, workdir: Path) -> Step:

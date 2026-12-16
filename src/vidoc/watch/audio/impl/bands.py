@@ -1,8 +1,10 @@
-"""从对齐好的音轨算每 10 毫秒的均方功率：全频，和低（<150 Hz）、中（150–2000 Hz）、高（>2000 Hz）。
+"""从对齐好的音轨算每 10 毫秒的均方功率：全频，和低、中、高三个频段（分界见 core.LOW_HZ、HIGH_HZ）。
 
-三个频段在频域里切开再变回时域，各自按 10 毫秒一格算均方，单位和全频一致，三段加起来约等于全频。
-要分析的一段前后各多读 1 秒：频域切开时首尾不会互相串。格子落在视频时间轴上：第 k 格是
-[10k, 10k+10) 毫秒，音轨第 0 个采样就是 0:00（见 split/sound）。
+- 按整分钟分块算，块和视频的分钟一一对应：放大的一段由同样的块拼出，读到的数和每分钟的表逐格相同。
+- 每块在频域里分频段再变回时域。补一倍的零再做 FFT，块尾的声音不会绕回块头。
+- 频段之间用半个八度的 cos² 过渡，不用直角硬切：硬切在时域上是拖得很长的振铃，会把一下
+  响声的能量提前几百毫秒漫到起音之前。三段的振幅加起来正好是原信号。
+- 格子落在视频时间轴上：第 k 格是 [10k, 10k+10) 毫秒，音轨第 0 个采样就是 0:00（见 split/sound）。
 """
 
 import wave
@@ -11,41 +13,60 @@ from pathlib import Path
 import numpy as np
 
 from vidoc.timeline.ids import Span
-from vidoc.watch.audio.core import HOP_MS, Levels
+from vidoc.watch.audio.core import HIGH_HZ, HOP_MS, LOW_HZ, MINUTE_MS, Levels
 
-NAME = "numpy fft bands 150/2000 Hz"
-LOW_HZ = 150
-HIGH_HZ = 2_000
-_PAD_MS = 1_000
+NAME = f"numpy fft per minute, cos² half-octave crossovers at {LOW_HZ}/{HIGH_HZ} Hz"
 _FULL_SCALE = 32_768.0
 
 
 def measure(track: Path, window: Span) -> Levels:
+    """window 的起点要落在 10 毫秒的格子上（每分钟的、放大对齐后的都是）。"""
+    if window.start_ms % HOP_MS:
+        raise ValueError(f"{window}：要分析的一段没有从 10 毫秒的格子开始")
+    first, last = window.start_ms // MINUTE_MS, (window.end_ms - 1) // MINUTE_MS
     with wave.open(str(track), "rb") as w:
-        rate, total = w.getframerate(), w.getnframes()
-        first_ms = window.start_ms - window.start_ms % HOP_MS
-        cells = -(-(window.end_ms - first_ms) // HOP_MS)
-        edges = np.round((first_ms + HOP_MS * np.arange(cells + 1)) * rate / 1000).astype(np.int64)
-        edges = np.clip(edges, 0, total)
-        pad = round(_PAD_MS * rate / 1000)
-        start, stop = max(0, int(edges[0]) - pad), min(total, int(edges[-1]) + pad)
-        w.setpos(start)
-        raw = np.frombuffer(w.readframes(stop - start), dtype="<i2")
+        chunks = [_minute(w, m) for m in range(first, last + 1)]
+    a = (window.start_ms - first * MINUTE_MS) // HOP_MS
+    b = -(-(window.end_ms - first * MINUTE_MS) // HOP_MS)
+    full, low, mid, high = (
+        np.concatenate(band)[a:b].tolist() for band in zip(*chunks, strict=True)
+    )
+    return Levels(window.start_ms, full, low, mid, high)
+
+
+def _minute(w: wave.Wave_read, minute: int) -> tuple[np.ndarray, ...]:
+    """第 minute 分钟（截到音轨末尾）每 10 毫秒一格的全频和三个频段的均方功率。"""
+    rate, total = w.getframerate(), w.getnframes()
+    start_ms = minute * MINUTE_MS
+    end_ms = min(start_ms + MINUTE_MS, -(-total * 1000 // rate))
+    cells = -(-(end_ms - start_ms) // HOP_MS)
+    edges = np.round((start_ms + HOP_MS * np.arange(cells + 1)) * rate / 1000).astype(np.int64)
+    edges = np.clip(edges, 0, total)
+    w.setpos(int(edges[0]))
+    raw = np.frombuffer(w.readframes(int(edges[-1] - edges[0])), dtype="<i2")
     x = raw.astype(np.float64) / _FULL_SCALE
-    x -= x.mean() if x.size else 0.0  # 直流偏移不是声音
-    spectrum = np.fft.rfft(x)
-    freqs = np.fft.rfftfreq(x.size, 1 / rate)
-    masks = (freqs < LOW_HZ, (freqs >= LOW_HZ) & (freqs < HIGH_HZ), freqs >= HIGH_HZ)
-    bands = [np.fft.irfft(spectrum * m, n=x.size) for m in masks]
-    local = edges - start
-    full, low, mid, high = (_power(s, local) for s in (x, *bands))
-    return Levels(first_ms, full, low, mid, high)
+    n = 2 * x.size
+    spectrum = np.fft.rfft(x, n=n)
+    freqs = np.fft.rfftfreq(n, 1 / rate)
+    below_low, below_high = _below(freqs, LOW_HZ), _below(freqs, HIGH_HZ)
+    gains = (below_low, below_high - below_low, 1 - below_high)
+    bands = [np.fft.irfft(spectrum * g, n=n)[: x.size] for g in gains]
+    local = edges - edges[0]
+    return tuple(_power(s, local) for s in (x, *bands))
 
 
-def _power(signal: np.ndarray, edges: np.ndarray) -> list[float]:
-    """每两个相邻边界之间的均方；没有采样的格子（片尾之后）记 0。"""
+def _below(freqs: np.ndarray, edge: float) -> np.ndarray:
+    """edge 以下取 1、以上取 0；以 edge 为中心的半个八度里按 cos² 过渡。"""
+    octaves = np.log2(np.maximum(freqs, edge / 4) / edge)
+    t = np.clip(2 * octaves + 0.5, 0.0, 1.0)
+    gain: np.ndarray = np.cos(t * np.pi / 2) ** 2
+    return gain
+
+
+def _power(signal: np.ndarray, edges: np.ndarray) -> np.ndarray:
+    """每两个相邻边界之间的均方；没有采样的格子（音轨末尾之后）记 0。"""
     sums = np.concatenate(([0.0], np.cumsum(signal * signal)))
     lengths = np.diff(edges)
     energy = sums[edges[1:]] - sums[edges[:-1]]
-    power = np.divide(energy, lengths, out=np.zeros(len(lengths)), where=lengths > 0)
-    return [float(p) for p in power]
+    power: np.ndarray = np.divide(energy, lengths, out=np.zeros(len(lengths)), where=lengths > 0)
+    return power

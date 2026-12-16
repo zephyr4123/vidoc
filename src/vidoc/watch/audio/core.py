@@ -7,20 +7,22 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from unicodedata import east_asian_width
 
 from vidoc.timeline.ids import Span, second_id, span_text, timestamp
 
 HOP_MS = 10
+MINUTE_MS = 60_000
+# 低、中、高三个频段的分界（Hz）
+LOW_HZ, HIGH_HZ = 150, 2_000
+# 数字静音记作 -90 dBFS
 FLOOR_DB = -90.0
-# 条形从 -60 dB 起算，每 3 dB 一格，0 dB 是 20 格
-BAR_FROM_DB = -60.0
-BAR_DB = 3.0
+# 图的纵轴、表的条形都从 -60 dBFS 画起，每 3 dB 一格条形（0 dB 是 20 格）
+SHOWN_FROM_DB = -60
+BAR_DB = 3
 # 行距和刻度都从这组好读的步长里挑（毫秒）
 STEPS = (10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 300_000)
 TABLE_ROWS = 60
 MAJOR_TICKS = 12
-MINUTE_MS = 60_000
 COLUMNS = ("均", "峰", "低", "中", "高")
 
 
@@ -65,9 +67,10 @@ class Heard:
 
 @dataclass(frozen=True)
 class Ticks:
-    # 每一格一条细线；major 上写时间
+    # 每一行一条细线（一分钟就是每秒一条）；major 上写 labels
     minor: list[int]
     major: list[int]
+    labels: list[str]
 
 
 def titles(window: Span, minute: int | None) -> tuple[str, str]:
@@ -88,12 +91,23 @@ def minutes(duration_ms: int) -> list[Span]:
     ]
 
 
-def step(span_ms: int, most: int) -> int:
+def row_step(span_ms: int, most: int) -> int:
     """不超过 most 格的最小步长：一分钟的表每行 1 秒，放大的一段按长短取。"""
     for s in STEPS:
         if math.ceil(span_ms / s) <= most:
             return s
     return STEPS[-1]
+
+
+def zoom_window(span: Span, duration_ms: int) -> tuple[Span, int]:
+    """放大的一段向外对齐到表的行距，终点不超过片尾；返回对齐后的一段和行距。
+
+    这样每一行管自己的格子（不和邻行共用），行、图上的细线、文件名、打印的起止是同一段。
+    """
+    every = row_step(span.end_ms - span.start_ms, TABLE_ROWS)
+    start = span.start_ms - span.start_ms % every
+    end = min(-(-span.end_ms // every) * every, duration_ms)
+    return Span(start, end), every
 
 
 def label(ms: int, step_ms: int) -> str:
@@ -103,10 +117,11 @@ def label(ms: int, step_ms: int) -> str:
     return timestamp(ms)
 
 
-def ticks(window: Span) -> Ticks:
-    """图的刻度：细线和表的行距一致（一分钟就是每秒一条，对上主线图的一格一秒），约 12 个标签。"""
-    span = window.end_ms - window.start_ms
-    return Ticks(_grid(window, step(span, TABLE_ROWS)), _grid(window, step(span, MAJOR_TICKS)))
+def ticks(axis: Span, every: int) -> Ticks:
+    """图的刻度：细线和表的行距（every）一致，约 12 个标签，按标签自己的步长写。"""
+    major_every = row_step(axis.end_ms - axis.start_ms, MAJOR_TICKS)
+    major = _grid(axis, major_every)
+    return Ticks(_grid(axis, every), major, [label(ms, major_every) for ms in major])
 
 
 def rows(levels: Levels, window: Span, step_ms: int) -> list[Row]:
@@ -119,7 +134,7 @@ def rows(levels: Levels, window: Span, step_ms: int) -> list[Row]:
             Row(
                 start,
                 _db(_mean(full)),
-                _db(max(full, default=0.0)),
+                _db(max(full)),
                 _db(_mean(levels.low[a:b])),
                 _db(_mean(levels.mid[a:b])),
                 _db(_mean(levels.high[a:b])),
@@ -135,13 +150,16 @@ def loudest(levels: Levels, window: Span) -> tuple[int, float]:
     return levels.start_ms + best * HOP_MS, _db(levels.full[best])
 
 
-def number(lines: Sequence[tuple[int, int, str]]) -> list[Sentence]:
-    """转写出的句子（已按时间排好）全片编号。"""
-    return [Sentence(i, start, end, text) for i, (start, end, text) in enumerate(lines, 1)]
-
-
 def overlapping(sentences: Sequence[Sentence], window: Span) -> list[Sentence]:
     return [s for s in sentences if s.start_ms < window.end_ms and s.end_ms > window.start_ms]
+
+
+def speech_status(engine: str, language: str | None, total: int, here: int | None = None) -> str:
+    """转写过的人声一句话，表和命令输出同一种说法；表里还写这一段有几句（here）。"""
+    if not total:
+        return f"人声：没有识别出（{engine}）"
+    count = f"{total} 句" if here is None else f"这一段 {here} 句，全片 {total} 句"
+    return f"人声：{count}（{engine}，语言 {language}）"
 
 
 def table(
@@ -155,34 +173,31 @@ def table(
 ) -> str:
     """逐行表（Markdown）：和同名的图是同一份数据。只写这个视频的数，读法在 skill 的 audio.md。"""
     said = overlapping(heard.sentences, window) if heard else []
+    speech = (
+        speech_status(heard.engine, heard.language, len(heard.sentences), len(said))
+        if heard
+        else "人声：未转写"
+    )
     info = (
         f"图：`{chart}`。每行 {step_ms / 1000:g} 秒。"
-        f"最响：{timestamp(peak[0])}，{_int(peak[1])} dB。{_speech(heard, len(said))}"
+        f"最响：{timestamp(peak[0])}，{round(peak[1])} dB。{speech}。"
     )
     width = max(len(label(r.start_ms, step_ms)) for r in lines)
-    body = [_pad("时间", width) + "".join(f"{'':3}{c}" for c in COLUMNS)]
+    # 两个汉字在终端里占四格
+    body = ["时间".ljust(width - 2) + "".join(f"{'':3}{c}" for c in COLUMNS)]
     under: dict[int, list[Sentence]] = {}
     for s in said:
         at = max(s.start_ms, window.start_ms)
         under.setdefault(at - (at - window.start_ms) % step_ms, []).append(s)
     for r in lines:
         values = (r.mean_db, r.peak_db, r.low_db, r.mid_db, r.high_db)
-        bar = "█" * max(0, round((r.mean_db - BAR_FROM_DB) / BAR_DB))
-        cells = "".join(f"{_int(v):>5}" for v in values)
+        bar = "█" * max(0, round((r.mean_db - SHOWN_FROM_DB) / BAR_DB))
+        cells = "".join(f"{round(v):>5}" for v in values)
         body.append(f"{label(r.start_ms, step_ms):<{width}}{cells}  {bar}".rstrip())
         for s in under.get(r.start_ms, []):
-            body.append(f"{'':{width + 2}}[{s.n}] {span_text(Span(s.start_ms, s.end_ms))} {s.text}")
+            sentence = span_text(Span(s.start_ms, s.end_ms))
+            body.append(f"{'':{width + 2}}[{s.n}] {sentence} {s.text}")
     return f"# {title}\n\n{info}\n\n```text\n" + "\n".join(body) + "\n```\n"
-
-
-def _speech(heard: Heard | None, here: int) -> str:
-    if heard is None:
-        return "人声：未转写。"
-    if not heard.sentences:
-        return "人声：没有识别出。"
-    return (
-        f"人声 {here} 句（全片 {len(heard.sentences)} 句，{heard.engine}，语言 {heard.language}）。"
-    )
 
 
 def _grid(window: Span, every: int) -> list[int]:
@@ -191,24 +206,17 @@ def _grid(window: Span, every: int) -> list[int]:
 
 
 def _cells(levels: Levels, start_ms: int, end_ms: int) -> tuple[int, int]:
+    """[start_ms, end_ms) 是 levels 的哪几格。没盖住是调用方算错了：缺的部分不能当成静音。"""
     a = (start_ms - levels.start_ms) // HOP_MS
     b = -(-(end_ms - levels.start_ms) // HOP_MS)
-    return max(a, 0), min(max(b, a + 1), len(levels.full))
+    if a < 0 or b > len(levels.full) or a >= b:
+        raise ValueError(f"分析结果没有盖住 {start_ms}..{end_ms} 毫秒")
+    return a, b
 
 
 def _mean(values: Sequence[float]) -> float:
-    return sum(values) / len(values) if values else 0.0
+    return sum(values) / len(values)
 
 
 def _db(power: float) -> float:
     return max(FLOOR_DB, 10 * math.log10(power)) if power > 0 else FLOOR_DB
-
-
-def _int(db: float) -> str:
-    return str(round(db) + 0)
-
-
-def _pad(text: str, width: int) -> str:
-    """按终端里的显示宽度补空格：中文字占两格。"""
-    shown = sum(2 if east_asian_width(c) in "WF" else 1 for c in text)
-    return text + " " * max(0, width - shown)

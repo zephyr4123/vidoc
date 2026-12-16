@@ -1,18 +1,18 @@
-"""画声音图：matplotlib（Agg，不弹窗口）。只在画图时才加载，prepare、frame 不受它拖累。
+"""画声音图：matplotlib（存成 PNG，不弹窗口）。只在画图时才加载，prepare、frame 不受它拖累；
+字体缓存的位置由命令入口设好（MPLCONFIGDIR）。
 
 几栏共用一条横轴（视频时间）：响度，低、中、高三个频段，转写过再加一栏人声。纵轴固定 -60 到
 0 dBFS，每分钟、每个视频之间能直接比。图上只用英文和数字，不依赖本机有没有中文字体。
 配色按 dataviz 的默认色板：系列色只给图形，文字一律用文字墨色，网格是发丝线。
 """
 
-import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from vidoc.timeline.ids import Span, timestamp
-from vidoc.watch.audio.core import Row, Sentence, Ticks, label
+from vidoc.watch.audio.core import HIGH_HZ, LOW_HZ, SHOWN_FROM_DB, Row, Sentence, Ticks
 
 if TYPE_CHECKING:  # 只给类型检查用：运行时等到画图才加载 matplotlib
     from matplotlib.axes import Axes
@@ -21,7 +21,11 @@ NAME = "matplotlib"
 DPI = 100
 # Claude 读图的长边上限：一分钟的图每秒约 25 像素
 WIDTH_PX = 1_568
-FLOOR_DB, TOP_DB = -60, 0
+# 画图的细格不超过这么多：一分钟约 50 毫秒一格，比图上每像素略粗
+CELLS = 1_200
+# 左边留给纵轴的数，右边留给最后一个时间标签（如 1:00）的后半截
+LEFT_PX, RIGHT_PX = 64, 40
+TOP_DB = 0
 SURFACE, PAGE = "#ffffff", "#f9f9f9"
 INK, INK_2 = "#191919", "#666666"
 GRID, AXIS = "#e7e7e7", "#c2c2c2"
@@ -29,9 +33,9 @@ SPEECH = "#b6d5f8"
 # （名字，取哪一列，颜色）：默认色板的蓝、橙、青、紫
 PANELS = (
     ("loudness (loudest 10 ms)", "peak_db", "#257de0"),
-    ("low <150 Hz", "low_db", "#f47230"),
-    ("mid 150-2000 Hz", "mid_db", "#00b894"),
-    ("high >2000 Hz", "high_db", "#6a4ce2"),
+    (f"low ~<{LOW_HZ} Hz", "low_db", "#f47230"),
+    (f"mid ~{LOW_HZ}-{HIGH_HZ} Hz", "mid_db", "#00b894"),
+    (f"high ~>{HIGH_HZ} Hz", "high_db", "#6a4ce2"),
 )
 # 每栏的高度（英寸）和上下留白
 # 每栏的名字写在它上方的间隙里，不压在数据上
@@ -53,32 +57,26 @@ class Plot:
     sentences: Sequence[Sentence] | None
 
 
-def draw(plot: Plot, dest: Path, cache: Path) -> None:
-    """cache：matplotlib 的字体缓存放这里（~/.vidoc/env/matplotlib/），不写进家目录别处。"""
-    cache.mkdir(parents=True, exist_ok=True)
-    os.environ["MPLCONFIGDIR"] = str(cache)
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
+def draw(plot: Plot, dest: Path) -> None:
     from matplotlib.figure import Figure
 
     heights = [PANEL_IN] * len(PANELS) + ([SPEECH_IN] if plot.sentences is not None else [])
     fig_h = TOP_IN + BOTTOM_IN + sum(heights) + GAP_IN * (len(heights) - 1)
     fig = Figure(figsize=(WIDTH_PX / DPI, fig_h), dpi=DPI, facecolor=SURFACE)
-    FigureCanvasAgg(fig)
-    grid = fig.add_gridspec(
-        len(heights), 1, height_ratios=heights, left=64 / WIDTH_PX, right=1 - 16 / WIDTH_PX,
-        top=1 - TOP_IN / fig_h, bottom=BOTTOM_IN / fig_h,
-        hspace=GAP_IN / (sum(heights) / len(heights)),
+    axes = fig.subplots(
+        len(heights), 1, sharex=True, gridspec_kw={
+            "height_ratios": heights, "left": LEFT_PX / WIDTH_PX, "right": 1 - RIGHT_PX / WIDTH_PX,
+            "top": 1 - TOP_IN / fig_h, "bottom": BOTTOM_IN / fig_h,
+            "hspace": GAP_IN / (sum(heights) / len(heights)),
+        },
     )  # fmt: skip
-    axes = [fig.add_subplot(grid[i]) for i in range(len(heights))]
-    for ax in axes[1:]:
-        ax.sharex(axes[0])
     xs = [r.start_ms / 1000 for r in plot.lines] + [plot.window.end_ms / 1000]
     for ax, (name, column, color) in zip(axes, PANELS, strict=False):
-        ys = [max(FLOOR_DB, getattr(r, column)) for r in plot.lines]
+        ys = [max(SHOWN_FROM_DB, getattr(r, column)) for r in plot.lines]
         ys.append(ys[-1])
-        ax.fill_between(xs, ys, FLOOR_DB, step="post", color=color, alpha=0.18, linewidth=0)
+        ax.fill_between(xs, ys, SHOWN_FROM_DB, step="post", color=color, alpha=0.18, linewidth=0)
         ax.step(xs, ys, where="post", color=color, linewidth=1.0)
-        ax.set_ylim(FLOOR_DB, TOP_DB)
+        ax.set_ylim(SHOWN_FROM_DB, TOP_DB)
         ax.set_yticks([-60, -40, -20, 0])
         ax.axhline(-20, color=GRID, linewidth=0.72, zorder=0)
         ax.axhline(-40, color=GRID, linewidth=0.72, zorder=0)
@@ -90,11 +88,11 @@ def draw(plot: Plot, dest: Path, cache: Path) -> None:
         ax.tick_params(labelbottom=False)
     bottom = axes[-1]
     bottom.set_xticks([ms / 1000 for ms in plot.ticks.major])
-    bottom.set_xticklabels([label(ms, _major_step(plot.ticks)) for ms in plot.ticks.major])
+    bottom.set_xticklabels(plot.ticks.labels)
     bottom.set_xlim(plot.axis.start_ms / 1000, plot.axis.end_ms / 1000)
-    fig.text(64 / WIDTH_PX, 1 - 0.2 / fig_h, plot.title, color=INK, fontsize=12, va="center")
+    fig.text(LEFT_PX / WIDTH_PX, 1 - 0.2 / fig_h, plot.title, color=INK, fontsize=12, va="center")
     fig.text(
-        1 - 16 / WIDTH_PX, 1 - 0.2 / fig_h,
+        1 - RIGHT_PX / WIDTH_PX, 1 - 0.2 / fig_h,
         f"dBFS (RMS)   each step {plot.step_ms} ms: loudness = loudest 10 ms, bands = mean",
         color=INK_2, fontsize=9, va="center", ha="right",
     )  # fmt: skip
@@ -122,7 +120,7 @@ def _frame(ax: "Axes", plot: Plot, name: str) -> None:
 def _peak(ax: "Axes", plot: Plot) -> None:
     """只标一处数：最响的那 10 毫秒。"""
     ms, db = plot.peak
-    x, y = ms / 1000, max(FLOOR_DB, db)
+    x, y = ms / 1000, max(SHOWN_FROM_DB, db)
     ax.plot([x], [y], marker="o", markersize=5, color=INK, zorder=3)
     right = (x - plot.axis.start_ms / 1000) < 0.8 * (plot.axis.end_ms - plot.axis.start_ms) / 1000
     ax.annotate(
@@ -131,9 +129,10 @@ def _peak(ax: "Axes", plot: Plot) -> None:
         fontsize=9,
     )  # fmt: skip
     if plot.window.end_ms < plot.axis.end_ms:
+        # 写在片尾之后那块空白的底部：那里没有数据，也不会和顶上最响的标注撞在一起
         ax.text(
-            plot.window.end_ms / 1000, -4, f" end {timestamp(plot.window.end_ms)}",
-            color=INK_2, fontsize=9, va="top", ha="left",
+            plot.window.end_ms / 1000, SHOWN_FROM_DB + 2, f" end {timestamp(plot.window.end_ms)}",
+            color=INK_2, fontsize=9, va="bottom", ha="left",
         )  # fmt: skip
 
 
@@ -152,8 +151,3 @@ def _speech(ax: "Axes", plot: Plot, sentences: Sequence[Sentence]) -> None:
     ax.set_yticks([])
     ax.invert_yaxis()
     _frame(ax, plot, "speech (approx.)")
-
-
-def _major_step(ticks: Ticks) -> int:
-    major = ticks.major
-    return major[1] - major[0] if len(major) > 1 else 1_000

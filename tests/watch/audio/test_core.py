@@ -10,12 +10,13 @@ from vidoc.watch.audio.core import (
     label,
     loudest,
     minutes,
-    number,
+    row_step,
     rows,
-    step,
+    speech_status,
     table,
     ticks,
     titles,
+    zoom_window,
 )
 
 # 每 10 毫秒一格的均方功率：1.0 是 0 dBFS，0.01 是 -20 dBFS
@@ -38,9 +39,25 @@ def test_minutes_cover_the_video_and_the_last_one_is_cut_at_the_end() -> None:
      (600_000, 60, 10_000), (10, 60, 10), (60_000, 12, 5_000), (6_000, 12, 500),
      (60_000, 1_200, 50)],
 )  # fmt: skip
-def test_step_is_the_smallest_round_step_that_fits(span_ms: int, most: int, expected: int) -> None:
+def test_row_step_is_the_smallest_round_step_that_fits(
+    span_ms: int, most: int, expected: int
+) -> None:
     """一分钟的表每行 1 秒、图每 5 秒一个标签；放大的一段按长短取，不超过 most 格。"""
-    assert step(span_ms, most) == expected
+    assert row_step(span_ms, most) == expected
+
+
+@pytest.mark.parametrize(
+    ("span", "duration", "expected"),
+    [(Span(44_000, 50_000), 89_000, (Span(44_000, 50_000), 100)),
+     (Span(995, 1_025), 89_000, (Span(990, 1_030), 10)),
+     (Span(5, 400), 89_000, (Span(0, 400), 10)),
+     (Span(1_000, 2_994), 2_995, (Span(1_000, 2_995), 50))],
+)  # fmt: skip
+def test_a_zoom_is_widened_to_whole_rows_and_cut_at_the_end(
+    span: Span, duration: int, expected: tuple[Span, int]
+) -> None:
+    """起点往前、终点往后对齐到行距，行与行不共用格子；终点不超过片尾。"""
+    assert zoom_window(span, duration) == expected
 
 
 def test_label_writes_whole_seconds_as_ids_and_the_rest_as_timestamps() -> None:
@@ -50,15 +67,22 @@ def test_label_writes_whole_seconds_as_ids_and_the_rest_as_timestamps() -> None:
 
 
 def test_ticks_of_a_minute_are_every_second_with_a_label_every_five() -> None:
-    t = ticks(Span(0, 60_000))
+    t = ticks(Span(0, 60_000), 1_000)
     assert t.minor == list(range(0, 60_001, 1_000))
     assert t.major == list(range(0, 60_001, 5_000))
+    assert t.labels[:3] == ["0:00", "0:05", "0:10"]
 
 
 def test_ticks_of_a_zoom_follow_its_length() -> None:
-    t = ticks(Span(44_000, 50_000))
+    t = ticks(Span(44_000, 50_000), 100)
     assert t.minor[:3] == [44_000, 44_100, 44_200] and t.minor[-1] == 50_000
     assert t.major[:3] == [44_000, 44_500, 45_000]
+    assert t.labels[:3] == ["0:44.00", "0:44.50", "0:45.00"]
+
+
+def test_labels_are_written_at_their_own_step() -> None:
+    """很短的一段，落在整秒上的标签也写精确时间，和表里的行一致。"""
+    assert ticks(Span(44_000, 44_010), 10).labels == ["0:44.00", "0:44.01"]
 
 
 def test_rows_average_power_and_keep_the_loudest_cell_as_peak() -> None:
@@ -85,9 +109,22 @@ def test_loudest_is_the_earliest_loudest_cell() -> None:
     assert loudest(lv, Span(20, 40)) == (30, 0.0)
 
 
-def test_number_counts_sentences_through_the_whole_video() -> None:
-    said = number([(3_200, 6_840, "第一句"), (7_100, 11_500, "第二句")])
-    assert said == [Sentence(1, 3_200, 6_840, "第一句"), Sentence(2, 7_100, 11_500, "第二句")]
+def test_levels_that_do_not_cover_the_window_are_a_bug() -> None:
+    """缺的部分不能当成静音：分析结果没盖住要画的那段，是算错了。"""
+    with pytest.raises(ValueError, match="没有盖住"):
+        rows(levels([QUIET] * 100), Span(0, 2_000), 1_000)
+
+
+def test_speech_status_reads_the_same_in_tables_and_command_output() -> None:
+    assert speech_status("whisper.cpp ggml-small.bin", None, 0) == (
+        "人声：没有识别出（whisper.cpp ggml-small.bin）"
+    )
+    assert speech_status("whisper.cpp ggml-small.bin", "zh", 28) == (
+        "人声：28 句（whisper.cpp ggml-small.bin，语言 zh）"
+    )
+    assert speech_status("whisper.cpp ggml-small.bin", "zh", 28, here=3) == (
+        "人声：这一段 3 句，全片 28 句（whisper.cpp ggml-small.bin，语言 zh）"
+    )
 
 
 def _minute_table(heard: Heard | None) -> str:
@@ -117,7 +154,7 @@ def test_sentences_sit_under_the_row_where_they_start_in_this_table() -> None:
         Sentence(3, 5_000, 6_000, "不在这一段"),
     ]
     text = _minute_table(Heard("whisper.cpp ggml-small.bin", "zh", said))
-    assert "人声 2 句（全片 3 句，whisper.cpp ggml-small.bin，语言 zh）。" in text
+    assert "人声：这一段 2 句，全片 3 句（whisper.cpp ggml-small.bin，语言 zh）。" in text
     body = text.split("```text\n")[1].split("```")[0].splitlines()
     # 句子的起止照模型给的写，原样写回 vidoc audio 就能放大这一句
     assert body[2].strip() == "[1] 0:00.00..0:00.40 上一段说过来的"
@@ -126,7 +163,8 @@ def test_sentences_sit_under_the_row_where_they_start_in_this_table() -> None:
 
 
 def test_transcribed_but_nothing_heard_is_said_plainly() -> None:
-    assert "人声：没有识别出。" in _minute_table(Heard("whisper.cpp ggml-small.bin", None, []))
+    table = _minute_table(Heard("whisper.cpp ggml-small.bin", None, []))
+    assert "人声：没有识别出（whisper.cpp ggml-small.bin）。" in table
 
 
 def test_titles_name_the_minute_or_the_span() -> None:

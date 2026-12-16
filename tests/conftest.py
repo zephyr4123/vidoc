@@ -2,13 +2,17 @@
 
 import shutil
 import subprocess
-from collections.abc import Callable
+import wave
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from vidoc.split.probe import step as probe_step
+from vidoc.split.sound import contract as sound_contract
+from vidoc.split.sound import step as sound_step
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.core import Line
 from vidoc.split.speech.impl import whisper_cpp
@@ -39,6 +43,42 @@ def plain_mp4(make_video: MakeVideo) -> Path:
         "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
     )  # fmt: skip
+
+
+@pytest.fixture
+def silent_mp4(make_video: MakeVideo) -> Path:
+    """2 秒、没有音轨的 MP4。"""
+    return make_video(
+        "silent.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    )  # fmt: skip
+
+
+@pytest.fixture(autouse=True, scope="session")
+def chart_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """画图的字体缓存放进测试的临时目录：直接画图的测试不经过 cli（cli 把它设到 ~/.vidoc 里），
+    不能让 matplotlib 写进开发者真实的家目录。"""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("MPLCONFIGDIR", str(tmp_path_factory.mktemp("matplotlib")))
+        yield
+
+
+def write_track(path: Path, samples: np.ndarray) -> Path:
+    """写一条和 split/sound 导出的一样的音轨（22050 Hz、单声道、16 位）。samples 取 -1 到 1。"""
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sound_contract.RATE)
+        w.writeframes((samples * 32767).astype("<i2").tobytes())
+    return path
+
+
+def export_track(video: Path, work: Path) -> sound_contract.Sound:
+    """像 vidoc audio 一样先取材、再导出对齐画面的音轨。"""
+    (work / ".state").mkdir(parents=True)
+    probe_step.run(video, "fp", work)
+    return sound_step.run(work, video)
 
 
 @pytest.fixture
