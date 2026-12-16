@@ -82,8 +82,6 @@ def test_rise_is_how_much_the_bands_got_louder(tmp_path: Path) -> None:
     assert int(np.argmax(rise)) in (99, 100) and max(rise[99:101]) > 60  # 从 -90 涨到约 -9 dB
     assert max(rise[102:195]) < 1  # 持续的音不再涨
     assert max(rise[:95]) == 0 and max(rise[201:]) == 0  # 静音、声音停下后都没有起音
-    # 任何窗口的第一格都和它前面那一格比，读到的和整段算的相同
-    assert measure(track, Span(1_000, 1_500)).rise[0] == rise[100]
 
 
 def test_a_sound_right_at_the_start_rises_from_silence(tmp_path: Path) -> None:

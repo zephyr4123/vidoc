@@ -6,8 +6,8 @@
 - 频段之间用半个八度的 cos² 过渡，不用直角硬切：硬切在时域上是拖得很长的振铃，会把一下
   响声的能量提前几百毫秒漫到起音之前。三段的振幅加起来正好是原信号。
 - 格子落在视频时间轴上：第 k 格是 [10k, 10k+10) 毫秒，音轨第 0 个采样就是 0:00（见 split/sound）。
-- 起音要和前一格比：窗口多算前一格（可能在上一分钟的块里），算完丢掉；0:00 之前当作静音。
-  所以任何窗口里同一格的起音都一样，放大的一段和每分钟的表对得上。
+- 起音要和前一格比：窗口多算前一格（可能在上一分钟的块里），算完丢掉；从 0:00 开始的窗口在前面
+  补一格静音，同样处理。所以任何窗口里同一格的起音都一样，放大的一段和每分钟的表对得上。
 """
 
 import wave
@@ -37,23 +37,25 @@ def measure(track: Path, window: Span) -> Levels:
     a = (start - first * MINUTE_MS) // HOP_MS
     b = -(-(window.end_ms - first * MINUTE_MS) // HOP_MS)
     full, low, mid, high = (np.concatenate(band)[a:b] for band in zip(*chunks, strict=True))
-    rise = _rise((low, mid, high), lead)
-    if lead:
-        full, low, mid, high = full[1:], low[1:], mid[1:], high[1:]
+    if not lead:  # 0:00 之前当作静音：补一格零功率，和多算的前一格一样只拿来比
+        full, low, mid, high = (np.concatenate(([0.0], x)) for x in (full, low, mid, high))
+    rise = _rise(np.stack((low, mid, high)))
     return Levels(
-        window.start_ms, full.tolist(), low.tolist(), mid.tolist(), high.tolist(), rise.tolist()
+        window.start_ms,
+        full[1:].tolist(),
+        low[1:].tolist(),
+        mid[1:].tolist(),
+        high[1:].tolist(),
+        rise.tolist(),
     )
 
 
-def _rise(bands: tuple[np.ndarray, ...], lead: bool) -> np.ndarray:
-    """每格三个频段的分贝比前一格涨了多少，涨的部分相加。lead：第一格是多算的前一格，只拿来比，
-    不出结果；否则第一格之前是 0:00 之前，当作静音。分贝的底和表一样是 -90。"""
-    total = np.zeros(len(bands[0]) - (1 if lead else 0))
-    for power in bands:
-        db = 10 * np.log10(np.maximum(power, 10 ** (FLOOR_DB / 10)))
-        before = db[:-1] if lead else np.concatenate(([FLOOR_DB], db[:-1]))
-        total += np.maximum((db[1:] if lead else db) - before, 0)
-    return total
+def _rise(bands: np.ndarray) -> np.ndarray:
+    """每格三个频段（bands 的三行）的分贝比前一格涨了多少，涨的部分相加；第一格只拿来比，不出结果。
+    分贝的底和表一样是 -90。"""
+    db = 10 * np.log10(np.maximum(bands, 10 ** (FLOOR_DB / 10)))
+    rise: np.ndarray = np.maximum(np.diff(db, axis=1), 0).sum(axis=0)
+    return rise
 
 
 def _minute(w: wave.Wave_read, minute: int) -> tuple[np.ndarray, ...]:
