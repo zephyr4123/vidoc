@@ -3,7 +3,7 @@
 - [前端 skill 路由](skill-routing-frontend.md) — 网页 UI、动效与手势交互对应的 skill（以 impeccable 为主导）
 - [通用 skill 路由](skill-routing-general.md) — 密钥、多仓、云运维、Multica、长任务、公式预览与去除 AI 写作痕迹对应的 skill
 - [iOS skill 路由](skill-routing-ios.md) — SwiftUI 视图与 iOS 验证闭环对应的 skill
-- [Workflow 使用时机](workflow-timing.md) — 讨论阶段由用户与主 agent 主导，审查阶段才使用 Workflow
+- [Workflow 使用时机](workflow-timing.md) — 讨论、设计、清理由主 agent 自己做，审查阶段才使用 Workflow
 - [以用户身份在生产安装上测试](dogfood-production-install.md) — 实测一律用全局 vidoc 命令，改代码后先 vidoc update
 - [对外口径等 benchmark](claims-need-benchmark.md) — 只写做了什么，不写更快更省更准，效果以公平的 benchmark 为准
 - [依赖与下载统一收纳](everything-in-vidoc-home.md) — 开发依赖只进项目 .venv，运行时依赖、模型、缓存只进 ~/.vidoc，第三方默认下载目录要改掉

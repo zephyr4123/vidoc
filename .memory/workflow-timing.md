@@ -1,6 +1,6 @@
 ---
 name: workflow-timing
-description: 会话开启 ultracode 时，架构与设计讨论阶段仍由主 agent 单独完成，审查阶段才使用 Workflow
+description: 会话开启 ultracode 时，讨论、设计和清理盘点这类日常事务仍由主 agent 单独完成，审查阶段才使用 Workflow
 metadata:
   type: feedback
 ---
@@ -9,4 +9,6 @@ metadata:
 
 **Why:** 讨论阶段需要用户与主 agent 紧密往返、逐步对齐，过早扇出会把主导权从讨论双方手中拿走。
 
-**How to apply:** ultracode 的"每个任务都上 Workflow"在讨论阶段让位于本条；用户明确要审查时再用。
+清理会话产物（临时文件、测试输出、残留目录）这类事务同理：主 agent 自己盘点、查看后删除，不为盘点编排 Workflow；用户曾明确叫停过这样的 Workflow。
+
+**How to apply:** ultracode 的"每个任务都上 Workflow"在讨论阶段和清理这类日常事务中让位于本条；用户明确要审查时再用。
