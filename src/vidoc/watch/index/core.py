@@ -11,6 +11,39 @@ from vidoc.timeline.ids import timestamp
 
 
 @dataclass(frozen=True)
+class Picture:
+    """画面的编码事实；色彩标记用 FFmpeg 的枚举名，没标为空。"""
+
+    codec: str
+    profile: str | None
+    pixel_format: str
+    bit_depth: int
+    color_range: str | None
+    primaries: str | None
+    transfer: str | None
+    bit_rate: int | None
+
+
+@dataclass(frozen=True)
+class Track:
+    """一条音轨；codec 为空是 FFmpeg 解不了的编码，其余也都为空。"""
+
+    codec: str | None
+    profile: str | None
+    rate: int | None
+    channels: int | None
+    layout: str | None
+    bit_rate: int | None
+    language: str | None
+
+
+@dataclass(frozen=True)
+class Subtitle:
+    codec: str | None
+    language: str | None
+
+
+@dataclass(frozen=True)
 class Video:
     name: str
     path: str
@@ -18,7 +51,13 @@ class Video:
     width: int
     height: int
     fps: float
-    has_audio: bool
+    size_bytes: int
+    container: str
+    picture: Picture
+    tracks: tuple[Track, ...]
+    # vidoc 用的是 tracks 里的第几条（从 0 数）；没有音轨为空
+    used: int | None
+    subtitles: tuple[Subtitle, ...]
 
 
 @dataclass(frozen=True)
@@ -52,7 +91,12 @@ def render(
         f"原视频：`{video.path}`",
         "",
         f"{timestamp(video.duration_ms)} · {video.width}×{video.height} {_orientation(video)}"
-        f" · {video.fps:g} 帧/秒 · {'有音轨' if video.has_audio else '无音轨'}",
+        f" · {video.fps:g} 帧/秒",
+        f"文件：{video.container} · {video.size_bytes / (1 << 20):.1f} MB"
+        f" · 平均 {_bits(video.size_bytes * 8_000 // video.duration_ms)}",
+        f"画面：{_picture(video.picture)}",
+        _tracks(video.tracks, video.used),
+        *_subtitles(video.subtitles),
         "",
         f"主线图 {len(mains)} 张；补充图 {len(extras)} 张",
     ]
@@ -84,6 +128,69 @@ def render(
                 f"{' · '.join(marked) or '—'} |"
             )
     return "\n".join(lines) + "\n"
+
+
+# 高动态范围按传递特性认：HLG（ARIB STD-B67）和 PQ（SMPTE ST 2084）
+_HDR = {"ARIB_STD_B67": "HLG", "SMPTE2084": "PQ"}
+_RANGES = {"limited": "有限范围", "full": "全范围"}
+_LAYOUTS = {"mono": "单声道", "stereo": "立体声"}
+
+
+def _picture(p: Picture) -> str:
+    pixels = "，".join([f"{p.bit_depth} 位", *([_RANGES[p.color_range]] if p.color_range else [])])
+    parts = [_named(p.codec, p.profile), f"{p.pixel_format}（{pixels}）"]
+    if p.primaries:
+        parts.append(f"色域 {p.primaries}")
+    if p.transfer in _HDR:
+        parts.append(f"HDR（{_HDR[p.transfer]}）")
+    if p.bit_rate:
+        parts.append(_bits(p.bit_rate))
+    return " · ".join(parts)
+
+
+def _tracks(tracks: tuple[Track, ...], used: int | None) -> str:
+    """一条就直接写；几条时都列出来，写明 vidoc 用的是哪一条（声音图和转写都来自它）。"""
+    if not tracks:
+        return "音轨：无"
+    if len(tracks) == 1:
+        return f"音轨：{_track(tracks[0])}"
+    listed = [
+        f"{'vidoc 用' if i == used else ''}第 {i + 1} 条，{_track(t)}" for i, t in enumerate(tracks)
+    ]
+    return f"音轨 {len(tracks)} 条：" + "；".join(listed)
+
+
+def _track(t: Track) -> str:
+    if t.codec is None:
+        return "FFmpeg 解不了的编码"
+    parts = [_named(t.codec, t.profile)]
+    if t.rate and t.channels:
+        layout = _LAYOUTS.get(t.layout or "") or f"{t.channels} 声道（{t.layout}）"
+        parts.append(f"{t.rate / 1000:g} kHz {layout}")
+    if t.bit_rate:
+        parts.append(_bits(t.bit_rate))
+    if t.language:
+        parts.append(t.language)
+    return " · ".join(parts)
+
+
+def _subtitles(subtitles: tuple[Subtitle, ...]) -> list[str]:
+    """有内嵌字幕才写一行。"""
+    if not subtitles:
+        return []
+    listed = [" · ".join(x for x in (s.codec or "未知编码", s.language) if x) for s in subtitles]
+    return [f"内嵌字幕 {len(subtitles)} 条：" + "；".join(listed)]
+
+
+def _named(codec: str, profile: str | None) -> str:
+    return f"{codec} {profile}" if profile else codec
+
+
+def _bits(per_second: int) -> str:
+    """码率取三位有效数字：4.34 Mbps、317 kbps。"""
+    if per_second >= 1_000_000:
+        return f"{per_second / 1_000_000:.3g} Mbps"
+    return f"{per_second / 1_000:.3g} kbps"
 
 
 def _orientation(video: Video) -> str:

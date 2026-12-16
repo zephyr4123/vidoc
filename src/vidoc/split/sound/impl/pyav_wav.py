@@ -1,5 +1,5 @@
-"""声音的当前实现：PyAV 解视频默认的那条音轨，经 FFmpeg 的滤镜对齐画面的 0:00，写成 22050 Hz
-单声道 16 位的 WAV。
+"""声音的当前实现：PyAV 解取材选定的那条音轨（默认的那条），经 FFmpeg 的滤镜对齐画面的 0:00，
+写成 22050 Hz 单声道 16 位的 WAV。
 
 - 对齐按每一帧的时间戳：音轨的时间戳先减去画面流的起点，再交给 aresample 的时间戳补偿。晚开始的
   在前面补静音，早开始的裁掉开头，中途断档（录屏丢音、拼接）补静音，不到 10 毫秒的抖动不补；
@@ -19,8 +19,10 @@ import av.filter
 NAME = "pyav aresample async=1 first_pts=0 s16 mono"
 
 
-def extract(video: Path, picture_index: int, duration_ms: int, rate: int, dest: Path) -> int:
-    """把 video 默认的那条音轨写成 dest，返回采样数（等于片长）。
+def extract(
+    video: Path, picture_index: int, audio_index: int, duration_ms: int, rate: int, dest: Path
+) -> int:
+    """把 video 的第 audio_index 条流（取材选定的音轨）写成 dest，返回采样数（等于片长）。
 
     先写同目录的临时文件，写完才改名，中断不留半截。
     """
@@ -32,10 +34,9 @@ def extract(video: Path, picture_index: int, duration_ms: int, rate: int, dest: 
             out.setnchannels(1)
             out.setsampwidth(2)
             out.setframerate(rate)
-            # 和播放器、ffmpeg 一样：有几条音轨时用标了默认的那条
-            audio = container.streams.best("audio")
+            audio = container.streams[audio_index]
             if not isinstance(audio, av.AudioStream) or audio.time_base is None:
-                raise RuntimeError(f"{video} 没有能解的音轨")
+                raise RuntimeError(f"{video} 的第 {audio_index} 条流不是能解的音轨")
             picture = container.streams[picture_index]
             # 画面流的起点换到音轨的时间单位：减掉它，时间戳 0 就是画面的 0:00
             origin = round((picture.start_time or 0) * (picture.time_base or 0) / audio.time_base)

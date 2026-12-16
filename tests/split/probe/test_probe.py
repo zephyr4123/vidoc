@@ -19,6 +19,56 @@ def test_reads_basic_facts_of_an_mp4(plain_mp4: Path) -> None:
     assert info.has_audio
 
 
+def test_reads_the_technical_facts_from_the_headers(plain_mp4: Path) -> None:
+    """编码、档次、像素格式、码率、音轨都是容器和流头里的字段：取材时一次读全。"""
+    info = probe(plain_mp4, fingerprint="x")
+    v = info.video
+    assert info.container == "QuickTime / MOV"
+    assert (v.codec, v.profile, v.pixel_format, v.bit_depth) == ("h264", "High", "yuv420p", 8)
+    assert v.bit_rate and v.bit_rate > 0
+    assert (v.transfer, v.primaries) == (None, None)  # 没标就是空，不猜
+    [track] = info.audio
+    assert (track.codec, track.profile, track.rate, track.channels) == ("aac", "LC", 44_100, 1)
+    assert track.layout == "mono" and track.language is None  # und 不算语言
+    assert info.sound == track.index and info.subtitles == []
+
+
+def test_ten_bit_hdr_and_its_colour_tags_are_recorded(make_video: MakeVideo) -> None:
+    path = make_video(
+        "hlg.mp4", *_PICTURE, "-c:v", "libx264", "-pix_fmt", "yuv420p10le", "-vf",
+        "setparams=color_trc=arib-std-b67:color_primaries=bt2020:colorspace=bt2020nc:range=tv",
+    )  # fmt: skip
+    v = probe(path, fingerprint="x").video
+    assert (v.profile, v.pixel_format, v.bit_depth) == ("High 10", "yuv420p10le", 10)
+    assert (v.color_range, v.transfer, v.primaries) == ("limited", "ARIB_STD_B67", "BT2020")
+
+
+def test_full_range_is_recorded(make_video: MakeVideo) -> None:
+    path = make_video("full.mp4", *_PICTURE, "-c:v", "libx264", "-pix_fmt", "yuvj420p")
+    assert probe(path, fingerprint="x").video.color_range == "full"
+
+
+def test_every_audio_track_and_subtitle_is_listed(make_video: MakeVideo, tmp_path: Path) -> None:
+    """有几条音轨都列出来，标出 vidoc 用的那条（标了默认的，和播放器一样）；内嵌字幕也列出来。"""
+    srt = tmp_path / "subs.srt"
+    srt.write_text("1\n00:00:00,000 --> 00:00:00,800\nhello\n", encoding="utf-8")
+    path = make_video(
+        "tracks.mkv", *_PICTURE, "-f", "lavfi", "-i", "sine=duration=1",
+        "-f", "lavfi", "-i", "sine=duration=1:sample_rate=48000", "-i", str(srt),
+        "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s",
+        "-disposition:a:0", "0", "-disposition:a:1", "default",
+        "-metadata:s:a:1", "language=jpn", "-metadata:s:s:0", "language=eng",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac:a:1", "2", "-c:s", "srt",
+    )  # fmt: skip
+    info = probe(path, fingerprint="x")
+    assert [(a.index, a.rate, a.channels, a.language) for a in info.audio] == [
+        (1, 44_100, 1, None),
+        (2, 48_000, 2, "jpn"),
+    ]
+    assert info.sound == 2
+    assert [(s.index, s.codec, s.language) for s in info.subtitles] == [(3, "srt", "eng")]
+
+
 @pytest.mark.parametrize(
     ("name", "encode"),
     [
@@ -56,7 +106,8 @@ def test_duration_missing_from_the_header_is_measured(
 
 def test_video_without_audio_is_fine(make_video: MakeVideo) -> None:
     path = make_video("silent.mp4", *_PICTURE, "-c:v", "libx264", "-pix_fmt", "yuv420p")
-    assert not probe(path, fingerprint="x").has_audio
+    info = probe(path, fingerprint="x")
+    assert not info.has_audio and info.audio == [] and info.sound is None
 
 
 def test_audio_listed_before_the_picture_is_fine(make_video: MakeVideo) -> None:

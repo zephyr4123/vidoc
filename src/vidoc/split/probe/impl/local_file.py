@@ -4,13 +4,25 @@
 也不先转成 MP4（转码费时、掉画质，地图里记的原视频还会变成临时文件）。
 """
 
+from enum import IntEnum
 from pathlib import Path
 
 import av
+from av.video.reformatter import ColorPrimaries, ColorTrc
 
-from vidoc.split.probe.contract import Source, UnsupportedInput, VideoStream
+from vidoc.split.probe.contract import (
+    AudioStream,
+    Source,
+    SubtitleStream,
+    UnsupportedInput,
+    VideoStream,
+)
 
 NAME = "local_file"
+# FFmpeg 的色彩范围：1 是有限范围（电视范围），2 是全范围；0 是没标
+_RANGES = {1: "limited", 2: "full"}
+# 色域、传递特性里表示"没标"的值：保留值 0、未指定 2、保留值 3（两种枚举相同）
+_UNTAGGED = {0, 2, 3}
 
 
 def probe(path: Path, fingerprint: str) -> Source:
@@ -28,22 +40,40 @@ def probe(path: Path, fingerprint: str) -> Source:
         if stream.average_rate is None or ctx.width <= 0 or ctx.height <= 0:
             raise UnsupportedInput(f"{path} 的视频流缺少帧率或尺寸信息")
         duration_ms = _duration_ms(container, stream)
-        rotation = _rotation(container, stream)
+        first = _first_frame(container, stream)
+        sound = container.streams.best("audio")
         return Source(
             path=str(path.resolve()),
             fingerprint=fingerprint,
             size_bytes=path.stat().st_size,
             duration_ms=duration_ms,
+            container=container.format.long_name or container.format.name,
             video=VideoStream(
                 index=stream.index,
                 codec=ctx.name,
+                profile=ctx.profile,
                 width=ctx.width,
                 height=ctx.height,
-                rotation=rotation,
+                rotation=int(first.rotation) % 360,
                 avg_fps=float(stream.average_rate),
                 frame_count=stream.frames or None,
+                bit_rate=ctx.bit_rate or None,
+                pixel_format=first.format.name,
+                bit_depth=max(c.bits for c in first.format.components),
+                color_range=_RANGES.get(first.color_range),
+                primaries=_tag(ColorPrimaries, first.color_primaries),
+                transfer=_tag(ColorTrc, first.color_trc),
             ),
-            has_audio=bool(container.streams.audio),
+            audio=[_audio(a) for a in container.streams.audio],
+            sound=sound.index if sound is not None else None,
+            subtitles=[
+                SubtitleStream(
+                    index=s.index,
+                    codec=s.codec_context.name if s.codec_context else None,
+                    language=_language(s),
+                )
+                for s in container.streams.subtitles
+            ],
         )
 
 
@@ -68,8 +98,42 @@ def _duration_ms(container: av.container.InputContainer, stream: av.VideoStream)
     return round((float(end * stream.time_base) - origin) * 1000)
 
 
-def _rotation(container: av.container.InputContainer, stream: av.VideoStream) -> int:
-    # 旋转信息挂在帧的显示矩阵上，解第一帧读出来
+def _first_frame(container: av.container.InputContainer, stream: av.VideoStream) -> av.VideoFrame:
+    """旋转、像素格式、色彩标记都挂在解出的帧上：解第一帧读出来。"""
     for frame in container.decode(stream):
-        return int(frame.rotation) % 360
+        return frame
     raise UnsupportedInput(f"{container.name} 解不出画面：视频流里没有一帧能解码")
+
+
+def _tag(kind: type[IntEnum], value: int) -> str | None:
+    if value in _UNTAGGED:
+        return None
+    try:
+        return kind(value).name
+    except ValueError:  # 比当前 PyAV 认得的更新的标记：照原样记下数值，不丢也不猜
+        return str(value)
+
+
+def _audio(stream: av.AudioStream) -> AudioStream:
+    ctx = stream.codec_context
+    if ctx is None:  # FFmpeg 不认识这种编码，只知道有这么一条
+        return AudioStream(
+            index=stream.index, codec=None, profile=None, rate=None, channels=None, layout=None,
+            bit_rate=None, language=_language(stream),
+        )  # fmt: skip
+    return AudioStream(
+        index=stream.index,
+        codec=ctx.name,
+        profile=ctx.profile,
+        rate=ctx.sample_rate,
+        channels=ctx.channels,
+        layout=ctx.layout.name,
+        bit_rate=ctx.bit_rate or None,
+        language=_language(stream),
+    )
+
+
+def _language(stream: av.stream.Stream) -> str | None:
+    """und（未确定）和没标一样，记为空。"""
+    language = stream.metadata.get("language")
+    return None if language in (None, "", "und") else language

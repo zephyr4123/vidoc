@@ -29,7 +29,7 @@ def test_prepare_leaves_sound_alone(
     assert not (work / "audio").exists()
     assert fake_whisper.models_asked == 0
     readme = (work / "README.md").read_text(encoding="utf-8")
-    assert "30 帧/秒 · 有音轨\n" in readme
+    assert "\n音轨：aac LC · 44.1 kHz 单声道 · " in readme
     assert "audio/" not in readme and "转写" not in readme
 
 

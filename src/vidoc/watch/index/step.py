@@ -18,6 +18,10 @@ def run(workdir: Path, guide: Path) -> str:
     sheets = contract_io.read(workdir / grid_contract.FILE, grid_contract.Sheets)
     v = source.video
     width, height = (v.height, v.width) if v.rotation % 180 else (v.width, v.height)
+    picture = core.Picture(
+        v.codec, v.profile, v.pixel_format, v.bit_depth, v.color_range, v.primaries, v.transfer,
+        v.bit_rate,
+    )  # fmt: skip
     text = core.render(
         core.Video(
             name=Path(source.path).name,
@@ -26,7 +30,15 @@ def run(workdir: Path, guide: Path) -> str:
             width=width,
             height=height,
             fps=v.avg_fps,
-            has_audio=source.has_audio,
+            size_bytes=source.size_bytes,
+            container=source.container,
+            picture=picture,
+            tracks=tuple(
+                core.Track(a.codec, a.profile, a.rate, a.channels, a.layout, a.bit_rate, a.language)
+                for a in source.audio
+            ),
+            used=next((i for i, a in enumerate(source.audio) if a.index == source.sound), None),
+            subtitles=tuple(core.Subtitle(s.codec, s.language) for s in source.subtitles),
         ),
         [core.MainSheet(s.file, s.minute, tuple(c.id for c in s.cells)) for s in sheets.main],
         [core.ExtraSheet(s.file, s.minute, s.second, len(s.cells)) for s in sheets.extra],
