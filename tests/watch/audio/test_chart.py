@@ -3,19 +3,34 @@
 字体缓存不写进家目录别处：由 cli 在进程入口设好，见 tests/test_audio.py。
 """
 
+from fractions import Fraction
 from pathlib import Path
 
 from PIL import Image
 
 from vidoc.timeline.ids import Span
-from vidoc.watch.audio.core import Frames, Levels, Sentence, loudest, row_step, rows, ticks
+from vidoc.watch.audio.core import (
+    Frames,
+    Grid,
+    Levels,
+    Sentence,
+    beat_marks,
+    loudest,
+    row_step,
+    rows,
+    ticks,
+)
 from vidoc.watch.audio.impl.chart import CELLS, WIDTH_PX, Plot, draw
 
 # 读一张图约 宽×高/750 token：一分钟的图不超过约 1500
 MAX_HEIGHT_PX = 700
+# 放大的一段写了拍网格，多一条窄栏写拍的序号：约 1550
+MAX_GRID_HEIGHT_PX = 750
 
 
-def _plot(sentences: list[Sentence] | None, picture: bool = False) -> Plot:
+def _plot(
+    sentences: list[Sentence] | None, picture: bool = False, grid: Grid | None = None
+) -> Plot:
     full = [0.01 * (1 + i % 7) for i in range(2_900)] + [0.0] * 100
     rise = [30.0 * (i % 40 == 0) for i in range(3_000)]  # 每 0.4 秒一下
     lv = Levels(
@@ -37,6 +52,7 @@ def _plot(sentences: list[Sentence] | None, picture: bool = False) -> Plot:
         sentences=sentences,
         picture=picture,
         tempo_note="tempo candidates: 150.00 BPM from 1:00.00 (0.30)",
+        beats=beat_marks(grid, axis, 12, 300) if grid else None,
     )
 
 
@@ -66,3 +82,12 @@ def test_picture_change_adds_a_panel_and_everything_stays_in_bounds(tmp_path: Pa
     draw(_plot(said, picture=True), tmp_path / "all.png")
     (_, sound), (width, height) = _size(tmp_path / "sound.png"), _size(tmp_path / "all.png")
     assert width == WIDTH_PX and sound < height <= MAX_HEIGHT_PX
+
+
+def test_a_grid_adds_a_strip_of_beat_numbers(tmp_path: Path) -> None:
+    said = [Sentence(1, 61_000, 63_500, "hello")]
+    grid = Grid(Fraction(150), 60_000)
+    draw(_plot(said, picture=True), tmp_path / "all.png")
+    draw(_plot(said, picture=True, grid=grid), tmp_path / "grid.png")
+    (_, all_), (width, height) = _size(tmp_path / "all.png"), _size(tmp_path / "grid.png")
+    assert width == WIDTH_PX and all_ < height <= MAX_GRID_HEIGHT_PX

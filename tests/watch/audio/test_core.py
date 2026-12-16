@@ -1,19 +1,26 @@
 """声音图表的纯逻辑：分钟窗口、行距和刻度、逐行的分贝和画面变化、最响的时刻、转写编号、节拍候选、
-逐秒表的排版。"""
+逐秒表的排版、agent 写回的拍网格。"""
+
+from fractions import Fraction
 
 import pytest
 
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio.core import (
     Frames,
+    Grid,
+    GridError,
     Heard,
     Levels,
     Picture,
     Sentence,
     Tempo,
+    beat_marks,
+    grid_note,
     label,
     loudest,
     minutes,
+    parse_grid,
     row_step,
     rows,
     speech_status,
@@ -173,19 +180,22 @@ def test_the_picture_line_tells_overlaid_not_taken_and_no_picture_apart() -> Non
     assert Picture.of(has_picture=False, measured=False).value == "画面：没有（音频文件）"
 
 
-def _minute_table(heard: Heard | None, frames: Frames | None = None) -> str:
+def _minute_table(
+    heard: Heard | None, frames: Frames | None = None, grid: Grid | None = None
+) -> str:
     lv = levels([QUIET] * 100 + [LOUD] * 100 + [0.0] * 100, rise=[0.0] * 100 + [30.0] + [0.0] * 199)
     window = Span(0, 3_000)
     return table(
         title="第 0 分钟的声音（0:00–0:02）",
         chart="m0000.png",
         window=window,
-        lines=rows(lv, window, 1_000, frames),
+        lines=rows(lv, window, 1_000, frames, grid),
         step_ms=1_000,
         peak=loudest(lv, window),
         heard=heard,
         picture=Picture.of(has_picture=True, measured=frames is not None),
         tempo_note="节拍候选：不到 10 秒，不估。",
+        grid=grid,
     )
 
 
@@ -241,3 +251,86 @@ def test_titles_name_the_minute_or_the_span() -> None:
     )
     # 放大的一段和命令里写的同一种写法，原样写回 vidoc audio、vidoc frame 就是这一段
     assert titles(Span(44_000, 50_000), None) == ("0:44.00..0:50.00 的声音", "0:44.00..0:50.00")
+
+
+def test_a_grid_is_written_back_the_way_candidates_are_printed() -> None:
+    """候选打印成"112.81 BPM，第一拍 0:00.401"，原样写回就是 112.81@0:00.401；BPM 按写的十进制数
+    精确记。"""
+    grid = parse_grid("112.81@0:00.401")
+    assert grid == Grid(Fraction("112.81"), 401)
+    assert grid_note(grid) == (
+        "拍网格：112.81 BPM，第 0 拍 0:00.401。",
+        "beats: 112.81 BPM, beat 0 at 0:00.401",
+    )
+    assert grid_note(parse_grid("120.0@1:00"))[0] == "拍网格：120 BPM，第 0 拍 1:00.00。"
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [("112.81", "看不懂"), ("112.81@", "看不懂"), ("@0:01", "看不懂"), ("abc@0:01", "看不懂"),
+     ("1e3@0:01", "看不懂"), ("-5@0:01", "看不懂"), ("120@1:2", "看不懂"),
+     ("120@0:01@0:02", "看不懂"),
+     ("0@0:01", "大于 0"), ("0.00@0:01", "大于 0"), ("7000@0:00", "不到 10 毫秒")],
+)  # fmt: skip
+def test_a_grid_written_wrong_says_what_is_wrong(text: str, said: str) -> None:
+    with pytest.raises(GridError, match=said):
+        parse_grid(text)
+
+
+def test_beats_are_counted_from_beat_zero_both_ways() -> None:
+    """第 n 拍 = 第 0 拍 + n × 60000 / BPM 毫秒：之前的是负数；正好压在一行开头的那一拍归这一行。"""
+    grid = Grid(Fraction(120), 1_000)
+    assert grid.beats(1_000, 2_000) == range(0, 2)
+    assert grid.beats(0, 1_000) == range(-2, 0)
+    assert list(grid.beats(1_001, 1_500)) == []
+    assert Grid(Fraction(120), 0).beats(500, 1_000) == range(1, 2)
+    # 试用反馈的验收：112.81 BPM、第 0 拍 0:00.401，第 32 拍在 0:17.42，
+    # 第 207、208 拍在 1:50.50、1:51.03
+    real = Grid(Fraction("112.81"), 401)
+    assert real.beats(17_400, 17_450) == range(32, 33)
+    assert real.beats(110_480, 110_500) == range(207, 208)
+    assert real.beats(111_020, 111_040) == range(208, 209)
+
+
+@pytest.mark.parametrize(
+    ("grid", "cells"),
+    [(Grid(Fraction(40), 250), ["0", "1", ""]),  # 每 1.5 秒一拍：最后一秒没有拍
+     (Grid(Fraction(150), 0), ["0–2", "3–4", "5–7"])],  # 一行几拍写首尾
+)  # fmt: skip
+def test_a_grid_adds_the_beat_column_and_says_which_grid(grid: Grid, cells: list[str]) -> None:
+    text = _minute_table(None, grid=grid)
+    note, _ = grid_note(grid)
+    assert f"\n节拍候选：不到 10 秒，不估。\n{note}\n" in text
+    lines = text.split("```text\n")[1].split("```")[0].splitlines()
+    assert lines[0].split()[-1] == "拍"
+    assert [_beats(line) for line in lines[1:]] == [[c] if c else [] for c in cells]
+
+
+def _beats(line: str) -> list[str]:
+    """一行表里"起"之后、条形之前的那一格（没取帧时就是"拍"列）。"""
+    return [x for x in line.split()[7:] if "█" not in x]
+
+
+def test_without_a_grid_there_is_no_beat_column() -> None:
+    text = _minute_table(None)
+    assert "拍网格" not in text
+    assert text.split("```text\n")[1].splitlines()[0].split()[-1] == "起"
+
+
+def test_beat_marks_number_beats_like_time_labels_and_thin_dense_lines() -> None:
+    """图上每拍一条竖线；序号像时间标签一样挑着写（1、2、5、10……拍一个），不按小节；拍比图上能
+    分开的还密，就只画写了序号的。"""
+    grid = Grid(Fraction(120), 0)
+    few = beat_marks(grid, Span(0, 3_000), most_labels=12, most_lines=300)
+    assert few.lines == [0, 500, 1_000, 1_500, 2_000, 2_500]
+    assert few.labels == [(ms, n) for n, ms in enumerate(few.lines)]
+    assert few.note == "beats: 120 BPM, beat 0 at 0:00.00"
+    minute = beat_marks(grid, Span(0, 60_000), most_labels=12, most_lines=300)
+    assert len(minute.lines) == 120
+    assert [n for _, n in minute.labels] == list(range(0, 120, 10))
+    assert minute.note.endswith(", numbered every 10")
+    thin = beat_marks(grid, Span(0, 60_000), most_labels=12, most_lines=50)
+    assert thin.lines == [ms for ms, _ in thin.labels]
+    assert thin.note.endswith(", numbered every 10, lines only where numbered")
+    before = beat_marks(Grid(Fraction(120), 10_000), Span(0, 3_000), most_labels=12, most_lines=300)
+    assert [n for _, n in before.labels] == [-20, -19, -18, -17, -16, -15]

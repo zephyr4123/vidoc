@@ -168,6 +168,37 @@ def test_spans_are_zoomed_one_line_each(
     ]
 
 
+def test_a_grid_is_marked_on_every_zoom(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """agent 从节拍候选里选定一个，原样写回 --grid：每段放大的表多一列"拍"。"""
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "--grid", "120@0:00.25"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-2] == "拍网格：120 BPM，第 0 拍 0:00.25。"
+    table = (only_video(vidoc_home) / "audio" / "r00001000-00002000.md").read_text("utf-8")
+    body = table.split("```text\n")[1].split("```")[0].splitlines()
+    # "起"之后、条形之前的那一格就是"拍"（没取帧，没有"画"列）
+    beats = {line.split()[0]: [x for x in line.split()[7:] if "█" not in x] for line in body[1:]}
+    assert {k: v for k, v in beats.items() if v} == {"0:01.24": ["2"], "0:01.74": ["3"]}
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [(["--grid", "120@0:00.25"], "写上要放大的时间段"),
+     (["0:01..0:02", "--grid", "120"], "看不懂")],
+)  # fmt: skip
+def test_a_grid_written_wrong_stops_before_any_work(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    capsys: pytest.CaptureFixture[str],
+    args: list[str],
+    said: str,
+) -> None:
+    assert main(["audio", str(plain_mp4), *args]) == 2
+    assert said in capsys.readouterr().err
+    assert not (vidoc_home / "videos").exists()
+
+
 def test_bad_spans_stop_before_any_work(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -29,6 +29,7 @@ from vidoc.split.speech.impl import whisper_cpp
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio import step as audio_step
+from vidoc.watch.audio.core import Grid
 from vidoc.watch.audio.impl import bands, chart, tempo
 from vidoc.watch.detail import step as detail_step
 from vidoc.watch.detail.core import Crop, Spec
@@ -153,9 +154,10 @@ def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> a
     return contract_io.read(workdir / audio_contract.FILE, audio_contract.Audio)
 
 
-def zoom(workdir: Path, spans: list[Span]) -> list[audio_step.Zoomed]:
-    """把一段声音放大：在 listen 之后。不记增量戳，同样的时间段再跑一次覆盖同一个文件。"""
-    return audio_step.zoom(workdir, spans)
+def zoom(workdir: Path, spans: list[Span], grid: Grid | None) -> list[audio_step.Zoomed]:
+    """把一段声音放大，写了拍网格就标上拍：在 listen 之后。不记增量戳，同样的时间段再跑一次覆盖
+    同一个文件。"""
+    return audio_step.zoom(workdir, spans, grid)
 
 
 def _probe(video: Path, fp: str, workdir: Path) -> Step:

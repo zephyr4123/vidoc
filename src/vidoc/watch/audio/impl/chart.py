@@ -1,9 +1,10 @@
 """画声音图：matplotlib（存成 PNG，不弹窗口）。只在画图时才加载，prepare、frame 不受它拖累；
 字体缓存的位置由命令入口设好（MPLCONFIGDIR）。
 
-几栏共用一条横轴（视频时间）：响度，低、中、高三个频段，起音；取过帧加一栏画面变化，转写过再加
-一栏转写。纵轴固定（分贝 -60 到 0 dBFS，起音 0 到 60 dB，画面变化 10 到 10 万字节按对数），每分钟、
-每个视频之间能直接比。图上只用英文和数字，不依赖本机有没有中文字体。
+几栏共用一条横轴（视频时间）：响度，低、中、高三个频段，起音；取过帧加一栏画面变化，放大时写了
+拍网格加一条窄栏写拍的序号、每栏画上拍线，转写过再加一栏转写。纵轴固定（分贝 -60 到 0 dBFS，起音
+0 到 60 dB，画面变化 10 到 10 万字节按对数），每分钟、每个视频之间能直接比。图上只用英文和数字，
+不依赖本机有没有中文字体。
 配色按 dataviz 的默认色板：系列色只给图形，文字一律用文字墨色，网格是发丝线。
 """
 
@@ -20,6 +21,7 @@ from vidoc.watch.audio.core import (
     PICTURE_SHOWN_BYTES,
     RISE_SHOWN_TO_DB,
     SHOWN_FROM_DB,
+    Beats,
     Row,
     Sentence,
     Ticks,
@@ -73,8 +75,11 @@ PICTURE = Panel(
     "picture: new information in one frame (bytes, most in the step)", "picture_bytes", "#e24d8b",
     bottom=PICTURE_SHOWN_BYTES[0], top=PICTURE_SHOWN_BYTES[1], inches=0.6, log=True,
 )  # fmt: skip
-# 转写一栏的高度、栏间距和上下留白（英寸）；每栏的名字写在它上方的间隙里，不压在数据上
-SPEECH_IN, GAP_IN, TOP_IN, BOTTOM_IN = 0.45, 0.24, 0.6, 0.4
+# 转写一栏、拍的序号一栏的高度，栏间距和上下留白（英寸）；每栏的名字写在它上方的间隙里，不压在
+# 数据上
+SPEECH_IN, BEATS_IN, GAP_IN, TOP_IN, BOTTOM_IN = 0.45, 0.3, 0.24, 0.6, 0.4
+# 相邻两拍隔着约 5 像素以上才每拍一条线，再密就只画写了序号的
+BEAT_LINES = (WIDTH_PX - LEFT_PX - RIGHT_PX) // 5
 
 
 @dataclass(frozen=True)
@@ -94,13 +99,19 @@ class Plot:
     picture: bool
     # 节拍候选（英文的一句），写在起音栏的标题后面；放大的一段没有
     tempo_note: str | None
+    # agent 写回的拍网格（--grid）：放大的一段才有
+    beats: Beats | None
 
 
 def draw(plot: Plot, dest: Path) -> None:
     from matplotlib.figure import Figure
 
     panels = (*SOUND, ONSET, *([PICTURE] if plot.picture else []))
-    heights = [p.inches for p in panels] + ([SPEECH_IN] if plot.sentences is not None else [])
+    heights = [
+        *(p.inches for p in panels),
+        *([BEATS_IN] if plot.beats is not None else []),
+        *([SPEECH_IN] if plot.sentences is not None else []),
+    ]
     fig_h = TOP_IN + BOTTOM_IN + sum(heights) + GAP_IN * (len(heights) - 1)
     fig = Figure(figsize=(WIDTH_PX / DPI, fig_h), dpi=DPI, facecolor=SURFACE)
     axes = fig.subplots(
@@ -116,8 +127,14 @@ def draw(plot: Plot, dest: Path) -> None:
         notes = plot.tempo_note if panel is ONSET and plot.tempo_note else ""
         _frame(ax, plot, f"{panel.name}   {notes}".rstrip())
     _peak(axes[0], plot)
+    lanes = list(axes[len(panels) :])
+    if plot.beats is not None:
+        _beat_numbers(lanes.pop(0), plot, plot.beats)
+        for ax in axes:
+            for ms in plot.beats.lines:
+                ax.axvline(ms / 1000, color=INK, linewidth=0.6, linestyle=(0, (2, 2)), alpha=0.5)
     if plot.sentences is not None:
-        _speech(axes[-1], plot, plot.sentences)
+        _speech(lanes.pop(0), plot, plot.sentences)
     for ax in axes[:-1]:
         ax.tick_params(labelbottom=False)
     bottom = axes[-1]
@@ -128,7 +145,9 @@ def draw(plot: Plot, dest: Path) -> None:
     fig.text(
         1 - RIGHT_PX / WIDTH_PX, 1 - 0.2 / fig_h,
         f"dBFS (RMS)   each step {plot.step_ms} ms: loudness = loudest 10 ms, bands = mean, "
-        "onset = strongest 10 ms" + (", picture = most in one frame" if plot.picture else ""),
+        "onset = strongest 10 ms"
+        + (", picture = most in one frame" if plot.picture else "")
+        + (", dashed = beats" if plot.beats is not None else ""),
         color=INK_2, fontsize=9, va="center", ha="right",
     )  # fmt: skip
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -197,6 +216,19 @@ def _peak(ax: "Axes", plot: Plot) -> None:
             plot.window.end_ms / 1000, SHOWN_FROM_DB + 2, f" end {timestamp(plot.window.end_ms)}",
             color=INK_2, fontsize=9, va="bottom", ha="left",
         )  # fmt: skip
+
+
+def _beat_numbers(ax: "Axes", plot: Plot, beats: Beats) -> None:
+    """拍的序号写在自己的一条窄栏里，和表的"拍"列同一个号，不压在别的栏的数据上；垫一块底色，拍线
+    不从数字中间穿过。"""
+    for ms, n in beats.labels:
+        ax.text(
+            ms / 1000, 0.5, f"{n}", color=INK, fontsize=9, va="center", ha="center",
+            bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 1},
+        )  # fmt: skip
+    ax.set_ylim(0, 1)
+    ax.set_yticks([])
+    _frame(ax, plot, beats.note)
 
 
 def _speech(ax: "Axes", plot: Plot, sentences: Sequence[Sentence]) -> None:

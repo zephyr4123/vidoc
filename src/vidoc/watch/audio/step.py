@@ -1,6 +1,6 @@
 """声音图表这一步的外壳：读对齐好的音轨，每分钟画一张图、排一张逐秒表，写上节拍候选，取过帧就叠上
-画面变化，转写过就叠上转写；全片再估一次节拍候选；按需把一段放大。只动 audio/ 里自己生成的文件，
-音轨是声音这一步的。"""
+画面变化，转写过就叠上转写；全片再估一次节拍候选；按需把一段放大，写了拍网格就标上拍。只动 audio/
+里自己生成的文件，音轨是声音这一步的。"""
 
 import logging
 from collections.abc import Sequence
@@ -54,7 +54,7 @@ def run(workdir: Path) -> out.Audio:
         notes = core.tempo_notes(_tempo(levels.rise, window))
         chart_file, table_file = out.minute_files(minute)
         (ms, db), _ = _render(
-            workdir, levels, window, axis, minute, notes, overlay, (chart_file, table_file)
+            workdir, levels, window, axis, minute, notes, None, overlay, (chart_file, table_file)
         )
         minutes.append(out.Minute(
             minute=minute, chart=chart_file, table=table_file, loudest_ms=ms, loudest_db=db,
@@ -74,8 +74,9 @@ def run(workdir: Path) -> out.Audio:
     return audio
 
 
-def zoom(workdir: Path, spans: Sequence[Span]) -> list[Zoomed]:
-    """把每一段放大成一张图和一张表。不记增量戳：同样的时间段再跑一次覆盖同一个文件。"""
+def zoom(workdir: Path, spans: Sequence[Span], grid: core.Grid | None) -> list[Zoomed]:
+    """把每一段放大成一张图和一张表；grid 是 agent 写回的拍网格，标在每一段上。不记增量戳：同样的
+    时间段再跑一次覆盖同一个文件。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     track, overlay = _track(workdir), _overlay(workdir, source)
     done = []
@@ -83,7 +84,7 @@ def zoom(workdir: Path, spans: Sequence[Span]) -> list[Zoomed]:
         window, _ = core.zoom_window(span, source.duration_ms)
         files = out.zoom_files(window.start_ms, window.end_ms)
         levels = bands.measure(track, window)
-        _, every = _render(workdir, levels, window, window, None, None, overlay, files)
+        _, every = _render(workdir, levels, window, window, None, None, grid, overlay, files)
         done.append(Zoomed(window, every, workdir / files[0], workdir / files[1]))
     return done
 
@@ -102,12 +103,13 @@ def _render(
     axis: Span,
     minute: int | None,
     tempo_notes: tuple[str, str] | None,
+    grid: core.Grid | None,
     overlay: _Overlay,
     files: tuple[str, str],
 ) -> tuple[tuple[int, float], int]:
     """画一张图、排一张表，返回最响的时刻和分贝、表的行距。行距按横轴算：最后一分钟不满也是
     每行 1 秒；放大的一段已对齐到它的行距。tempo_notes：每分钟的节拍候选（中文、英文），放大的
-    一段没有。"""
+    一段没有。grid：放大时 agent 写回的拍网格，每分钟的图表没有。"""
     chart_file, table_file = files
     span = axis.end_ms - axis.start_ms
     every, fine = core.row_step(span, core.TABLE_ROWS), core.row_step(span, chart.CELLS)
@@ -119,12 +121,13 @@ def _render(
         title=zh,
         chart=Path(chart_file).name,
         window=window,
-        lines=core.rows(levels, window, every, frames),
+        lines=core.rows(levels, window, every, frames, grid),
         step_ms=every,
         peak=peak,
         heard=heard,
         picture=overlay.picture,
         tempo_note=tempo_zh,
+        grid=grid,
     )
     contract_io.write_text(workdir / table_file, text)
     plot = chart.Plot(
@@ -138,6 +141,7 @@ def _render(
         sentences=core.overlapping(heard.sentences, axis) if heard else None,
         picture=frames is not None,
         tempo_note=tempo_en,
+        beats=core.beat_marks(grid, axis, core.MAJOR_TICKS, chart.BEAT_LINES) if grid else None,
     )
     chart.draw(plot, workdir / chart_file)
     return peak, every

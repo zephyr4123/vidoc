@@ -2,6 +2,7 @@
 画面变化；只动自己的文件。"""
 
 import re
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from vidoc.split.sound import contract as sound_contract
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio import contract as out
 from vidoc.watch.audio import step as audio_step
+from vidoc.watch.audio.core import Grid
 
 # 1.0 秒处一下轻的、2.5 秒处一下响的，各 30 毫秒
 CLICKS = (
@@ -70,7 +72,7 @@ def test_taken_frames_add_the_picture_change(work: Path) -> None:
 
 
 def test_a_zoom_finds_the_hit_to_the_hundredth(work: Path) -> None:
-    (zoomed,) = audio_step.zoom(work, [Span(2_400, 2_700)])
+    (zoomed,) = audio_step.zoom(work, [Span(2_400, 2_700)], None)
     assert zoomed.chart == work / "audio" / "r00002400-00002700.png"
     assert zoomed.table == work / "audio" / "r00002400-00002700.md"
     assert zoomed.step_ms == 10
@@ -104,7 +106,7 @@ def test_a_minute_with_a_beat_names_its_tempo(make_video: MakeVideo, tmp_path: P
 
 def test_a_zoom_is_widened_to_whole_rows(work: Path) -> None:
     """放大的一段向外对齐到行距：每一行管自己的格子，文件名、表头和打印的起止是同一段。"""
-    (zoomed,) = audio_step.zoom(work, [Span(2_455, 2_605)])
+    (zoomed,) = audio_step.zoom(work, [Span(2_455, 2_605)], None)
     assert zoomed.window == Span(2_450, 2_610) and zoomed.step_ms == 10
     assert zoomed.table.name == "r00002450-00002610.md"
     assert zoomed.table.read_text(encoding="utf-8").startswith("# 0:02.45..0:02.61 的声音\n")
@@ -112,7 +114,7 @@ def test_a_zoom_is_widened_to_whole_rows(work: Path) -> None:
 
 def test_rerun_redraws_every_chart_but_keeps_the_track(work: Path) -> None:
     """重画时上一次的图表（每分钟的、放大的）都清掉：放大的可能写着旧的转写状态。"""
-    audio_step.zoom(work, [Span(1_000, 2_000)])
+    audio_step.zoom(work, [Span(1_000, 2_000)], None)
     stale = work / "audio" / "m0007.md"
     stale.write_text("上次留下的", encoding="utf-8")
     audio_step.run(work)
@@ -120,3 +122,16 @@ def test_rerun_redraws_every_chart_but_keeps_the_track(work: Path) -> None:
         "m0000.md", "m0000.png", "track.wav",
     ]  # fmt: skip
     assert (work / sound_contract.TRACK).exists()
+
+
+def test_a_grid_numbers_the_beats_in_the_zoom(work: Path) -> None:
+    """120 BPM、第 0 拍 0:00.25：每 0.5 秒一拍，拍号写在它落进的那一行。"""
+    (zoomed,) = audio_step.zoom(work, [Span(0, 3_000)], Grid(Fraction(120), 250))
+    assert zoomed.step_ms == 50
+    text = zoomed.table.read_text(encoding="utf-8")
+    assert "拍网格：120 BPM，第 0 拍 0:00.25。" in text
+    body = text.split("```text\n")[1].split("```")[0].splitlines()
+    # "起"之后、条形之前的那一格就是"拍"（没取帧，没有"画"列）
+    beats = {line.split()[0]: [x for x in line.split()[7:] if "█" not in x] for line in body[1:]}
+    assert beats["0:00.25"] == ["0"] and beats["0:02.75"] == ["5"]
+    assert sum(1 for b in beats.values() if b) == 6

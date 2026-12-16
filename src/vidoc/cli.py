@@ -20,7 +20,15 @@ from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.timeline.ids import Span, SpanError, check_within, parse_span, span_text, timestamp
-from vidoc.watch.audio.core import Picture, Tempo, speech_status, tempo_notes
+from vidoc.watch.audio.core import (
+    GridError,
+    Picture,
+    Tempo,
+    grid_note,
+    parse_grid,
+    speech_status,
+    tempo_notes,
+)
 from vidoc.watch.detail.core import (
     CROP_HELP,
     SHEET_HELP,
@@ -86,6 +94,11 @@ def main(argv: list[str] | None = None) -> int:
         help="把这一段放大成一张图和一张表，如 0:44..0:50、1:02.5..1:03；可以写多个",
     )  # fmt: skip
     au.add_argument(
+        "--grid", metavar="BPM@时间",
+        help="在放大的每一段上标出你选定的拍网格：表里多一列\"拍\"、图上画拍线；写法和节拍候选"
+        "打印的 BPM、第一拍一样，如 112.81@0:00.401，第一拍是第 0 拍",
+    )  # fmt: skip
+    au.add_argument(
         "--speech", action="store_true",
         help="加上转写（whisper.cpp small，第一次用时下载约 488 MB 的模型）；转写过就一直带着",
     )  # fmt: skip
@@ -117,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
             case "frame":
                 return _frame(root, args.video, args.what, args.crop, args.sheet, args.verbose)
             case "audio":
-                return _audio(root, args.video, args.spans, args.speech, args.verbose)
+                return _audio(root, args.video, args.spans, args.grid, args.speech, args.verbose)
             case "list":
                 return _list(root)
             case "rm":
@@ -133,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     except _Stop as e:
         print(e, file=sys.stderr)
         return e.code
-    except (SpecError, SpanError) as e:  # 写法不对，或指向视频里没有的时刻
+    except (SpecError, SpanError, GridError) as e:  # 写法不对，或指向视频里没有的时刻
         print(e, file=sys.stderr)
         return 2
 
@@ -190,9 +203,15 @@ def _frame(
     return 0
 
 
-def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: bool) -> int:
+def _audio(
+    root: Path, video: Path, texts: list[str], grid_text: str | None, speech: bool, verbose: bool
+) -> int:
     _logging(verbose)
-    spans = [parse_span(text) for text in texts]  # 写法先全部核对：写错了不必先处理一遍视频
+    # 写法先全部核对：写错了不必先处理一遍视频
+    spans = [parse_span(text) for text in texts]
+    grid = parse_grid(grid_text) if grid_text is not None else None
+    if grid is not None and not spans:
+        raise GridError("拍网格标在放大的一段上：写上要放大的时间段，整分钟就写 0:00..1:00")
     # matplotlib 默认把字体缓存写进 ~/.matplotlib/：放进 ~/.vidoc/，随环境一起删
     os.environ["MPLCONFIGDIR"] = str(workspace.chart_cache(root))
     video, fp, workdir = _open(root, video)
@@ -210,7 +229,7 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
         except SpeechUnavailable as e:
             # 导出的音轨留着：重跑同一条命令时跳过，只补转写和图表
             raise _Stop(4, str(e)) from e
-        zoomed = pipeline.zoom(workdir, spans)
+        zoomed = pipeline.zoom(workdir, spans, grid)
         sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
         said = workdir / speech_contract.FILE
         heard = contract_io.read(said, speech_contract.Speech) if said.exists() else None
@@ -237,6 +256,8 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
     else:
         print(speech_status(heard.engine, heard.language, [x.text for x in heard.sentences]))
     print(picture.value)
+    if grid is not None:
+        print(grid_note(grid)[0])
     for text, z in zip(texts, zoomed, strict=True):
         print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
     return 0
