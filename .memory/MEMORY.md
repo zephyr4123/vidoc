@@ -7,3 +7,5 @@
 - [以用户身份在生产安装上测试](dogfood-production-install.md) — 实测一律用全局 vidoc 命令，改代码后先 vidoc update
 - [对外口径等 benchmark](claims-need-benchmark.md) — 只写做了什么，不写更快更省更准，效果以公平的 benchmark 为准
 - [依赖与下载统一收纳](everything-in-vidoc-home.md) — 开发依赖只进项目 .venv，运行时依赖、模型、缓存只进 ~/.vidoc，第三方默认下载目录要改掉
+- [功能保持轻量](keep-features-light.md) — 新能力先考虑 skill 教方法加通用预处理命令；精度不够不叠算法，改为提供另一路证据
+- [一条时间轴](one-timeline.md) — 画面、声音、人声等产物共用一个原点、一种时间写法、一套分钟分区
