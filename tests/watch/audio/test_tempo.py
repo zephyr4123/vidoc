@@ -9,7 +9,7 @@ import pytest
 from tests.conftest import write_track
 from vidoc.split.sound.contract import RATE
 from vidoc.timeline.ids import Span
-from vidoc.watch.audio.impl.bands import measure
+from vidoc.watch.audio.impl.bands import Track, measure
 from vidoc.watch.audio.impl.tempo import KEEP, candidates
 
 
@@ -46,7 +46,7 @@ def test_a_click_track_through_the_bands(tmp_path: Path) -> None:
         at = round(t * RATE)
         samples[at : at + burst.size] = burst
     track = write_track(tmp_path / "t.wav", samples)
-    found = candidates(measure(track, Span(0, 30_000)).rise, start_ms=0)
+    found = candidates(measure(Track(track), Span(0, 30_000)).rise, start_ms=0)
     beat = min(found, key=lambda t: abs(t.bpm - 120))
     assert beat.bpm == pytest.approx(120, abs=0.05)
     assert beat.first_ms == pytest.approx(250, abs=10)

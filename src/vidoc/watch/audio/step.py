@@ -162,9 +162,9 @@ def _suffix(grid: core.Grid | None) -> str:
     return f"_g{core.bpm_text(grid)}-{grid.first_ms}" if grid else ""
 
 
-def _track(workdir: Path) -> Path:
+def _track(workdir: Path) -> bands.Track:
     sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
-    return workdir / sound.track
+    return bands.Track(workdir / sound.track)
 
 
 def _overlay(workdir: Path, source: probe_contract.Source) -> _Overlay:

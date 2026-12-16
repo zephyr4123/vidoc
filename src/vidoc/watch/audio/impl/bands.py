@@ -8,6 +8,7 @@
 - 格子落在视频时间轴上：第 k 格是 [10k, 10k+10) 毫秒，音轨第 0 个采样就是 0:00（见 split/sound）。
 - 起音要和前一格比：窗口多算前一格（可能在上一分钟的块里），算完丢掉；从 0:00 开始的窗口在前面
   补一格静音，同样处理。所以任何窗口里同一格的起音都一样，放大的一段和每分钟的表对得上。
+- 一条音轨记住最近算过的一块：逐分钟往后算时，前一格所在的上一分钟刚算过，不再整块重算。
 """
 
 import wave
@@ -25,15 +26,28 @@ NAME = (
 _FULL_SCALE = 32_768.0
 
 
-def measure(track: Path, window: Span) -> Levels:
+class Track:
+    """一条音轨，按整分钟分块算；只记住最近算过的一块。"""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._kept: tuple[int, tuple[np.ndarray, ...]] | None = None
+
+    def minute(self, minute: int) -> tuple[np.ndarray, ...]:
+        if self._kept is None or self._kept[0] != minute:
+            with wave.open(str(self._path), "rb") as w:
+                self._kept = (minute, _minute(w, minute))
+        return self._kept[1]
+
+
+def measure(track: Track, window: Span) -> Levels:
     """window 的起点要落在 10 毫秒的格子上（每分钟的、放大对齐后的都是）。"""
     if window.start_ms % HOP_MS:
         raise ValueError(f"{window}：要分析的一段没有从 10 毫秒的格子开始")
     lead = window.start_ms > 0  # 多算前一格，只拿来比起音
     start = window.start_ms - HOP_MS if lead else 0
     first, last = start // MINUTE_MS, (window.end_ms - 1) // MINUTE_MS
-    with wave.open(str(track), "rb") as w:
-        chunks = [_minute(w, m) for m in range(first, last + 1)]
+    chunks = [track.minute(m) for m in range(first, last + 1)]
     a = (start - first * MINUTE_MS) // HOP_MS
     b = -(-(window.end_ms - first * MINUTE_MS) // HOP_MS)
     full, low, mid, high = (np.concatenate(band)[a:b] for band in zip(*chunks, strict=True))

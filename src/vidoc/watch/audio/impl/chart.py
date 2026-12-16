@@ -183,11 +183,12 @@ def _short(n: float) -> str:
 
 
 def _frame(ax: "Axes", plot: Plot, name: str) -> None:
-    """每一格一条发丝线（一分钟就是每秒一条），标签处稍深；片尾之后涂浅灰。"""
-    for ms in plot.ticks.minor:
-        ax.axvline(ms / 1000, color=GRID, linewidth=0.72, zorder=0)
-    for ms in plot.ticks.major:
-        ax.axvline(ms / 1000, color=AXIS, linewidth=0.72, zorder=0)
+    """每一格一条发丝线（一分钟就是每秒一条），标签处稍深；片尾之后涂浅灰。同一种线一次画完：
+    一条一条画，整片重画时光这些线就占好几秒。"""
+    spine = ax.get_xaxis_transform()  # 横向按时间，纵向占满这一栏
+    for ticks, color in ((plot.ticks.minor, GRID), (plot.ticks.major, AXIS)):
+        ax.vlines([ms / 1000 for ms in ticks], 0, 1, transform=spine, color=color, linewidth=0.72,
+                  zorder=0)  # fmt: skip
     if plot.window.end_ms < plot.axis.end_ms:
         ax.axvspan(plot.window.end_ms / 1000, plot.axis.end_ms / 1000, color=PAGE, zorder=0)
     for side in ("top", "right"):
