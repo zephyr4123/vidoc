@@ -10,7 +10,16 @@ from vidoc.cli import main
 from vidoc.split.sound.contract import RATE
 from vidoc.timeline.ids import parse_span, timestamp
 from vidoc.watch.audio.contract import minute_files, zoom_files
-from vidoc.watch.audio.core import HIGH_HZ, LOW_HZ, TABLE_ROWS, zoom_window
+from vidoc.watch.audio.core import (
+    COLUMNS,
+    HIGH_HZ,
+    LOW_HZ,
+    RISE_SHOWN_TO_DB,
+    TABLE_ROWS,
+    TEMPO_FROM_MS,
+    zoom_window,
+)
+from vidoc.watch.audio.impl.tempo import HIGH_BPM, KEEP, LOW_BPM
 from vidoc.watch.detail.core import CROP_EXAMPLE, MAX_CELLS, WAYS
 from vidoc.watch.grid.contract import extra_file
 
@@ -69,6 +78,10 @@ def test_audio_page_matches_the_files_and_numbers_the_code_uses() -> None:
         f"<{LOW_HZ} Hz" in AUDIO and f"{LOW_HZ}–{HIGH_HZ} Hz" in AUDIO and f">{HIGH_HZ} Hz" in AUDIO
     )
     assert f"最多约 {TABLE_ROWS} 行" in AUDIO
+    assert all(f"`{c}`" in AUDIO for c in COLUMNS)
+    assert f"0 到 {RISE_SHOWN_TO_DB} dB" in AUDIO
+    assert f"在 {LOW_BPM}–{HIGH_BPM} BPM 里找，每分钟最多 {KEEP} 个" in AUDIO
+    assert f"不到 {TEMPO_FROM_MS // 1_000} 秒的分钟不估" in AUDIO
     assert "token" not in AUDIO.lower()
 
 
