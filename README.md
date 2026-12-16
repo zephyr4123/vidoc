@@ -26,7 +26,7 @@ vidoc 的目标是为这一环节建立统一的流程：画面按秒组织，�
 `-- .state/            程序自用，AI 不用看
 ```
 
-AI 按"地图 → 主线 → 补充 → 细节"一层层看，读法写在全局一份的 skill 里（`~/.vidoc/skill/SKILL.md`），地图开头指过去：主线图看懂视频讲了什么；编号带 `+N` 的秒，打开它的补充图看这一秒里怎么变的；要看清小字、转场等细节，用 `vidoc frame` 按格子编号或时间从原视频取原尺寸画面。问到声音时才用 `vidoc audio`：声音不进地图，和画面共用一条时间轴，图表上的时间原样写进 `vidoc frame` 就是那一刻的画面。
+AI 按"地图 → 主线 → 补充 → 细节"一层层看，读法写在全局一份的 skill 里（`~/.vidoc/skill/SKILL.md`），地图开头指过去：主线图看懂视频讲了什么；编号带 `+N` 的秒，打开它的补充图看这一秒里怎么变的；要看清小字、转场等细节，用 `vidoc frame` 按格子编号或时间从原视频取原尺寸画面。问到声音时才用 `vidoc audio`：声音不进地图，和画面共用一条时间轴，图表上的精确时间原样写进 `vidoc frame` 就是那一刻的画面。
 
 缩略图只负责主线和大致轮廓：每格 200 像素宽，标题、按钮这类大字看得清，竖屏每分钟约 6000 token。
 
@@ -81,6 +81,8 @@ uv run pytest            # 测试（需要系统装有 ffmpeg，用来现场合�
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run lint-imports      # 架构依赖规则
+# 真模型转写（默认跳过：门禁里转写用替身）；要先下过模型，用 macOS 的 say 合成人声
+VIDOC_TEST_WHISPER_MODEL=~/.vidoc/models/ggml-small.bin uv run pytest tests/split/speech/test_whisper_real.py
 ```
 
 ## 文档

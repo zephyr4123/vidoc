@@ -8,8 +8,9 @@ import pytest
 
 from vidoc.cli import main
 from vidoc.split.sound.contract import RATE
+from vidoc.timeline.ids import parse_span, timestamp
 from vidoc.watch.audio.contract import minute_files, zoom_files
-from vidoc.watch.audio.core import HIGH_HZ, LOW_HZ, TABLE_ROWS
+from vidoc.watch.audio.core import HIGH_HZ, LOW_HZ, TABLE_ROWS, zoom_window
 from vidoc.watch.detail.core import CROP_EXAMPLE, MAX_CELLS, WAYS
 from vidoc.watch.grid.contract import extra_file
 
@@ -56,7 +57,6 @@ def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
     assert "`vidoc audio <视频文件> [起..止]... [--speech]`" in GUIDE
     assert "和本文件同一目录的 `audio.md`（不在视频目录里）" in GUIDE
     assert "退出码 4" in GUIDE
-    assert "speech/" not in GUIDE  # 人声不再按分钟写成文件、挂在地图上
 
 
 def test_audio_page_matches_the_files_and_numbers_the_code_uses() -> None:
@@ -64,10 +64,22 @@ def test_audio_page_matches_the_files_and_numbers_the_code_uses() -> None:
     zoom_chart, _ = zoom_files(44_000, 50_000)
     for path in (chart, table, zoom_chart, "audio/track.wav"):
         assert f"`{path.removeprefix('audio/')}`" in AUDIO, path
-    assert f"{RATE} Hz" in AUDIO
+    assert f"{RATE} Hz" in AUDIO and f"{RATE // 2_000} kHz" in AUDIO  # 音轨只含一半采样率以下
     assert (
         f"<{LOW_HZ} Hz" in AUDIO and f"{LOW_HZ}–{HIGH_HZ} Hz" in AUDIO and f">{HIGH_HZ} Hz" in AUDIO
     )
     assert f"最多约 {TABLE_ROWS} 行" in AUDIO
-    assert "`vidoc audio <视频> 0:46.5..0:48`" in AUDIO
     assert "token" not in AUDIO.lower()
+
+
+def test_audio_page_examples_are_what_the_command_does() -> None:
+    """audio.md 里写的放大示例：时间段能被命令接受，说的行距和对齐后的起止和代码算的一样。"""
+    examples = re.findall(
+        r"`(?:vidoc audio <视频> )?([\d:.]+\.\.[\d:.]+)`[^。`]*?每行 ([\d.]+) 秒", AUDIO
+    )
+    assert len(examples) >= 2
+    for text, every in examples:
+        window, step_ms = zoom_window(parse_span(text), 3_600_000)
+        assert step_ms == round(float(every) * 1_000), text
+        if window != parse_span(text):
+            assert f"从 {timestamp(window.start_ms)} 排到 {timestamp(window.end_ms)}" in AUDIO

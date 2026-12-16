@@ -2,13 +2,14 @@
 
     ~/.vidoc/
     |-- bin/vidoc               全局命令，PATH 里只加这一个目录
-    |-- env/                    程序本身：私有 uv、独立的 Python、vidoc 和依赖、下载缓存
+    |-- env/                    程序本身：私有 uv、独立的 Python、vidoc 和依赖、下载和字体缓存
     |-- source                  从哪装的
-    |-- skill/SKILL.md          agent 的读法，随版本更新；各客户端 skill 目录里的软链指向这里
+    |-- skill/                  agent 的读法 SKILL.md 和声音的看法 audio.md，随版本更新；
+    |                           各客户端 skill 目录里的软链指向这里
     |-- skill-links             vidoc skill 建过的软链，卸载时按它删
-    |-- models/                 转写模型，第一次转写带音轨的视频时才下载
+    |-- models/                 转写模型，第一次 vidoc audio --speech 时才下载
     `-- videos/
-        `-- <文件名>-<指纹前 8 位>/   一个视频的地图、主线图、补充图，程序自用的在 .state/
+        `-- <文件名>-<指纹前 8 位>/   一个视频的地图、主线图、补充图、声音，程序自用的在 .state/
 
 只有一个地方：查、删、卸载都不用到处找，删掉这个目录就干干净净。
 VIDOC_HOME 能把它挪走，只给测试隔离用。
