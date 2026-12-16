@@ -13,6 +13,7 @@ from PIL import Image
 from tests.conftest import MakeVideo, only_video
 from vidoc import pipeline
 from vidoc.cli import main
+from vidoc.watch.grid.contract import extra_file
 from vidoc.watch.replay.core import claude_tokens
 
 
@@ -110,8 +111,8 @@ def test_video_dir_holds_only_the_map_the_sheets_and_internals(
     readme = (work / "README.md").read_text(encoding="utf-8")
     n = len(_internal(work, "frames.json")["seconds"][1]["breaks"])
     assert "main/m0000-p1.jpg" in readme
-    assert "extra/m0000/" in readme
     assert f"0:01 +{n}" in readme
+    assert (work / extra_file(1)).is_file()  # 地图写秒的编号，补充图的路径按 skill 里的规则由它定
 
 
 def test_token_estimates_stay_out_of_what_the_ai_reads(flash_mp4: Path, vidoc_home: Path) -> None:

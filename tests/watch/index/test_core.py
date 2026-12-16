@@ -36,15 +36,15 @@ VIDEO = Video(
     subtitles=(),
 )
 MAINS = [
-    MainSheet("main/m0000-p1.jpg", minute=0, seconds=("0:00", "0:01", "0:02")),
-    MainSheet("main/m0000-p2.jpg", minute=0, seconds=("0:03", "0:04")),
-    MainSheet("main/m0001-p1.jpg", minute=1, seconds=("1:00", "1:15")),
+    MainSheet("main/m0000-p1.jpg", seconds=("0:00", "0:01", "0:02")),
+    MainSheet("main/m0000-p2.jpg", seconds=("0:03", "0:04")),
+    MainSheet("main/m0001-p1.jpg", seconds=("1:00", "1:15")),
 ]
 BASE = "/home/u/.vidoc/videos/demo-1a2b3c4d"
 GUIDE = "/home/u/.vidoc/skill/SKILL.md"
 EXTRAS = [
-    ExtraSheet("extra/m0000/s01.jpg", minute=0, second="0:01", breaks=3),
-    ExtraSheet("extra/m0000/s04.jpg", minute=0, second="0:04", breaks=1),
+    ExtraSheet(second="0:01", breaks=3),
+    ExtraSheet(second="0:04", breaks=1),
 ]
 
 
@@ -55,13 +55,33 @@ def test_map_lists_every_main_sheet_with_its_seconds_and_extra_seconds() -> None
     assert "| `main/m0001-p1.jpg` | 1:00–1:15 | — |" in text
 
 
-def test_map_groups_by_minute_with_counts_and_where_extra_sheets_live() -> None:
+def test_seconds_with_extra_sheets_in_a_row_are_written_as_one_run() -> None:
+    """连着几秒都有补充图写成一段，+N 是这几秒一共变了几次（第三轮：52 分钟的课逐秒列出
+    792 秒，地图 1.8 万字，近一半是这一列）。不连着的照旧一秒一项。"""
+    mains = [MainSheet("main/m0000-p1.jpg", seconds=tuple(f"0:0{i}" for i in range(8)))]
+    extras = [
+        ExtraSheet(second=f"0:0{i}", breaks=n) for i, n in [(1, 3), (2, 2), (3, 4), (5, 1), (7, 2)]
+    ]
+    text = render(VIDEO, mains, extras, BASE, GUIDE)
+    assert "| `main/m0000-p1.jpg` | 0:00–0:07 | 0:01–0:03 +9 · 0:05 +1 · 0:07 +2 |" in text
+
+
+def test_runs_follow_the_seconds_not_their_order_on_the_sheet() -> None:
+    """挨着排的两格不一定是挨着的两秒：按秒的编号判断连没连着。"""
+    mains = [MainSheet("main/m0001-p1.jpg", seconds=("1:00", "1:15", "1:16"))]
+    extras = [ExtraSheet(second=s, breaks=1) for s in ("1:00", "1:15", "1:16")]
+    text = render(VIDEO, mains, extras, BASE, GUIDE)
+    assert "| 1:00 +1 · 1:15–1:16 +2 |" in text
+
+
+def test_map_is_one_table_for_the_whole_video() -> None:
+    """不按分钟分节：每分钟一节的标题、小结和表头，在 52 分钟的课上占了地图一半。分钟看主线图的
+    文件名（m0001），补充图的路径规则在 skill 里。"""
     text = render(VIDEO, MAINS, EXTRAS, BASE, GUIDE)
-    assert "## 第 0 分钟（0:00–0:04）" in text
-    assert "主线图 2 张；补充图 2 张，在 `extra/m0000/`" in text
-    assert "## 第 1 分钟（1:00–1:15）" in text
-    assert "主线图 1 张；没有补充图" in text
-    assert text.index("第 0 分钟") < text.index("第 1 分钟")
+    assert "## " not in text
+    assert text.count("| 主线图 | 覆盖 | 有补充图的秒 |") == 1
+    rows = [line for line in text.splitlines() if line.startswith("| `main/")]
+    assert [r.split("`")[1] for r in rows] == [m.file for m in MAINS]
 
 
 def test_map_header_states_the_video_and_sheet_counts() -> None:
@@ -76,7 +96,7 @@ def test_map_header_states_the_video_and_sheet_counts() -> None:
 
 def test_orientation_and_silence_are_named_plainly() -> None:
     wide = replace(VIDEO, width=1920, height=1080, fps=29.97, tracks=(), used=None)
-    text = render(wide, [MainSheet("main/m0000-p1.jpg", 0, ("0:00",))], [], BASE, GUIDE)
+    text = render(wide, [MainSheet("main/m0000-p1.jpg", ("0:00",))], [], BASE, GUIDE)
     assert "1920×1080 横屏 · 29.97 帧/秒" in text
     assert "音轨：无" in text.splitlines()
 
@@ -175,8 +195,8 @@ def test_map_holds_only_facts_of_its_own_video() -> None:
             used=None,
             subtitles=(),
         ),
-        [MainSheet("main/m0000-p1.jpg", minute=0, seconds=("0:00", "0:08"))],
-        [ExtraSheet("extra/m0000/s07.jpg", minute=0, second="0:07", breaks=2)],
+        [MainSheet("main/m0000-p1.jpg", seconds=("0:00", "0:08"))],
+        [ExtraSheet(second="0:07", breaks=2)],
         "/home/u/.vidoc/videos/talk-9f8e7d6c",
         GUIDE,
     )

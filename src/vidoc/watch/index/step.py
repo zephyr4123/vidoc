@@ -57,8 +57,8 @@ def run(workdir: Path, guide: Path) -> str:
             ),
             subtitles=tuple(core.Subtitle(s.codec, s.language) for s in source.subtitles),
         ),
-        [core.MainSheet(s.file, s.minute, tuple(c.id for c in s.cells)) for s in sheets.main],
-        [core.ExtraSheet(s.file, s.minute, s.second, len(s.cells)) for s in sheets.extra],
+        [core.MainSheet(s.file, tuple(c.id for c in s.cells)) for s in sheets.main],
+        [core.ExtraSheet(s.second, len(s.cells)) for s in sheets.extra],
         str(workdir.resolve()),
         str(guide.resolve()),
     )

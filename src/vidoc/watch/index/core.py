@@ -1,13 +1,13 @@
-"""地图的排版：把视频概况和每分钟有哪些图写成一份简短的 Markdown。
+"""地图的排版：把视频概况和有哪些图写成一份简短的 Markdown，全片一张表。
 
 地图只写这个视频的事实；换个视频还原样成立的读法都在 skill 里，开头一行指过去。
 地图生成后一直留着，读法写进来，vidoc 升级后它就过时了。只排文字，不碰文件。
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from itertools import groupby
 
-from vidoc.timeline.ids import timestamp
+from vidoc.timeline.ids import parse_second, timestamp
 
 # 高动态范围按传递特性认：HLG（ARIB STD-B67）和 PQ（SMPTE ST 2084）
 _HDR = {"ARIB_STD_B67": "HLG", "SMPTE2084": "PQ"}
@@ -70,15 +70,14 @@ class Video:
 @dataclass(frozen=True)
 class MainSheet:
     file: str
-    minute: int
     # 这张图上按顺序排的秒的编号
     seconds: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class ExtraSheet:
-    file: str
-    minute: int
+    """有补充图的一秒：秒的编号和这一秒里的断点数。路径由编号定，规则在 skill 里。"""
+
     second: str
     breaks: int
 
@@ -107,35 +106,38 @@ def render(
         *_subtitles(video.subtitles),
         "",
         f"主线图 {len(mains)} 张；补充图 {len(extras)} 张",
+        "",
+        "| 主线图 | 覆盖 | 有补充图的秒 |",
+        "|---|---|---|",
     ]
     extra_by_second = {e.second: e for e in extras}
-    for minute, group in groupby(mains, key=lambda m: m.minute):
-        pages = list(group)
-        own = [e for e in extras if e.minute == minute]
-        count = f"主线图 {len(pages)} 张；"
-        if own:
-            folder = own[0].file.rsplit("/", 1)[0]
-            count += f"补充图 {len(own)} 张，在 `{folder}/`"
-        else:
-            count += "没有补充图"
-        lines += [
-            "",
-            f"## 第 {minute} 分钟（{pages[0].seconds[0]}–{pages[-1].seconds[-1]}）",
-            "",
-            count,
-            "",
-            "| 主线图 | 覆盖 | 有补充图的秒 |",
-            "|---|---|---|",
-        ]
-        for page in pages:
-            marked = [
-                f"{s} +{extra_by_second[s].breaks}" for s in page.seconds if s in extra_by_second
-            ]
-            lines.append(
-                f"| `{page.file}` | {page.seconds[0]}–{page.seconds[-1]} | "
-                f"{' · '.join(marked) or '—'} |"
-            )
+    for page in mains:
+        lines.append(
+            f"| `{page.file}` | {page.seconds[0]}–{page.seconds[-1]} | "
+            f"{' · '.join(_runs(page.seconds, extra_by_second)) or '—'} |"
+        )
     return "\n".join(lines) + "\n"
+
+
+def _runs(seconds: tuple[str, ...], extra_by_second: Mapping[str, ExtraSheet]) -> list[str]:
+    """这张主线图上有补充图的秒：连着的几秒合成一段，写首尾和这几秒一共变了几次。"""
+    runs: list[list[ExtraSheet]] = []
+    last: int | None = None
+    for second in seconds:
+        extra = extra_by_second.get(second)
+        if extra is None:
+            continue
+        n = parse_second(second)
+        if runs and last is not None and n is not None and n == last + 1:
+            runs[-1].append(extra)
+        else:
+            runs.append([extra])
+        last = n
+    return [
+        f"{run[0].second}{f'–{run[-1].second}' if len(run) > 1 else ''} "
+        f"+{sum(e.breaks for e in run)}"
+        for run in runs
+    ]
 
 
 def _picture(p: Picture) -> str:
