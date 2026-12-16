@@ -64,6 +64,7 @@ type = "independence"
 modules = [
     "vidoc.split.probe",
     "vidoc.split.frames",
+    "vidoc.split.sound",
     "vidoc.split.speech",
     "vidoc.watch.grid",
     "vidoc.watch.index",
