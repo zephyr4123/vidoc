@@ -59,6 +59,27 @@ def test_video_without_audio_is_fine(make_video: MakeVideo) -> None:
     assert not probe(path, fingerprint="x").has_audio
 
 
+def test_audio_listed_before_the_picture_is_fine(make_video: MakeVideo) -> None:
+    """音轨排在第 0 条也照常读：流的序号按全部流数，不是视频流里的第几条。"""
+    path = make_video(
+        "audio-first.mkv", "-f", "lavfi", "-i", "sine=duration=1", *_PICTURE,
+        "-map", "0:a", "-map", "1:v", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+    )  # fmt: skip
+    info = probe(path, fingerprint="x")
+    assert info.video.index == 1 and info.has_audio
+
+
+@pytest.mark.parametrize("name", ["early.mp4", "early.mkv", "early.ts"])
+def test_duration_runs_on_the_picture_clock(make_video: MakeVideo, name: str) -> None:
+    """0:00 是画面的起点，片长也从画面的起点算：声音早开始 0.3 秒，结尾不多出 0.3 秒。"""
+    path = make_video(
+        name, "-itsoffset", "0.3", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:duration=2",
+        "-f", "lavfi", "-i", "sine=duration=2.3",
+        "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+    )  # fmt: skip
+    assert 1_960 <= probe(path, fingerprint="x").duration_ms <= 2_060
+
+
 def test_audio_only_file_is_rejected(make_video: MakeVideo) -> None:
     path = make_video("audio.m4a", "-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac")
     with pytest.raises(UnsupportedInput, match="视频流"):
