@@ -160,7 +160,7 @@ def test_text_from_one_window_is_not_carried_into_the_next(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """whisper 每 30 秒一个窗口：默认把前面识别出的字当提示带进下一个窗口，一句错了就一路复读、
-    时间跟着漂（第三轮实测 52 分钟的课同一句复读 49 遍、后半节偏 5 秒）。每个窗口只听它自己。"""
+    时间跟着漂（长录音上的实测见架构文档第 5 节）。每个窗口只听它自己。"""
     import pywhispercpp.model
 
     monkeypatch.setattr(pywhispercpp.model, "Model", _Whisper)
