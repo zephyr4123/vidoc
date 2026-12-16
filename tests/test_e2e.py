@@ -80,6 +80,19 @@ def test_flash_becomes_a_break_of_its_second_and_replays(flash_mp4: Path, vidoc_
         assert sum(1 for _ in c.decode(video=0)) == 120
 
 
+def test_every_frame_s_new_information_is_kept(flash_mp4: Path, vidoc_home: Path) -> None:
+    """取帧逐帧量的新增信息存下来（声音图表拿它画画面变化）：画面开始变的那一帧冒尖。"""
+    assert main(["prepare", str(flash_mp4)]) == 0
+    work = only_video(vidoc_home)
+    curve = _internal(work, "info.json")
+    assert len(curve["ms"]) == len(curve["info"]) == _internal(work, "frames.json")["frame_count"]
+    assert curve["ms"][0] == 0 and curve["ms"] == sorted(set(curve["ms"]))
+    by_ms = dict(zip(curve["ms"], curve["info"], strict=True))
+    still = sorted(by_ms[ms] for ms in curve["ms"] if 100 <= ms < 1_400)
+    flash = by_ms[min(ms for ms in curve["ms"] if ms >= 1_400)]
+    assert flash > 10 * still[len(still) // 2]
+
+
 def test_video_dir_holds_only_the_map_the_sheets_and_internals(
     flash_mp4: Path, vidoc_home: Path
 ) -> None:
@@ -88,7 +101,7 @@ def test_video_dir_holds_only_the_map_the_sheets_and_internals(
     work = only_video(vidoc_home)
     assert sorted(p.name for p in work.iterdir()) == [".state", "README.md", "extra", "main"]
     internal = sorted(p.name for p in (work / ".state").iterdir())
-    assert internal == ["frames.json", "sheets.json", "source.json", "stamps"]
+    assert internal == ["frames.json", "info.json", "sheets.json", "source.json", "stamps"]
     assert sorted(p.name for p in (work / "main").iterdir()) == ["m0000-p1.jpg"]
     assert sorted(str(p.relative_to(work)) for p in (work / "extra").rglob("*.jpg")) == [
         "extra/m0000/s01.jpg"

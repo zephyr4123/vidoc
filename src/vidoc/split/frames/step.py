@@ -1,4 +1,5 @@
-"""取帧这一步的外壳：读 source.json，逐帧量新增信息，决定留哪些帧，写 frames.json。
+"""取帧这一步的外壳：读 source.json，逐帧量新增信息，决定留哪些帧，写 frames.json；
+逐帧的新增信息另存 info.json。
 
 只做决定，不存图：画面由用到的步骤按帧号从原视频取。
 """
@@ -26,12 +27,14 @@ def run(workdir: Path, budget: int) -> out.Frames:
 
     meter = impl.InfoMeter(aw, ah)
     selector = Selector(budget)
-    count = 0
+    curve = out.Info(meter=impl.NAME, ms=[], info=[])
     started = time.perf_counter()
     for frame in video.frames(Path(source.path), source.video.index):
         info = meter.measure(video.upright(frame.raw, rotation, aw, ah))
         selector.feed(FrameInfo(frame.index, frame.ms, info))
-        count += 1
+        curve.ms.append(frame.ms)
+        curve.info.append(info)
+    count = len(curve.ms)
     if count == 0:
         raise RuntimeError(f"{source.path} 解不出任何可显示的帧")
     plans = selector.finish()
@@ -49,6 +52,8 @@ def run(workdir: Path, budget: int) -> out.Frames:
             for p in plans
         ],
     )  # fmt: skip
+    # frames.json 是这一步做完的标志，最后写：中途断了，下次连同 info.json 一起重来
+    contract_io.write(workdir / out.INFO_FILE, curve)
     contract_io.write(workdir / out.FILE, result)
     breaks = sum(len(s.breaks) for s in result.seconds)
     log.info(
