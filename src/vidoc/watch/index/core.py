@@ -9,6 +9,13 @@ from itertools import groupby
 
 from vidoc.timeline.ids import timestamp
 
+# 高动态范围按传递特性认：HLG（ARIB STD-B67）和 PQ（SMPTE ST 2084）
+_HDR = {"ARIB_STD_B67": "HLG", "SMPTE2084": "PQ"}
+_RANGES = {"limited": "有限范围", "full": "全范围"}
+_LAYOUTS = {"mono": "单声道", "stereo": "立体声"}
+# 取材记下的编码为空：这条流 FFmpeg 解不了
+_UNDECODABLE = "FFmpeg 解不了的编码"
+
 
 @dataclass(frozen=True)
 class Picture:
@@ -92,7 +99,8 @@ def render(
         "",
         f"{timestamp(video.duration_ms)} · {video.width}×{video.height} {_orientation(video)}"
         f" · {video.fps:g} 帧/秒",
-        f"文件：{video.container} · {video.size_bytes / (1 << 20):.1f} MB"
+        # 大小和码率同一个十进制口径，拿这一行的数验算对得上
+        f"文件：{video.container} · {video.size_bytes / 1_000_000:.1f} MB"
         f" · 平均 {_bits(video.size_bytes * 8_000 // video.duration_ms)}",
         f"画面：{_picture(video.picture)}",
         _tracks(video.tracks, video.used),
@@ -130,12 +138,6 @@ def render(
     return "\n".join(lines) + "\n"
 
 
-# 高动态范围按传递特性认：HLG（ARIB STD-B67）和 PQ（SMPTE ST 2084）
-_HDR = {"ARIB_STD_B67": "HLG", "SMPTE2084": "PQ"}
-_RANGES = {"limited": "有限范围", "full": "全范围"}
-_LAYOUTS = {"mono": "单声道", "stereo": "立体声"}
-
-
 def _picture(p: Picture) -> str:
     pixels = "，".join([f"{p.bit_depth} 位", *([_RANGES[p.color_range]] if p.color_range else [])])
     parts = [_named(p.codec, p.profile), f"{p.pixel_format}（{pixels}）"]
@@ -162,7 +164,7 @@ def _tracks(tracks: tuple[Track, ...], used: int | None) -> str:
 
 def _track(t: Track) -> str:
     if t.codec is None:
-        return "FFmpeg 解不了的编码"
+        return _UNDECODABLE
     parts = [_named(t.codec, t.profile)]
     if t.rate and t.channels:
         layout = _LAYOUTS.get(t.layout or "") or f"{t.channels} 声道（{t.layout}）"
@@ -178,7 +180,7 @@ def _subtitles(subtitles: tuple[Subtitle, ...]) -> list[str]:
     """有内嵌字幕才写一行。"""
     if not subtitles:
         return []
-    listed = [" · ".join(x for x in (s.codec or "未知编码", s.language) if x) for s in subtitles]
+    listed = [" · ".join(x for x in (s.codec or _UNDECODABLE, s.language) if x) for s in subtitles]
     return [f"内嵌字幕 {len(subtitles)} 条：" + "；".join(listed)]
 
 
@@ -187,8 +189,8 @@ def _named(codec: str, profile: str | None) -> str:
 
 
 def _bits(per_second: int) -> str:
-    """码率取三位有效数字：4.34 Mbps、317 kbps。"""
-    if per_second >= 1_000_000:
+    """码率取三位有效数字：4.34 Mbps、317 kbps；取整后到了 1000 kbps 就写 1 Mbps。"""
+    if per_second >= 999_500:
         return f"{per_second / 1_000_000:.3g} Mbps"
     return f"{per_second / 1_000:.3g} kbps"
 

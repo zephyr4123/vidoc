@@ -626,7 +626,7 @@ experiments/              实验：测试视频清单、跑分脚本、结果记
 原视频：`/path/to/视频名.mp4`
 
 1:28.72 · 1080×1920 竖屏 · 60 帧/秒
-文件：QuickTime / MOV · 64.3 MB · 平均 4.67 Mbps
+文件：QuickTime / MOV · 51.8 MB · 平均 4.67 Mbps
 画面：h264 High · yuvj420p（8 位，全范围） · 4.34 Mbps
 音轨：aac LC · 48 kHz 立体声 · 317 kbps
 

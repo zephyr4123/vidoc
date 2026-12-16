@@ -2,8 +2,25 @@ from dataclasses import replace
 
 from vidoc.watch.index.core import ExtraSheet, MainSheet, Picture, Subtitle, Track, Video, render
 
-H264 = Picture("h264", "High", "yuvj420p", 8, "full", None, None, 4_339_621)
-AAC = Track("aac", "LC", 48_000, 2, "stereo", 317_375, None)
+H264 = Picture(
+    codec="h264",
+    profile="High",
+    pixel_format="yuvj420p",
+    bit_depth=8,
+    color_range="full",
+    primaries=None,
+    transfer=None,
+    bit_rate=4_339_621,
+)
+AAC = Track(
+    codec="aac",
+    profile="LC",
+    rate=48_000,
+    channels=2,
+    layout="stereo",
+    bit_rate=317_375,
+    language=None,
+)
 VIDEO = Video(
     name="demo.mp4",
     path="/videos/demo.mp4",
@@ -65,12 +82,22 @@ def test_orientation_and_silence_are_named_plainly() -> None:
 
 
 def test_technical_facts_follow_the_overview() -> None:
-    """容器、编码、像素格式、码率、音轨：审片要看的事实，每样写一行，读不出的不写。"""
+    """容器、编码、像素格式、码率、音轨：审片要看的事实，每样写一行，读不出的不写。
+    大小和码率同一个十进制口径：用这一行的数验算对得上（44.0×8/75.4 = 4.67）。"""
     lines = render(VIDEO, MAINS, EXTRAS, BASE, GUIDE).splitlines()
-    assert "文件：QuickTime / MOV · 42.0 MB · 平均 4.67 Mbps" in lines
+    assert "文件：QuickTime / MOV · 44.0 MB · 平均 4.67 Mbps" in lines
     assert "画面：h264 High · yuvj420p（8 位，全范围） · 4.34 Mbps" in lines
     assert "音轨：aac LC · 48 kHz 立体声 · 317 kbps" in lines
     assert not any(line.startswith("内嵌字幕") for line in lines)
+
+
+def test_a_rate_that_rounds_to_1000_kbps_is_written_in_mbps() -> None:
+    """取三位有效数字后到了 1000 kbps，就写成 1 Mbps，不写成科学计数法。"""
+    for rate, shown in [(999_499, "999 kbps"), (999_600, "1 Mbps")]:
+        text = render(
+            replace(VIDEO, picture=replace(H264, bit_rate=rate)), MAINS, EXTRAS, BASE, GUIDE
+        )
+        assert f"（8 位，全范围） · {shown}" in text
 
 
 def test_hdr_is_named_by_its_transfer() -> None:
@@ -85,8 +112,19 @@ def test_hdr_is_named_by_its_transfer() -> None:
 
 def test_every_track_is_listed_and_the_one_vidoc_uses_is_named() -> None:
     """iPhone 的 MOV 另带一条 FFmpeg 解不了的空间音频：都列出来，说明声音图来自哪一条。"""
-    unknown = Track(None, None, None, None, None, None, None)
-    dub = Track("ac3", None, 44_100, 6, "5.1(side)", 384_000, "jpn")
+    unknown = Track(
+        codec=None,
+        profile=None,
+        rate=None,
+        channels=None,
+        layout=None,
+        bit_rate=None,
+        language=None,
+    )
+    dub = replace(
+        AAC, codec="ac3", profile=None, rate=44_100, channels=6, layout="5.1(side)",
+        bit_rate=384_000, language="jpn",
+    )  # fmt: skip
     video = replace(VIDEO, tracks=(AAC, unknown, dub), used=0)
     lines = render(video, MAINS, EXTRAS, BASE, GUIDE).splitlines()
     assert (
@@ -96,8 +134,10 @@ def test_every_track_is_listed_and_the_one_vidoc_uses_is_named() -> None:
 
 
 def test_embedded_subtitles_are_listed() -> None:
-    video = replace(VIDEO, subtitles=(Subtitle("mov_text", "eng"), Subtitle("srt", None)))
-    assert "内嵌字幕 2 条：mov_text · eng；srt" in render(video, MAINS, EXTRAS, BASE, GUIDE)
+    subtitles = (Subtitle("mov_text", "eng"), Subtitle("srt", None), Subtitle(None, "jpn"))
+    text = render(replace(VIDEO, subtitles=subtitles), MAINS, EXTRAS, BASE, GUIDE)
+    # 解不了的编码和音轨用同一个说法
+    assert "内嵌字幕 3 条：mov_text · eng；srt；FFmpeg 解不了的编码 · jpn" in text
 
 
 def test_map_opens_with_its_own_absolute_dir() -> None:
@@ -113,22 +153,27 @@ def test_map_points_to_the_guide_right_after_its_own_dir() -> None:
     assert "原视频：`/videos/demo.mp4`" in lines
 
 
+VP9 = replace(
+    H264, codec="vp9", profile=None, pixel_format="yuv420p", color_range=None, bit_rate=None
+)
+
+
 def test_map_holds_only_facts_of_its_own_video() -> None:
     """换个视频还原样成立的话归 skill：两个视频的地图，除了指路和表头，没有一句相同。"""
     other = render(
         Video(
-            "talk.mkv",
-            "/elsewhere/talk.mkv",
-            9_000,
-            1280,
-            720,
-            25.0,
-            1_048_576,
-            "Matroska / WebM",
-            Picture("vp9", None, "yuv420p", 8, None, None, None, None),
-            (),
-            None,
-            (),
+            name="talk.mkv",
+            path="/elsewhere/talk.mkv",
+            duration_ms=9_000,
+            width=1280,
+            height=720,
+            fps=25.0,
+            size_bytes=1_048_576,
+            container="Matroska / WebM",
+            picture=VP9,
+            tracks=(),
+            used=None,
+            subtitles=(),
         ),
         [MainSheet("main/m0000-p1.jpg", minute=0, seconds=("0:00", "0:08"))],
         [ExtraSheet("extra/m0000/s07.jpg", minute=0, second="0:07", breaks=2)],
