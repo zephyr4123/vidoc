@@ -1,6 +1,7 @@
 """步骤顺序（写死）与增量判断：输入指纹、参数、实现、代码都没变的步骤直接跳过。
 
-看细节（vidoc frame）不在流水线里：agent 读地图时按需取，也经这里调用。
+两条链：prepare 是画面到地图；声音（vidoc audio）按需跑，从同一份取材出发，不进地图。
+看细节（vidoc frame）和放大一段声音不在链里：agent 按需取，也经这里调用。
 """
 
 import functools
@@ -12,15 +13,23 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import vidoc
+from vidoc import contract_io
 from vidoc.split.frames import contract as frames_contract
 from vidoc.split.frames import step as frames_step
 from vidoc.split.frames.impl import pyav_x264
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe import step as probe_step
 from vidoc.split.probe.impl import local_file
+from vidoc.split.sound import contract as sound_contract
+from vidoc.split.sound import step as sound_step
+from vidoc.split.sound.impl import pyav_wav
 from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech import step as speech_step
 from vidoc.split.speech.impl import whisper_cpp
+from vidoc.watch.audio import contract as audio_contract
+from vidoc.watch.audio import step as audio_step
+from vidoc.watch.audio.core import Window
+from vidoc.watch.audio.impl import bands, chart
 from vidoc.watch.detail import step as detail_step
 from vidoc.watch.detail.core import Crop, Spec
 from vidoc.watch.grid import contract as grid_contract
@@ -47,20 +56,11 @@ class Step:
     run: Callable[[], object]
 
 
-def run(
-    video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path, models: Path
-) -> None:
+def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path) -> None:
     """把 video 处理到 until 这一步，产物写进 workdir。fp 是 video 的内容指纹，由调用方算好传入；
-    guide 是 agent 的读法（skill），地图开头指向它；models 是转写模型的目录。"""
-    (workdir / STAMP_DIR).mkdir(parents=True, exist_ok=True)
+    guide 是 agent 的读法（skill），地图开头指向它。"""
     steps = [
-        Step(
-            "probe",
-            probe_contract.FILE,
-            (),
-            local_file.NAME,
-            lambda: probe_step.run(video, fp, workdir),
-        ),
+        _probe(video, fp, workdir),
         Step(
             "frames",
             frames_contract.FILE,
@@ -75,18 +75,10 @@ def run(
             "pillow",
             lambda: grid_step.run(workdir),
         ),
-        # 转写排在画面之后：模型准备不了（如断网）时，做好的图留着，重跑时跳过
-        Step(
-            "speech",
-            speech_contract.FILE,
-            (probe_contract.FILE,),
-            whisper_cpp.NAME,
-            lambda: speech_step.run(workdir, models),
-        ),
         Step(
             "index",
             index_contract.FILE,
-            (probe_contract.FILE, grid_contract.FILE, speech_contract.FILE),
+            (probe_contract.FILE, grid_contract.FILE),
             # 地图开头写着本目录和读法的绝对路径：位置也算参数，挪了位置就重写
             f"markdown base={workdir.resolve()} guide={guide.resolve()}",
             lambda: index_step.run(workdir, guide),
@@ -102,7 +94,70 @@ def run(
     names = [s.name for s in steps]
     if until not in names:
         raise ValueError(f"未知步骤 {until}，可选 {names}")
-    for step in steps[: names.index(until) + 1]:
+    _advance(workdir, fp, steps[: names.index(until) + 1])
+
+
+def listen(
+    video: Path, fp: str, workdir: Path, speech: bool, models: Path, cache: Path
+) -> audio_contract.Audio:
+    """vidoc audio：导出对齐画面的音轨，每分钟画声音图、排逐秒表。调用方先确认有音轨。
+
+    speech 为真，或之前转写过，人声也在链里：转写一次就记下，之后不加 --speech 也带着。
+    models 是转写模型的目录，cache 是画图的字体缓存。"""
+    heard = speech or (workdir / speech_contract.FILE).exists()
+    steps = [
+        _probe(video, fp, workdir),
+        Step(
+            "sound",
+            sound_contract.FILE,
+            (probe_contract.FILE,),
+            pyav_wav.NAME,
+            lambda: sound_step.run(workdir),
+        ),
+    ]
+    if heard:
+        # 转写排在音轨之后：模型准备不了（如断网）时，导出的音轨留着，重跑时跳过
+        steps.append(
+            Step(
+                "speech",
+                speech_contract.FILE,
+                (sound_contract.FILE,),
+                whisper_cpp.NAME,
+                lambda: speech_step.run(workdir, models),
+            )
+        )
+    steps.append(
+        Step(
+            "audio",
+            audio_contract.FILE,
+            (probe_contract.FILE, sound_contract.FILE, *([speech_contract.FILE] if heard else [])),
+            f"{bands.NAME} {chart.NAME}",
+            lambda: audio_step.run(workdir, cache),
+        )
+    )
+    _advance(workdir, fp, steps)
+    return contract_io.read(workdir / audio_contract.FILE, audio_contract.Audio)
+
+
+def zoom(workdir: Path, windows: list[Window], cache: Path) -> list[audio_step.Zoomed]:
+    """把一段声音放大：在 listen 之后。不记增量戳，同样的时间段再跑一次覆盖同一个文件。"""
+    return audio_step.zoom(workdir, windows, cache)
+
+
+def _probe(video: Path, fp: str, workdir: Path) -> Step:
+    """两条链都从取材出发。"""
+    return Step(
+        "probe",
+        probe_contract.FILE,
+        (),
+        local_file.NAME,
+        lambda: probe_step.run(video, fp, workdir),
+    )
+
+
+def _advance(workdir: Path, fp: str, steps: list[Step]) -> None:
+    (workdir / STAMP_DIR).mkdir(parents=True, exist_ok=True)
+    for step in steps:
         stamp = _stamp(workdir, step, fp)
         stamp_file = workdir / STAMP_DIR / f"{step.name}.json"
         if (

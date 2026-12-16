@@ -7,7 +7,7 @@ def test_tidy_strips_text_and_drops_empty_lines() -> None:
 
 
 def test_tidy_keeps_lines_inside_the_video() -> None:
-    """时间按声音流和画面流的起点差校正过，可能落到片头之前或片尾之后：裁进片长，整句在片尾之后的丢掉。"""
+    """模型给的时间可能超出音轨：裁进 [0, 片长]，整句在片尾之后的丢掉。"""
     lines = [Line(-120, 800, "开头"), Line(9_500, 10_400, "结尾"), Line(10_000, 10_600, "片外")]
     assert tidy(lines, duration_ms=10_000) == [Line(0, 800, "开头"), Line(9_500, 10_000, "结尾")]
 

@@ -1,4 +1,5 @@
-"""skill/SKILL.md 是 agent 的读法：写的命令、写法、路径规则必须和代码一致。"""
+"""skill/ 是 agent 的读法：SKILL.md 每次都读，audio.md 问到声音才读。写的命令、写法、
+路径规则必须和代码一致。"""
 
 import re
 from pathlib import Path
@@ -6,11 +7,16 @@ from pathlib import Path
 import pytest
 
 from vidoc.cli import main
+from vidoc.split.sound.contract import RATE
+from vidoc.watch.audio.contract import minute_files, zoom_files
+from vidoc.watch.audio.core import TABLE_ROWS
+from vidoc.watch.audio.impl.bands import HIGH_HZ, LOW_HZ
 from vidoc.watch.detail.core import CROP_EXAMPLE, MAX_CELLS, WAYS
 from vidoc.watch.grid.contract import extra_file
-from vidoc.watch.index.contract import speech_file
 
-GUIDE = (Path(__file__).parents[1] / "skill" / "SKILL.md").read_text(encoding="utf-8")
+SKILL = Path(__file__).parents[1] / "skill"
+GUIDE = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+AUDIO = (SKILL / "audio.md").read_text(encoding="utf-8")
 
 
 def test_guide_opens_with_the_skill_header_every_client_reads() -> None:
@@ -21,7 +27,7 @@ def test_guide_opens_with_the_skill_header_every_client_reads() -> None:
 
 def test_every_command_the_guide_names_exists() -> None:
     named = set(re.findall(r"`vidoc ([a-z]+)", GUIDE))
-    assert {"prepare", "frame", "list", "rm", "clean"} <= named
+    assert {"prepare", "frame", "audio", "list", "rm", "clean"} <= named
     for command in named:
         with pytest.raises(SystemExit) as e:
             main([command, "--help"])
@@ -47,7 +53,22 @@ def test_guide_leaves_token_costs_out() -> None:
     assert "token" not in GUIDE.lower()
 
 
-def test_guide_teaches_where_speech_lives_and_its_exit_code() -> None:
-    assert f"`{speech_file(0)}`" in GUIDE
+def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
+    assert "`vidoc audio <视频文件> [起..止]... [--speech]`" in GUIDE
+    assert "同目录的 `audio.md`" in GUIDE
     assert "退出码 4" in GUIDE
-    assert "尚未转写" not in GUIDE
+    assert "speech/" not in GUIDE  # 人声不再按分钟写成文件、挂在地图上
+
+
+def test_audio_page_matches_the_files_and_numbers_the_code_uses() -> None:
+    chart, table = minute_files(0)
+    zoom_chart, _ = zoom_files(44_000, 50_000)
+    for path in (chart, table, zoom_chart, "audio/track.wav"):
+        assert f"`{path.removeprefix('audio/')}`" in AUDIO, path
+    assert f"{RATE} Hz" in AUDIO
+    assert (
+        f"<{LOW_HZ} Hz" in AUDIO and f"{LOW_HZ}–{HIGH_HZ} Hz" in AUDIO and f">{HIGH_HZ} Hz" in AUDIO
+    )
+    assert f"最多约 {TABLE_ROWS} 行" in AUDIO
+    assert "`vidoc audio <视频> 0:46.5..0:48`" in AUDIO
+    assert "token" not in AUDIO.lower()

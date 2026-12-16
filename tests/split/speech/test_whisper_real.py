@@ -1,5 +1,6 @@
 """真模型识别：本机有 Whisper 模型才跑（VIDOC_TEST_WHISPER_MODEL 指向模型文件），
 语音用 macOS 的 say 现场合成，不用假数据。平时的测试里识别是假的（见 conftest），这里补上真的。
+走真实的路径：视频先经取材、声音两步导出对齐的音轨，再从音轨识别。
 """
 
 import os
@@ -7,10 +8,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from tests.conftest import MakeVideo
-from vidoc.split.speech.impl.whisper_cpp import decode_audio, recognize
+from vidoc.split.probe import step as probe_step
+from vidoc.split.sound import step as sound_step
+from vidoc.split.speech.impl.whisper_cpp import load, recognize
 
 MODEL = os.environ.get("VIDOC_TEST_WHISPER_MODEL")
 pytestmark = pytest.mark.skipif(
@@ -19,21 +23,24 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _spoken(make_video: MakeVideo, tmp_path: Path, voice: str, text: str) -> Path:
+def _spoken(make_video: MakeVideo, tmp_path: Path, voice: str, text: str) -> np.ndarray:
     speech = tmp_path / "speech.aiff"
     subprocess.run(["say", "-v", voice, "-o", str(speech), text], check=True)
-    return make_video(
+    video = make_video(
         "spoken.mp4",
         "-f", "lavfi", "-i", "color=c=gray:s=320x240:r=30:d=6", "-i", str(speech),
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
     )  # fmt: skip
+    work = tmp_path / "work"
+    (work / ".state").mkdir(parents=True)
+    probe_step.run(video, "fp", work)
+    return load(work / sound_step.run(work).track)
 
 
 def test_real_whisper_hears_mandarin(make_video: MakeVideo, tmp_path: Path) -> None:
-    video = _spoken(
+    samples = _spoken(
         make_video, tmp_path, "Eddy (Chinese (China mainland))", "今天天气很好，我们去公园散步。"
     )
-    samples, _ = decode_audio(video, video_index=0)
     language, lines = recognize(samples, Path(str(MODEL)))
     said = "".join(line.text for line in lines)
     assert language == "zh"
@@ -42,10 +49,9 @@ def test_real_whisper_hears_mandarin(make_video: MakeVideo, tmp_path: Path) -> N
 
 
 def test_real_whisper_hears_english(make_video: MakeVideo, tmp_path: Path) -> None:
-    video = _spoken(
+    samples = _spoken(
         make_video, tmp_path, "Albert", "The weather is nice today, let us walk in the park."
     )
-    samples, _ = decode_audio(video, video_index=0)
     language, lines = recognize(samples, Path(str(MODEL)))
     said = " ".join(line.text for line in lines).lower()
     assert language == "en"

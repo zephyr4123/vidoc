@@ -44,6 +44,11 @@ def models(root: Path) -> Path:
     return root / MODELS
 
 
+def chart_cache(root: Path) -> Path:
+    """matplotlib 的字体缓存：默认写进 ~/.matplotlib/，这里改到环境目录里，随环境一起删。"""
+    return root / "env" / "matplotlib"
+
+
 def fingerprint(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as f:

@@ -1,0 +1,132 @@
+"""端到端：vidoc audio 按需看声音。prepare 不碰声音；音轨、每分钟的图和表、放大的一段、
+可选的人声转写，都在同一条时间轴上。
+
+识别用 conftest 的 FakeWhisper（不联网、不下模型）；
+真模型的识别见 tests/split/speech/test_whisper_real.py。
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import FakeWhisper, MakeVideo, only_video
+from vidoc.cli import main
+from vidoc.split.speech.core import Line
+
+
+@pytest.fixture
+def silent_mp4(make_video: MakeVideo) -> Path:
+    return make_video(
+        "silent.mp4",
+        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    )  # fmt: skip
+
+
+def test_prepare_leaves_sound_alone(
+    plain_mp4: Path, vidoc_home: Path, fake_whisper: FakeWhisper
+) -> None:
+    assert main(["prepare", str(plain_mp4)]) == 0
+    work = only_video(vidoc_home)
+    assert not (work / "audio").exists()
+    assert fake_whisper.models_asked == 0
+    readme = (work / "README.md").read_text(encoding="utf-8")
+    assert "30 帧/秒 · 有音轨\n" in readme
+    assert "audio/" not in readme and "转写" not in readme
+
+
+def test_audio_prepares_first_and_charts_each_minute(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["audio", str(plain_mp4)]) == 0
+    work = only_video(vidoc_home)
+    assert (work / "README.md").exists()  # 没处理过的视频先处理一遍
+    audio = work / "audio"
+    assert sorted(p.name for p in audio.iterdir()) == ["m0000.md", "m0000.png", "track.wav"]
+    out = capsys.readouterr().out
+    assert f"音轨：{audio / 'track.wav'}（22050 Hz 单声道，0:03.00）" in out
+    assert f"声音图和逐秒表：{audio / 'm0000.png'}、m0000.md 起，共 1 分钟" in out
+    assert re.search(r"^最响：0:0\d\.\d\d，-?\d+ dB$", out, re.MULTILINE), out
+    assert "人声：未转写" in out
+    assert fake_whisper.models_asked == 0
+    table = (audio / "m0000.md").read_text(encoding="utf-8")
+    assert table.startswith("# 第 0 分钟的声音（0:00–0:02）\n")
+
+
+def test_speech_is_optional_and_remembered_once_done(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_whisper.language = "zh"
+    fake_whisper.lines = [Line(200, 1_400, "第一句"), Line(1_500, 2_600, "第二句")]
+    assert main(["audio", str(plain_mp4), "--speech"]) == 0
+    assert "人声：2 句（whisper.cpp ggml-small.bin，语言 zh）" in capsys.readouterr().out
+    table = (only_video(vidoc_home) / "audio" / "m0000.md").read_text(encoding="utf-8")
+    assert "[1] 0:00–0:01 第一句" in table and "[2] 0:01–0:02 第二句" in table
+
+    assert main(["audio", str(plain_mp4)]) == 0  # 不加 --speech 也带着，不再识别一遍
+    assert "人声：2 句" in capsys.readouterr().out
+    assert fake_whisper.heard == 1
+
+
+def test_spans_are_zoomed_one_line_each(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "0:00.5..0:01"]) == 0
+    audio = only_video(vidoc_home) / "audio"
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-2:] == [
+        f"0:01..0:02 → 0:01.00 至 0:02.00，每行 0.02 秒  "
+        f"{audio / 'r00001000-00002000.png'}  {audio / 'r00001000-00002000.md'}",
+        f"0:00.5..0:01 → 0:00.50 至 0:01.00，每行 0.01 秒  "
+        f"{audio / 'r00000500-00001000.png'}  {audio / 'r00000500-00001000.md'}",
+    ]
+
+
+def test_bad_spans_stop_before_any_work(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["audio", str(plain_mp4), "0:02..0:01"]) == 2
+    assert "起点要早于终点" in capsys.readouterr().err
+    assert not (vidoc_home / "videos").exists()  # 写法不对，视频都不用处理
+
+
+def test_spans_past_the_end_produce_nothing(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "0:02..0:09"]) == 2
+    assert "超过视频时长 0:03.00" in capsys.readouterr().err
+    assert not (only_video(vidoc_home) / "audio").exists()
+
+
+def test_video_without_audio_says_so(
+    silent_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["audio", str(silent_mp4), "--speech"]) == 0
+    assert "这个视频没有音轨" in capsys.readouterr().out
+    assert not (only_video(vidoc_home) / "audio").exists()
+
+
+def test_model_unavailable_stops_with_code_4_and_keeps_the_track(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_whisper.unavailable = "下载转写模型失败：网络不通"
+    assert main(["audio", str(plain_mp4), "--speech"]) == 4
+    assert "下载转写模型失败：网络不通" in capsys.readouterr().err
+    audio = only_video(vidoc_home) / "audio"
+    assert (audio / "track.wav").exists() and not (audio / "m0000.md").exists()
+
+    fake_whisper.unavailable = None
+    assert main(["audio", str(plain_mp4), "--speech"]) == 0
+    assert "[1] 0:00–0:00 hello from the fake whisper" in (audio / "m0000.md").read_text(
+        encoding="utf-8"
+    )

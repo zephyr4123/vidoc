@@ -1,10 +1,11 @@
-"""转写这一步的外壳：读 source.json，有音轨就转写，写 speech.json。"""
+"""转写这一步的外壳：读声音这一步导出的音轨，转写人声，写 speech.json。只在 vidoc audio --speech
+（或之前转写过）时跑。"""
 
 import logging
 from pathlib import Path
 
 from vidoc import contract_io
-from vidoc.split.probe import contract as probe_contract
+from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as out
 from vidoc.split.speech import core
 from vidoc.split.speech.impl import whisper_cpp
@@ -13,17 +14,15 @@ log = logging.getLogger(__name__)
 
 
 def run(workdir: Path, models: Path) -> out.Speech:
-    """models：模型放在哪（~/.vidoc/models/），没有音轨的视频用不到它。"""
-    source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
-    language, lines = None, []
-    if source.has_audio:
-        heard = whisper_cpp.transcribe(Path(source.path), source.video.index, models)
-        language, lines = heard.language, core.tidy(heard.lines, source.duration_ms)
+    """models：模型放在哪（~/.vidoc/models/）。"""
+    sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
+    heard = whisper_cpp.transcribe(workdir / sound.track, models)
+    lines = core.tidy(heard.lines, round(sound.samples * 1000 / sound.rate))
     speech = out.Speech(
         engine=whisper_cpp.NAME,
-        language=language if lines else None,
+        language=heard.language if lines else None,
         sentences=[out.Sentence(start_ms=x.start_ms, end_ms=x.end_ms, text=x.text) for x in lines],
     )
     contract_io.write(workdir / out.FILE, speech)
-    log.info("转写完成 audio=%s language=%s sentences=%d", source.has_audio, language, len(lines))
+    log.info("转写完成 language=%s sentences=%d", heard.language, len(lines))
     return speech

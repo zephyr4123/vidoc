@@ -14,8 +14,11 @@ from pathlib import Path
 from vidoc import contract_io, installer, pipeline, workspace
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
+from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.timeline.ids import timestamp
+from vidoc.watch.audio import contract as audio_contract
+from vidoc.watch.audio.core import SpanError, check_within, parse_spans
 from vidoc.watch.detail.core import (
     CROP_HELP,
     SHEET_HELP,
@@ -64,6 +67,20 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("--crop", metavar="左,上,右,下", help=CROP_HELP)
     fr.add_argument("--sheet", action="store_true", help=SHEET_HELP)
     fr.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
+    au = sub.add_parser(
+        "audio",
+        help="按需看声音：对齐画面的音轨，每分钟一张声音图和一张逐秒表；可放大一段、加人声转写",
+    )
+    au.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；没处理过会先处理")
+    au.add_argument(
+        "spans", nargs="*", metavar="起..止",
+        help="把这一段放大成一张图和一张表，如 0:44..0:50、1:02.5..1:03；可以写多个",
+    )  # fmt: skip
+    au.add_argument(
+        "--speech", action="store_true",
+        help="加上人声转写（whisper.cpp small，第一次用时下载约 488 MB 的模型）；转写过就一直带着",
+    )  # fmt: skip
+    au.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
     rm = sub.add_parser("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
     rm.add_argument("names", nargs="+", metavar="NAME")
@@ -90,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
                 return _process(root, args.video, args.budget, args.command, args.verbose)
             case "frame":
                 return _frame(root, args.video, args.what, args.crop, args.sheet, args.verbose)
+            case "audio":
+                return _audio(root, args.video, args.spans, args.speech, args.verbose)
             case "list":
                 return _list(root)
             case "rm":
@@ -105,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     except _Stop as e:
         print(e, file=sys.stderr)
         return e.code
-    except SpecError as e:  # 取帧的写法不对，或指向视频里没有的画面
+    except (SpecError, SpanError) as e:  # 写法不对，或指向视频里没有的时刻
         print(e, file=sys.stderr)
         return 2
 
@@ -162,6 +181,52 @@ def _frame(
     return 0
 
 
+def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: bool) -> int:
+    _logging(verbose)
+    windows = parse_spans(texts)  # 写法先全部核对：写错了不必先处理一遍视频
+    video, fp, workdir = _open(root, video)
+    with _products(workdir):
+        if not pipeline.prepared(workdir):
+            _run(root, video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
+            print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
+        source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
+        check_within(windows, source.duration_ms)
+        if not source.has_audio:
+            print(f"这个视频没有音轨：{source.path}")
+            return 0
+        cache = workspace.chart_cache(root)
+        try:
+            audio = pipeline.listen(video, fp, workdir, speech, workspace.models(root), cache)
+        except SpeechUnavailable as e:
+            # 导出的音轨留着：重跑同一条命令时跳过，只补转写和图表
+            raise _Stop(4, str(e)) from e
+        zoomed = pipeline.zoom(workdir, windows, cache)
+        sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
+    track = workdir / sound.track
+    length = timestamp(round(sound.samples * 1000 / sound.rate))
+    print(f"音轨：{track}（{sound.rate} Hz 单声道，{length}）")
+    first = audio.minutes[0]
+    print(
+        f"声音图和逐秒表：{workdir / first.chart}、{Path(first.table).name} 起，"
+        f"共 {len(audio.minutes)} 分钟"
+    )
+    top = max(audio.minutes, key=lambda m: (m.loudest_db, -m.loudest_ms))
+    print(f"最响：{timestamp(top.loudest_ms)}，{round(top.loudest_db)} dB")
+    print(_speech_status(audio.speech))
+    for text, z in zip(texts, zoomed, strict=True):
+        a, b = timestamp(z.window.start_ms), timestamp(z.window.end_ms)
+        print(f"{text} → {a} 至 {b}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
+    return 0
+
+
+def _speech_status(speech: audio_contract.Speech | None) -> str:
+    if speech is None:
+        return "人声：未转写（要转写加 --speech）"
+    if not speech.sentences:
+        return f"人声：没有识别出（{speech.engine}）"
+    return f"人声：{speech.sentences} 句（{speech.engine}，语言 {speech.language}）"
+
+
 def _logging(verbose: bool) -> None:
     logging.basicConfig(
         level=logging.INFO if verbose else logging.WARNING,
@@ -195,19 +260,14 @@ def _products(workdir: Path) -> Iterator[None]:
 
 
 def _run(root: Path, video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
-    """跑处理流程到 until；输入不合格就停下，退出码 2；转写模型准备不了，退出码 4。"""
+    """跑处理流程到 until；输入不合格就停下，退出码 2。"""
     fresh = not workdir.exists()
     try:
-        pipeline.run(
-            video, fp, workdir, budget, until, workspace.guide(root), workspace.models(root)
-        )
+        pipeline.run(video, fp, workdir, budget, until, workspace.guide(root))
     except UnsupportedInput as e:
         if fresh and workdir.exists():
             workspace.remove(workdir)  # 不合格的输入不留下空目录
         raise _Stop(2, f"输入不符合要求：{e}") from e
-    except SpeechUnavailable as e:
-        # 做好的画面留着：重跑同一条命令时跳过，只补转写和地图
-        raise _Stop(4, str(e)) from e
 
 
 def _summarize(workdir: Path) -> None:

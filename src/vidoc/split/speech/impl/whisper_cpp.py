@@ -1,7 +1,7 @@
 """转写的当前实现：whisper.cpp（经 pywhispercpp）加 small 模型，本机离线识别，自动识别语言。
 
-- 声音用 PyAV 解成 whisper 要的 16 kHz 单声道浮点；时间按声音流和画面流的起点差校正，
-  和画面在同一条时间线上。
+- 读声音这一步导出的音轨（第 0 个采样就是画面的 0:00），用 PyAV 换成 whisper 要的 16 kHz
+  单声道浮点；识别出的时间就是画面时间，这里不再校正。
 - 模型只在真要转写时才下载，放进 ~/.vidoc/models/。不用 pywhispercpp 自带的下载：它默认存到
   系统的应用数据目录，直接写正式文件名（中断会留下半截文件被当成模型），也不查 HTTP 状态。
 """
@@ -11,7 +11,6 @@ import logging
 import os
 import urllib.request
 from dataclasses import dataclass
-from fractions import Fraction
 from pathlib import Path
 
 import av
@@ -39,36 +38,25 @@ class Heard:
     lines: list[Line]
 
 
-def transcribe(video: Path, video_index: int, models: Path) -> Heard:
-    samples, offset_ms = decode_audio(video, video_index)
+def transcribe(track: Path, models: Path) -> Heard:
+    samples = load(track)
     if samples.size == 0:
         return Heard(None, [])
     language, lines = recognize(samples, ensure_model(models))
-    shifted = [Line(x.start_ms + offset_ms, x.end_ms + offset_ms, x.text) for x in lines]
-    return Heard(language, shifted)
+    return Heard(language, lines)
 
 
-def decode_audio(video: Path, video_index: int) -> tuple[np.ndarray, int]:
-    """第一条音轨解成 16 kHz 单声道 float32，以及它比画面流晚开始多少毫秒。没有音轨给空数组。"""
-    with av.open(str(video)) as container:
-        if not container.streams.audio:
-            return np.zeros(0, dtype=np.float32), 0
-        audio = container.streams.audio[0]
-        picture = container.streams[video_index]
-        resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
-        chunks: list[np.ndarray] = []
-        first: float | None = None
-        for frame in container.decode(audio):
-            if first is None and frame.time is not None:
-                first = frame.time
+def load(track: Path) -> np.ndarray:
+    """对齐好的音轨换成 16 kHz 单声道 float32，第 0 个采样仍是画面的 0:00。"""
+    resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
+    chunks: list[np.ndarray] = []
+    with av.open(str(track)) as container:
+        for frame in container.decode(audio=0):
             chunks.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(frame))
-        chunks.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(None))
-        picture_start = float((picture.start_time or 0) * (picture.time_base or Fraction(0)))
+    chunks.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(None))
     if not chunks:
-        return np.zeros(0, dtype=np.float32), 0
-    samples = np.concatenate(chunks).astype(np.float32, copy=False)
-    start = picture_start if first is None else first
-    return samples, round((start - picture_start) * 1000)
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32, copy=False)
 
 
 def ensure_model(models: Path) -> Path:
@@ -87,7 +75,7 @@ def ensure_model(models: Path) -> Path:
         download(MODEL_URL, path, MODEL_SIZE, MODEL_SHA256)
     except (OSError, ValueError) as e:
         raise SpeechUnavailable(
-            f"下载转写模型失败：{e}（{MODEL_URL}）。网络通了重跑同一条命令即可，做好的画面不会重做"
+            f"下载转写模型失败：{e}（{MODEL_URL}）。网络通了重跑同一条命令即可，做好的部分不会重做"
         ) from e
     log.warning("模型已就绪：%s", path)
     return path

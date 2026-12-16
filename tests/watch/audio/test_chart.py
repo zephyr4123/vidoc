@@ -1,5 +1,8 @@
 """画声音图：尺寸固定（宽 1568 像素），字体缓存写进给定的目录，不写进家目录别处。"""
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -19,12 +22,31 @@ def _plot(sentences: list[Sentence] | None) -> Plot:
     )  # fmt: skip
 
 
-def test_chart_is_a_fixed_width_png_and_caches_fonts_where_told(tmp_path: Path) -> None:
-    dest, cache = tmp_path / "audio" / "m0001.png", tmp_path / "mpl"
-    draw(_plot(None), dest, cache)
+def test_chart_is_a_fixed_width_png(tmp_path: Path) -> None:
+    dest = tmp_path / "audio" / "m0001.png"
+    draw(_plot(None), dest, tmp_path / "mpl")
     with Image.open(dest) as image:
         assert image.size == (1_568, 578)
+
+
+def test_font_cache_goes_where_told_not_into_home(tmp_path: Path) -> None:
+    """matplotlib 只在进程里第一次加载时读缓存位置，所以在全新的进程里画一张来验证。"""
+    home, cache = tmp_path / "home", tmp_path / "mpl"
+    home.mkdir()
+    env = {k: v for k, v in os.environ.items() if k not in ("MPLCONFIGDIR", "XDG_CACHE_HOME")}
+    script = (
+        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[3]);"
+        "from tests.watch.audio.test_chart import _plot;"
+        "from vidoc.watch.audio.impl.chart import draw;"
+        "draw(_plot(None), Path(sys.argv[1]), Path(sys.argv[2]))"
+    )
+    root = Path(__file__).parents[3]
+    subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "m.png"), str(cache), str(root)],
+        env={**env, "HOME": str(home)}, check=True, capture_output=True,
+    )  # fmt: skip
     assert any(cache.iterdir())
+    assert list(home.iterdir()) == []
 
 
 def test_speech_adds_a_lane_below(tmp_path: Path) -> None:
