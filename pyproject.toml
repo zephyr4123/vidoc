@@ -8,6 +8,7 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "av>=19.1.0",
+    "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "pillow>=13.0.0",
     "pydantic>=2.14.4",
@@ -70,6 +71,7 @@ modules = [
     "vidoc.watch.index",
     "vidoc.watch.replay",
     "vidoc.watch.detail",
+    "vidoc.watch.audio",
 ]
 ignore_imports = ["vidoc.** -> vidoc.*.*.contract"]
 
