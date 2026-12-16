@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.conftest import FakeWhisper, MakeVideo, only_video
+from tests.conftest import FakeWhisper, MakeVideo, beat_cells, only_video
 from vidoc import pipeline
 from vidoc.cli import main
 from vidoc.split.speech.core import Line
@@ -172,14 +172,17 @@ def test_a_grid_is_marked_on_every_zoom(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """agent 从节拍候选里选定一个，原样写回 --grid：每段放大的表多一列"拍"。"""
-    assert main(["audio", str(plain_mp4), "0:01..0:02", "--grid", "120@0:00.25"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[-2] == "拍网格：120 BPM，第 0 拍 0:00.25。"
-    table = (only_video(vidoc_home) / "audio" / "r00001000-00002000.md").read_text("utf-8")
-    body = table.split("```text\n")[1].split("```")[0].splitlines()
-    # "起"之后、条形之前的那一格就是"拍"（没取帧，没有"画"列）
-    beats = {line.split()[0]: [x for x in line.split()[7:] if "█" not in x] for line in body[1:]}
-    assert {k: v for k, v in beats.items() if v} == {"0:01.24": ["2"], "0:01.74": ["3"]}
+    spans = ["0:01..0:02", "0:02..0:03"]
+    assert main(["audio", str(plain_mp4), *spans, "--grid", "120@0:00.25"]) == 0
+    out = capsys.readouterr().out
+    assert "拍网格：120 BPM，第 0 拍 0:00.25。" in out
+    audio = only_video(vidoc_home) / "audio"
+    marked = [beat_cells((audio / f"{stem}_g120-250.md").read_text("utf-8"))
+              for stem in ("r00001000-00002000", "r00002000-00003000")]  # fmt: skip
+    assert [{t: b for t, b in cells.items() if b} for cells in marked] == [
+        {"0:01.24": "2", "0:01.74": "3"},
+        {"0:02.24": "4", "0:02.74": "5"},
+    ]
 
 
 @pytest.mark.parametrize(

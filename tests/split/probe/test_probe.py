@@ -98,7 +98,6 @@ def test_any_local_file_ffmpeg_can_decode_is_accepted(
 @pytest.mark.parametrize(
     ("name", "args", "named"),
     [
-        ("clip.mp4", (*_PICTURE, "-c:v", "libx264"), "MP4"),
         ("clip.mov", (*_PICTURE, "-c:v", "libx264"), "QuickTime MOV"),
         ("clip.m4v", (*_PICTURE, "-c:v", "libx264"), "M4V"),
         ("clip.3gp", (*_PICTURE, "-c:v", "libx264"), "3GP"),
@@ -130,6 +129,10 @@ def test_the_container_is_named_as_the_file_declares_itself(
         ("heic", "QuickTime / MP4 一族（品牌 heic）"),
         # ISO 标准要求 MP4 一族声明品牌：不声明的只有老式 QuickTime 文件
         (None, "QuickTime MOV"),
+        # 有品牌一栏却是空的、乱码（文件损坏）：不说成老式 QuickTime，乱码也不进地图
+        ("", "QuickTime / MP4 一族（品牌读不出）"),
+        ("    ", "QuickTime / MP4 一族（品牌读不出）"),
+        ("\udcff\udcfe\udcfd\udcfc", "QuickTime / MP4 一族（品牌读不出）"),
     ],
 )
 def test_the_mov_family_is_named_by_its_brand(brand: str | None, named: str) -> None:

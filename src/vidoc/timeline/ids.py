@@ -7,7 +7,8 @@
 import re
 from dataclasses import dataclass
 
-_DIGITS = re.compile(r"[0-9]+")
+# 一段数字最多 9 位：够写任何时长，又挡住几千位的数（Python 转不了，会抛出写法错之外的错）
+_DIGITS = re.compile(r"[0-9]{1,9}")
 _FRACTION = re.compile(r"[0-9]{1,3}")
 _EXAMPLES = "0:44..0:50、1:02.5..1:03"
 

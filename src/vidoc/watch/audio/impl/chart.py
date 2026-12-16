@@ -226,6 +226,9 @@ def _beat_numbers(ax: "Axes", plot: Plot, beats: Beats) -> None:
             ms / 1000, 0.5, f"{n}", color=INK, fontsize=9, va="center", ha="center",
             bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 1},
         )  # fmt: skip
+    if not beats.labels:
+        ax.text(0.004, 0.5, "no beat in this span", transform=ax.transAxes, color=INK_2,
+                fontsize=9, va="center")  # fmt: skip
     ax.set_ylim(0, 1)
     ax.set_yticks([])
     _frame(ax, plot, beats.note)

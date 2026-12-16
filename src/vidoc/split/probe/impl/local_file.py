@@ -1,7 +1,9 @@
 """取材的当前实现：本地文件，FFmpeg 能从里面解出画面或声音就收。
 
-不看容器、不看扩展名：MP4、MOV、MKV、WebM、AVI、GIF，MP3、WAV、M4A、FLAC 都由 FFmpeg 读，
-不为某种格式单独适配，也不先转成 MP4（转码费时、掉画质，地图里记的原视频还会变成临时文件）。
+收不收不看容器、不看扩展名：MP4、MOV、MKV、WebM、AVI、GIF，MP3、WAV、M4A、FLAC 都由 FFmpeg 读，
+不为某种格式单独适配，也不先转成 MP4（转码费时、掉画质，地图里记的原视频还会变成临时文件）。只有
+格式名一项：MOV、MP4 一族按文件声明的品牌写（FFmpeg 的全名一律是 QuickTime / MOV），其他用
+FFmpeg 的全名。
 
 时间轴跟着画面走：0:00 是画面流的起点，片长按它量。音频文件没有画面，跟着音轨走。
 """
@@ -80,6 +82,9 @@ def mov_family(brand: str | None) -> str:
     if brand is None:
         return _BRANDS["qt"]
     brand = brand.strip()
+    if not brand or not brand.isascii() or not brand.isprintable():
+        # 有品牌这一栏却是空的、乱码（文件损坏）：不当成老式 QuickTime，也不把乱码写进地图
+        return "QuickTime / MP4 一族（品牌读不出）"
     named = _BRANDS.get(brand) or _BRAND_FAMILIES.get(brand[:3])
     return named or f"QuickTime / MP4 一族（品牌 {brand}）"
 

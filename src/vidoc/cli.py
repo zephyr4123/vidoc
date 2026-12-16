@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     au.add_argument(
         "--grid", metavar="BPM@时间",
         help="在放大的每一段上标出你选定的拍网格：表里多一列\"拍\"、图上画拍线；写法和节拍候选"
-        "打印的 BPM、第一拍一样，如 112.81@0:00.401，第一拍是第 0 拍",
+        "打印的 BPM、第 0 拍一样，如 112.81@0:00.401",
     )  # fmt: skip
     au.add_argument(
         "--speech", action="store_true",
@@ -211,7 +211,7 @@ def _audio(
     spans = [parse_span(text) for text in texts]
     grid = parse_grid(grid_text) if grid_text is not None else None
     if grid is not None and not spans:
-        raise GridError("拍网格标在放大的一段上：写上要放大的时间段，整分钟就写 0:00..1:00")
+        raise GridError("--grid 标在放大的一段上：写上要放大的时间段，整分钟就写 0:00..1:00")
     # matplotlib 默认把字体缓存写进 ~/.matplotlib/：放进 ~/.vidoc/，随环境一起删
     os.environ["MPLCONFIGDIR"] = str(workspace.chart_cache(root))
     video, fp, workdir = _open(root, video)

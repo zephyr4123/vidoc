@@ -62,7 +62,9 @@ def test_parse_second_reads_the_id_back(text: str, expected: int | None) -> None
 @pytest.mark.parametrize(
     ("text", "expected"),
     [("0:05", 5000), ("0:05.5", 5500), ("0:05.53", 5530), ("1:00.08", 60080), ("0:05.", None),
-     ("0:05.1234", None), ("0:05.-1", None), ("x", None)],
+     ("0:05.1234", None), ("0:05.-1", None), ("x", None),
+     # 几千位的数 Python 转不了：和别的写法错一样读不出，不抛别的错
+     ("9" * 5000 + ":00", None)],
 )  # fmt: skip
 def test_parse_time_reads_timestamps_back(text: str, expected: int | None) -> None:
     assert parse_time(text) == expected
@@ -86,7 +88,8 @@ def test_parse_span_reads_both_ends(text: str, expected: Span) -> None:
 @pytest.mark.parametrize(
     ("text", "says"),
     [("0:44", "看不懂"), ("0:44..", "看不懂"), ("..0:50", "看不懂"), ("0:44..x", "看不懂"),
-     ("0:50..0:44", "起点要早于终点"), ("0:44..0:44", "起点要早于终点")],
+     ("0:50..0:44", "起点要早于终点"), ("0:44..0:44", "起点要早于终点"),
+     ("9" * 5000 + ":00..1:00", "看不懂")],
 )  # fmt: skip
 def test_parse_span_says_what_is_wrong(text: str, says: str) -> None:
     with pytest.raises(SpanError, match=says):

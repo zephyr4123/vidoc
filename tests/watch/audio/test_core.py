@@ -5,6 +5,7 @@ from fractions import Fraction
 
 import pytest
 
+from tests.conftest import beat_cells
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio.core import (
     Frames,
@@ -161,8 +162,8 @@ def test_speech_status_counts_the_lines_marked_as_sung() -> None:
 def test_tempo_notes_list_the_candidates_strongest_first() -> None:
     zh, en = tempo_notes([Tempo(75.0, 388, 0.35), Tempo(150.0, 391, 0.27)])
     assert zh == (
-        "节拍候选（起音的自相关，强的在前）：75.00 BPM，第一拍 0:00.388，强度 0.35；"
-        "150.00 BPM，第一拍 0:00.391，强度 0.27。"
+        "节拍候选（起音的自相关，强的在前）：75.00 BPM，第 0 拍 0:00.388，强度 0.35；"
+        "150.00 BPM，第 0 拍 0:00.391，强度 0.27。"
     )
     assert en == "tempo candidates: 75.00 BPM from 0:00.388 (0.35), 150.00 BPM from 0:00.391 (0.27)"
     assert tempo_notes(None) == ("节拍候选：不到 10 秒，不估。", "tempo: under 10 s, not estimated")
@@ -254,7 +255,7 @@ def test_titles_name_the_minute_or_the_span() -> None:
 
 
 def test_a_grid_is_written_back_the_way_candidates_are_printed() -> None:
-    """候选打印成"112.81 BPM，第一拍 0:00.401"，原样写回就是 112.81@0:00.401；BPM 按写的十进制数
+    """候选打印成"112.81 BPM，第 0 拍 0:00.401"，原样写回就是 112.81@0:00.401；BPM 按写的十进制数
     精确记。"""
     grid = parse_grid("112.81@0:00.401")
     assert grid == Grid(Fraction("112.81"), 401)
@@ -269,12 +270,14 @@ def test_a_grid_is_written_back_the_way_candidates_are_printed() -> None:
     ("text", "said"),
     [("112.81", "看不懂"), ("112.81@", "看不懂"), ("@0:01", "看不懂"), ("abc@0:01", "看不懂"),
      ("1e3@0:01", "看不懂"), ("-5@0:01", "看不懂"), ("120@1:2", "看不懂"),
-     ("120@0:01@0:02", "看不懂"),
+     ("120@0:01@0:02", "看不懂"), ("1234567@0:01", "看不懂"), ("1" * 5000 + "@0:01", "看不懂"),
      ("0@0:01", "大于 0"), ("0.00@0:01", "大于 0"), ("7000@0:00", "不到 10 毫秒")],
 )  # fmt: skip
 def test_a_grid_written_wrong_says_what_is_wrong(text: str, said: str) -> None:
-    with pytest.raises(GridError, match=said):
+    """和 --crop 一样，消息先写出是哪个选项、写的什么。"""
+    with pytest.raises(GridError, match=said) as raised:
         parse_grid(text)
+    assert str(raised.value).startswith(f"--grid {text}：")
 
 
 def test_beats_are_counted_from_beat_zero_both_ways() -> None:
@@ -301,14 +304,15 @@ def test_a_grid_adds_the_beat_column_and_says_which_grid(grid: Grid, cells: list
     text = _minute_table(None, grid=grid)
     note, _ = grid_note(grid)
     assert f"\n节拍候选：不到 10 秒，不估。\n{note}\n" in text
+    assert list(beat_cells(text).values()) == cells
+
+
+def test_the_beat_column_comes_after_the_picture_column() -> None:
+    frames = Frames(ms=[0, 400, 1_200, 1_700], info=[11_301, 48, 47, 900])
+    text = _minute_table(None, frames, Grid(Fraction(40), 250))
     lines = text.split("```text\n")[1].split("```")[0].splitlines()
-    assert lines[0].split()[-1] == "拍"
-    assert [_beats(line) for line in lines[1:]] == [[c] if c else [] for c in cells]
-
-
-def _beats(line: str) -> list[str]:
-    """一行表里"起"之后、条形之前的那一格（没取帧时就是"拍"列）。"""
-    return [x for x in line.split()[7:] if "█" not in x]
+    assert lines[0].split()[-2:] == ["画", "拍"]
+    assert [line.split()[7:9] for line in lines[1:]] == [["11301", "0"], ["900", "1"], ["-"]]
 
 
 def test_without_a_grid_there_is_no_beat_column() -> None:
@@ -321,16 +325,20 @@ def test_beat_marks_number_beats_like_time_labels_and_thin_dense_lines() -> None
     """图上每拍一条竖线；序号像时间标签一样挑着写（1、2、5、10……拍一个），不按小节；拍比图上能
     分开的还密，就只画写了序号的。"""
     grid = Grid(Fraction(120), 0)
-    few = beat_marks(grid, Span(0, 3_000), most_labels=12, most_lines=300)
+    few = beat_marks(grid, Span(0, 3_000), most_lines=300)
     assert few.lines == [0, 500, 1_000, 1_500, 2_000, 2_500]
     assert few.labels == [(ms, n) for n, ms in enumerate(few.lines)]
     assert few.note == "beats: 120 BPM, beat 0 at 0:00.00"
-    minute = beat_marks(grid, Span(0, 60_000), most_labels=12, most_lines=300)
+    minute = beat_marks(grid, Span(0, 60_000), most_lines=300)
     assert len(minute.lines) == 120
     assert [n for _, n in minute.labels] == list(range(0, 120, 10))
     assert minute.note.endswith(", numbered every 10")
-    thin = beat_marks(grid, Span(0, 60_000), most_labels=12, most_lines=50)
+    thin = beat_marks(grid, Span(0, 60_000), most_lines=50)
     assert thin.lines == [ms for ms, _ in thin.labels]
     assert thin.note.endswith(", numbered every 10, lines only where numbered")
-    before = beat_marks(Grid(Fraction(120), 10_000), Span(0, 3_000), most_labels=12, most_lines=300)
+    before = beat_marks(Grid(Fraction(120), 10_000), Span(0, 3_000), most_lines=300)
     assert [n for _, n in before.labels] == [-20, -19, -18, -17, -16, -15]
+    # 放大的一段不从整十拍开始：序号从这一段里第一个整十拍写起，不写到横轴外面去
+    late = beat_marks(grid, Span(3_600, 60_000), most_lines=300)
+    assert [n for _, n in late.labels] == list(range(10, 120, 10))
+    assert all(3_600 <= ms < 60_000 for ms, _ in late.labels)

@@ -89,6 +89,20 @@ def vidoc_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
+def beat_cells(table: str) -> dict[str, str]:
+    """声音表里每行的"拍"一格（没有拍为空），按行首的时间。拍列在"起"（和"画"）之后；空格读不出
+    位置，所以按列数取。"""
+    head, *body = table.split("```text\n")[1].split("```")[0].splitlines()
+    assert head.split()[-1] == "拍", head
+    skip = len(head.split()) - 1
+    cells = {}
+    for line in body:
+        time, *rest = line.split()
+        beat = [x for x in rest[skip - 1 :] if "█" not in x]
+        cells[time] = beat[0] if beat else ""
+    return cells
+
+
 def only_video(home: Path) -> Path:
     """家目录里唯一一个视频的产物目录。"""
     dirs = sorted((home / "videos").iterdir())

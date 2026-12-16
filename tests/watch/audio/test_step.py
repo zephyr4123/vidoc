@@ -6,6 +6,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from tests.conftest import MakeVideo, export_track
 from vidoc import contract_io
@@ -84,7 +85,7 @@ def test_a_zoom_finds_the_hit_to_the_hundredth(work: Path) -> None:
 
 def test_a_minute_with_a_beat_names_its_tempo(make_video: MakeVideo, tmp_path: Path) -> None:
     """12 秒、120 BPM 的点击（第一下在 0.25 秒）：从视频一路算到表头的节拍候选。从数字静音突然
-    起声，起音可能早一格（见 test_bands），第一拍容 10 毫秒。"""
+    起声，起音可能早一格（见 test_bands），第 0 拍容 10 毫秒。"""
     video = make_video(
         "beat.mp4", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=12",
         "-f", "lavfi", "-i",
@@ -98,7 +99,7 @@ def test_a_minute_with_a_beat_names_its_tempo(make_video: MakeVideo, tmp_path: P
     assert any(abs(t.bpm - 120) < 0.1 for t in audio.tempo or [])
     (minute,) = audio.minutes
     line = next(x for x in (work / minute.table).read_text("utf-8").splitlines() if "节拍" in x)
-    found = [(float(b), t) for b, t in re.findall(r"(\d+\.\d\d) BPM，第一拍 (\S+)，", line)]
+    found = [(float(b), t) for b, t in re.findall(r"(\d+\.\d\d) BPM，第 0 拍 (\S+)，", line)]
     assert any(abs(bpm - 120) < 0.1 and first in ("0:00.24", "0:00.25") for bpm, first in found), (
         line
     )
@@ -124,14 +125,18 @@ def test_rerun_redraws_every_chart_but_keeps_the_track(work: Path) -> None:
     assert (work / sound_contract.TRACK).exists()
 
 
-def test_a_grid_numbers_the_beats_in_the_zoom(work: Path) -> None:
-    """120 BPM、第 0 拍 0:00.25：每 0.5 秒一拍，拍号写在它落进的那一行。"""
-    (zoomed,) = audio_step.zoom(work, [Span(0, 3_000)], Grid(Fraction(120), 250))
-    assert zoomed.step_ms == 50
-    text = zoomed.table.read_text(encoding="utf-8")
-    assert "拍网格：120 BPM，第 0 拍 0:00.25。" in text
-    body = text.split("```text\n")[1].split("```")[0].splitlines()
-    # "起"之后、条形之前的那一格就是"拍"（没取帧，没有"画"列）
-    beats = {line.split()[0]: [x for x in line.split()[7:] if "█" not in x] for line in body[1:]}
-    assert beats["0:00.25"] == ["0"] and beats["0:02.75"] == ["5"]
-    assert sum(1 for b in beats.values() if b) == 6
+def test_each_grid_gets_its_own_zoom(work: Path) -> None:
+    """同一段换一张网格、不标网格，各存一份，不互相覆盖：两个候选分开标，都还在。标了网格的图多一条
+    写拍号的窄栏。"""
+    span = [Span(0, 3_000)]
+    (bare,) = audio_step.zoom(work, span, None)
+    (slow,) = audio_step.zoom(work, span, Grid(Fraction(120), 250))
+    (fast,) = audio_step.zoom(work, span, Grid(Fraction("112.81"), 401))
+    assert [z.chart.name for z in (bare, slow, fast)] == [
+        "r00000000-00003000.png",
+        "r00000000-00003000_g120-250.png",
+        "r00000000-00003000_g112.81-401.png",
+    ]
+    assert all(z.chart.exists() and z.table.exists() for z in (bare, slow, fast))
+    with Image.open(bare.chart) as b, Image.open(slow.chart) as s:
+        assert b.width == s.width and b.height < s.height

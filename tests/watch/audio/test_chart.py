@@ -3,13 +3,17 @@
 字体缓存不写进家目录别处：由 cli 在进程入口设好，见 tests/test_audio.py。
 """
 
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
+import pytest
 from PIL import Image
 
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio.core import (
+    Beats,
     Frames,
     Grid,
     Levels,
@@ -20,6 +24,7 @@ from vidoc.watch.audio.core import (
     rows,
     ticks,
 )
+from vidoc.watch.audio.impl import chart
 from vidoc.watch.audio.impl.chart import CELLS, WIDTH_PX, Plot, draw
 
 # 读一张图约 宽×高/750 token：一分钟的图不超过约 1500
@@ -52,7 +57,7 @@ def _plot(
         sentences=sentences,
         picture=picture,
         tempo_note="tempo candidates: 150.00 BPM from 1:00.00 (0.30)",
-        beats=beat_marks(grid, axis, 12, 300) if grid else None,
+        beats=beat_marks(grid, axis, 300) if grid else None,
     )
 
 
@@ -91,3 +96,27 @@ def test_a_grid_adds_a_strip_of_beat_numbers(tmp_path: Path) -> None:
     draw(_plot(said, picture=True, grid=grid), tmp_path / "grid.png")
     (_, all_), (width, height) = _size(tmp_path / "all.png"), _size(tmp_path / "grid.png")
     assert width == WIDTH_PX and all_ < height <= MAX_GRID_HEIGHT_PX
+
+
+def test_the_beat_strip_sits_above_the_transcript_and_says_when_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """拍号那一栏在转写栏之上；放大的一段短过一拍、一拍都没落进来，栏里写明，不留一条空栏。"""
+    drawn: dict[str, Any] = {}
+
+    def keep(name: str, real: Any) -> Any:
+        def call(ax: Any, *args: Any) -> None:
+            real(ax, *args)
+            drawn[name] = ax
+
+        return call
+
+    monkeypatch.setattr(chart, "_beat_numbers", keep("beats", chart._beat_numbers))
+    monkeypatch.setattr(chart, "_speech", keep("speech", chart._speech))
+    empty = Beats([], [], "beats: 40 BPM, beat 0 at 0:00.00")
+    plot = replace(_plot([Sentence(1, 61_000, 63_500, "hello")]), beats=empty)
+    draw(plot, tmp_path / "short.png")
+    beats, speech = drawn["beats"], drawn["speech"]
+    assert speech is speech.figure.axes[-1]
+    assert beats.get_position().y0 > speech.get_position().y0
+    assert [t.get_text() for t in beats.texts] == ["no beat in this span"]

@@ -54,8 +54,9 @@ def run(workdir: Path) -> out.Audio:
         notes = core.tempo_notes(_tempo(levels.rise, window))
         chart_file, table_file = out.minute_files(minute)
         (ms, db), _ = _render(
-            workdir, levels, window, axis, minute, notes, None, overlay, (chart_file, table_file)
-        )
+            workdir, levels, window, axis, overlay, (chart_file, table_file),
+            minute=minute, tempo_notes=notes, grid=None,
+        )  # fmt: skip
         minutes.append(out.Minute(
             minute=minute, chart=chart_file, table=table_file, loudest_ms=ms, loudest_db=db,
         ))  # fmt: skip
@@ -82,9 +83,12 @@ def zoom(workdir: Path, spans: Sequence[Span], grid: core.Grid | None) -> list[Z
     done = []
     for span in spans:
         window, _ = core.zoom_window(span, source.duration_ms)
-        files = out.zoom_files(window.start_ms, window.end_ms)
+        files = out.zoom_files(window.start_ms, window.end_ms, _suffix(grid))
         levels = bands.measure(track, window)
-        _, every = _render(workdir, levels, window, window, None, None, grid, overlay, files)
+        _, every = _render(
+            workdir, levels, window, window, overlay, files,
+            minute=None, tempo_notes=None, grid=grid,
+        )  # fmt: skip
         done.append(Zoomed(window, every, workdir / files[0], workdir / files[1]))
     return done
 
@@ -101,11 +105,12 @@ def _render(
     levels: core.Levels,
     window: Span,
     axis: Span,
+    overlay: _Overlay,
+    files: tuple[str, str],
+    *,
     minute: int | None,
     tempo_notes: tuple[str, str] | None,
     grid: core.Grid | None,
-    overlay: _Overlay,
-    files: tuple[str, str],
 ) -> tuple[tuple[int, float], int]:
     """画一张图、排一张表，返回最响的时刻和分贝、表的行距。行距按横轴算：最后一分钟不满也是
     每行 1 秒；放大的一段已对齐到它的行距。tempo_notes：每分钟的节拍候选（中文、英文），放大的
@@ -141,10 +146,15 @@ def _render(
         sentences=core.overlapping(heard.sentences, axis) if heard else None,
         picture=frames is not None,
         tempo_note=tempo_en,
-        beats=core.beat_marks(grid, axis, core.MAJOR_TICKS, chart.BEAT_LINES) if grid else None,
+        beats=core.beat_marks(grid, axis, chart.BEAT_LINES) if grid else None,
     )
     chart.draw(plot, workdir / chart_file)
     return peak, every
+
+
+def _suffix(grid: core.Grid | None) -> str:
+    """标了拍网格的放大另存一份，名字后面带上网格：换一张网格、不标网格，都不互相覆盖。"""
+    return f"_g{core.bpm_text(grid)}-{grid.first_ms}" if grid else ""
 
 
 def _track(workdir: Path) -> Path:

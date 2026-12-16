@@ -43,7 +43,8 @@ PICTURE_COLUMN = "画"
 BEAT_COLUMN = "拍"
 # 图上拍的序号隔几拍写一个，从这组步长里挑，和时间标签一样好读；不按小节挑，不替 agent 定拍号
 BEAT_STEPS = (1, 2, 5, 10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000)
-_BPM = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+# 拍网格的 BPM：整数、小数各最多 6 位，够写任何拍速，又挡住几千位的数（Python 转不了）
+_BPM = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,6})?")
 # 图上的画面变化栏按对数画，从 10 字节到 10 万字节：静止几十，动起来几百，切镜头上千到上万
 PICTURE_SHOWN_BYTES = (10, 100_000)
 
@@ -74,8 +75,8 @@ class Row:
     # 这一行里开始显示的帧，新增信息最多的那一帧有多少字节；没取帧、或没有帧在这一行开始（画面
     # 没换）为空
     picture_bytes: int | None
-    # 这一行里第一拍和最后一拍的序号；没写拍网格、或这一行里没有拍为空
-    beats: tuple[int, int] | None
+    # 落在这一行里的拍的序号（可能是空的）；没写拍网格为空
+    beats: range | None
 
 
 @dataclass(frozen=True)
@@ -124,22 +125,26 @@ class GridError(ValueError):
 @dataclass(frozen=True)
 class Grid:
     """agent 从节拍候选里选定的拍网格：第 n 拍 = first_ms + n × 60000 / bpm 毫秒，和 Tempo 同一个
-    定义。候选的 BPM 和第一拍原样写回（112.81@0:00.401）就是它：第一拍是第 0 拍，之前的拍是负数。
-    BPM 按写的十进制数精确记成分数，拍落在哪一行不受浮点舍入左右。"""
+    定义，之前的拍是负数。候选的 BPM 和第 0 拍原样写回（112.81@0:00.401）就是它。BPM 按写的十进制
+    数精确记成分数，拍落在哪一行不受浮点舍入左右。"""
 
     bpm: Fraction
     first_ms: int
 
+    @property
+    def period(self) -> Fraction:
+        """一拍多少毫秒。"""
+        return Fraction(60_000) / self.bpm
+
     def beats(self, start_ms: int, end_ms: int) -> range:
         """落在 [start_ms, end_ms) 里的拍的序号。"""
-        period = Fraction(60_000) / self.bpm
         return range(
-            math.ceil((start_ms - self.first_ms) / period),
-            math.ceil((end_ms - self.first_ms) / period),
+            math.ceil((start_ms - self.first_ms) / self.period),
+            math.ceil((end_ms - self.first_ms) / self.period),
         )
 
     def ms(self, n: int) -> float:
-        return float(self.first_ms + n * Fraction(60_000) / self.bpm)
+        return float(self.first_ms + n * self.period)
 
 
 @dataclass(frozen=True)
@@ -180,10 +185,7 @@ def minutes(duration_ms: int) -> list[Span]:
 
 def row_step(span_ms: int, most: int) -> int:
     """不超过 most 格的最小步长：一分钟的表每行 1 秒，放大的一段按长短取。"""
-    for s in STEPS:
-        if math.ceil(span_ms / s) <= most:
-            return s
-    return STEPS[-1]
+    return _pick(span_ms, most, STEPS)
 
 
 def zoom_window(span: Span, duration_ms: int) -> tuple[Span, int]:
@@ -236,7 +238,7 @@ def rows(
                 high_db=_db(_mean(levels.high[a:b])),
                 rise_db=max(levels.rise[a:b]),
                 picture_bytes=_most(frames, start, end) if frames is not None else None,
-                beats=_ends(grid.beats(start, end)) if grid is not None else None,
+                beats=grid.beats(start, end) if grid is not None else None,
             )
         )
     return out
@@ -291,7 +293,7 @@ def tempo_notes(tempos: Sequence[Tempo] | None) -> tuple[str, str]:
     if not tempos:
         return "节拍候选：起音没有重复的周期。", "tempo: no repeating onset period"
     zh = "；".join(
-        f"{t.bpm:.2f} BPM，第一拍 {timestamp(t.first_ms)}，强度 {t.strength:.2f}" for t in tempos
+        f"{t.bpm:.2f} BPM，第 0 拍 {timestamp(t.first_ms)}，强度 {t.strength:.2f}" for t in tempos
     )
     en = ", ".join(
         f"{t.bpm:.2f} BPM from {timestamp(t.first_ms)} ({t.strength:.2f})" for t in tempos
@@ -305,40 +307,43 @@ def parse_grid(text: str) -> Grid:
     first = parse_time(when)
     if not at or not _BPM.fullmatch(bpm) or first is None:
         raise GridError(
-            f"{text}：看不懂，拍网格写成 BPM@第 0 拍的时间，"
-            "和节拍候选打印的 BPM、第一拍一样，如 112.81@0:00.401"
+            f"--grid {text}：看不懂，写成 BPM@第 0 拍的时间，"
+            "和节拍候选打印的 BPM、第 0 拍一样，如 112.81@0:00.401"
         )
     rate = Fraction(bpm)
     if rate <= 0:
-        raise GridError(f"{text}：BPM 要大于 0")
-    if Fraction(60_000) / rate < HOP_MS:
-        raise GridError(f"{text}：一拍不到 {HOP_MS} 毫秒（声音的一格），BPM 写错了")
-    return Grid(rate, first)
+        raise GridError(f"--grid {text}：BPM 要大于 0")
+    grid = Grid(rate, first)
+    if grid.period < HOP_MS:
+        raise GridError(f"--grid {text}：一拍不到 {HOP_MS} 毫秒（声音的一格），BPM 写错了")
+    return grid
+
+
+def bpm_text(grid: Grid) -> str:
+    """BPM 照写回的数写，去掉多余的 0：表、图、命令输出、文件名同一种写法。"""
+    return f"{(Decimal(grid.bpm.numerator) / grid.bpm.denominator).normalize():f}"
 
 
 def grid_note(grid: Grid) -> tuple[str, str]:
-    """拍网格写成一句话：表里、命令输出里的中文，图上的英文。BPM 照写回的数写，去掉多余的 0。"""
-    bpm = f"{(Decimal(grid.bpm.numerator) / grid.bpm.denominator).normalize():f}"
-    at = timestamp(grid.first_ms)
+    """拍网格写成一句话：表里、命令输出里的中文，图上的英文。"""
+    bpm, at = bpm_text(grid), timestamp(grid.first_ms)
     return f"拍网格：{bpm} BPM，第 0 拍 {at}。", f"beats: {bpm} BPM, beat 0 at {at}"
 
 
-def beat_marks(grid: Grid, axis: Span, most_labels: int, most_lines: int) -> Beats:
-    """图上的拍：每拍一条竖线；序号像时间标签一样从 BEAT_STEPS 里挑步长，不超过 most_labels 个。
+def beat_marks(grid: Grid, axis: Span, most_lines: int) -> Beats:
+    """图上的拍：每拍一条竖线；序号像时间标签一样从 BEAT_STEPS 里挑步长，不超过 MAJOR_TICKS 个。
     拍多过 most_lines（图上分不开）就只画写了序号的。"""
-    beats = grid.beats(axis.start_ms, axis.end_ms)
-    every = next(
-        (s for s in BEAT_STEPS if math.ceil(len(beats) / s) <= most_labels), BEAT_STEPS[-1]
-    )
-    numbered = range(-(-beats.start // every) * every, beats.stop, every)
-    thinned = len(beats) > most_lines
+    every_beat = grid.beats(axis.start_ms, axis.end_ms)
+    every = _pick(len(every_beat), MAJOR_TICKS, BEAT_STEPS)
+    numbered = range(-(-every_beat.start // every) * every, every_beat.stop, every)
+    thinned = len(every_beat) > most_lines
     note = grid_note(grid)[1]
     if every > 1:
         note += f", numbered every {every}"
     if thinned:
         note += ", lines only where numbered"
     return Beats(
-        [grid.ms(n) for n in (numbered if thinned else beats)],
+        [grid.ms(n) for n in (numbered if thinned else every_beat)],
         [(grid.ms(n), n) for n in numbered],
         note,
     )
@@ -373,10 +378,10 @@ def table(
     width = max(len(label(r.start_ms, step_ms)) for r in lines)
     # 一个汉字在终端里占两格；画面变化可到五位数，那一列宽些；拍的一列按最长的那格
     overlaid = picture is Picture.OVERLAID
-    beats = [_beat_cell(r.beats) for r in lines] if grid is not None else None
-    beat_width = max(2, *(len(b) for b in beats)) if beats is not None else 0
+    beat_cells = [_beat_cell(r.beats) for r in lines] if grid is not None else None
+    beat_width = max(2, *(len(c) for c in beat_cells)) if beat_cells is not None else 0
     head = "".join(f"{'':3}{c}" for c in COLUMNS) + (f"{'':5}{PICTURE_COLUMN}" if overlaid else "")
-    if beats is not None:
+    if beat_cells is not None:
         head += f"{'':{beat_width}}{BEAT_COLUMN}"
     body = ["时间".ljust(width - 2) + head]
     under: dict[int, list[Sentence]] = {}
@@ -389,8 +394,8 @@ def table(
         cells = "".join(f"{round(v):>5}" for v in values)
         if overlaid:
             cells += f"{'-' if r.picture_bytes is None else r.picture_bytes:>7}"
-        if beats is not None:
-            cells += f"{beats[i]:>{beat_width + 2}}"
+        if beat_cells is not None:
+            cells += f"{beat_cells[i]:>{beat_width + 2}}"
         body.append(f"{label(r.start_ms, step_ms):<{width}}{cells}  {bar}".rstrip())
         for s in under.get(r.start_ms, []):
             sentence = span_text(Span(s.start_ms, s.end_ms))
@@ -401,15 +406,16 @@ def table(
     return f"# {title}\n\n{notes}\n\n```text\n" + "\n".join(body) + "\n```\n"
 
 
-def _ends(beats: range) -> tuple[int, int] | None:
-    return (beats[0], beats[-1]) if beats else None
+def _pick(count: int, most: int, steps: Sequence[int]) -> int:
+    """steps 里第一个能把 count 分成不超过 most 份的步长；都不够就用最大的。"""
+    return next((s for s in steps if math.ceil(count / s) <= most), steps[-1])
 
 
-def _beat_cell(beats: tuple[int, int] | None) -> str:
-    if beats is None:
+def _beat_cell(beats: range | None) -> str:
+    """一行里的拍：一拍写序号，几拍写首尾，没有拍空着。"""
+    if not beats:
         return ""
-    first, last = beats
-    return f"{first}" if first == last else f"{first}–{last}"
+    return f"{beats[0]}" if len(beats) == 1 else f"{beats[0]}–{beats[-1]}"
 
 
 def _grid(window: Span, every: int) -> list[int]:
