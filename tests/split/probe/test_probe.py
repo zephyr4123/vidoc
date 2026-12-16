@@ -4,7 +4,7 @@ import pytest
 
 from tests.conftest import MakeVideo
 from vidoc.split.probe.contract import UnsupportedInput
-from vidoc.split.probe.impl.local_file import probe
+from vidoc.split.probe.impl.local_file import mov_family, probe
 
 _PICTURE = ("-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:duration=1")
 
@@ -23,7 +23,7 @@ def test_reads_the_technical_facts_from_the_headers(plain_mp4: Path) -> None:
     """编码、档次、像素格式、码率、音轨都是容器和流头里的字段：取材时一次读全。"""
     info = probe(plain_mp4, fingerprint="x")
     v = info.picture()
-    assert info.container == "QuickTime / MOV"
+    assert info.container == "MP4"
     assert (v.codec, v.profile, v.pixel_format, v.bit_depth) == ("h264", "High", "yuv420p", 8)
     assert v.bit_rate and v.bit_rate > 0
     assert (v.transfer, v.primaries) == (None, None)  # 没标就是空，不猜
@@ -93,6 +93,47 @@ def test_any_local_file_ffmpeg_can_decode_is_accepted(
     info = probe(make_video(name, *_PICTURE, *encode), fingerprint="x")
     assert (info.picture().width, info.picture().height) == (160, 120)
     assert 900 <= info.duration_ms <= 1100
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "named"),
+    [
+        ("clip.mp4", (*_PICTURE, "-c:v", "libx264"), "MP4"),
+        ("clip.mov", (*_PICTURE, "-c:v", "libx264"), "QuickTime MOV"),
+        ("clip.m4v", (*_PICTURE, "-c:v", "libx264"), "M4V"),
+        ("clip.3gp", (*_PICTURE, "-c:v", "libx264"), "3GP"),
+        ("sound.m4a", ("-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac"), "M4A"),
+        ("clip.mkv", (*_PICTURE, "-c:v", "libx264"), "Matroska / WebM"),
+    ],
+)
+def test_the_container_is_named_as_the_file_declares_itself(
+    make_video: MakeVideo, name: str, args: tuple[str, ...], named: str
+) -> None:
+    """FFmpeg 用同一个解复用器读 MOV、MP4、M4A、3GP，全名一律是"QuickTime / MOV"：这一族按文件
+    自己声明的品牌写名字，其他格式照旧用 FFmpeg 的全名。"""
+    assert probe(make_video(name, *args), fingerprint="x").container == named
+
+
+@pytest.mark.parametrize(
+    ("brand", "named"),
+    [
+        ("isom", "MP4"),
+        ("iso6", "MP4"),
+        ("mp42", "MP4"),
+        ("avc1", "MP4"),
+        ("qt  ", "QuickTime MOV"),
+        ("M4A ", "M4A"),
+        ("M4V ", "M4V"),
+        ("3gp4", "3GP"),
+        ("3g2a", "3G2"),
+        # 认不出的品牌不猜，原样写出来
+        ("heic", "QuickTime / MP4 一族（品牌 heic）"),
+        # ISO 标准要求 MP4 一族声明品牌：不声明的只有老式 QuickTime 文件
+        (None, "QuickTime MOV"),
+    ],
+)
+def test_the_mov_family_is_named_by_its_brand(brand: str | None, named: str) -> None:
+    assert mov_family(brand) == named
 
 
 def test_duration_missing_from_the_header_is_measured(

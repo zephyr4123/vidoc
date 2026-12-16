@@ -243,11 +243,11 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
 
 
 def _audio_file(source: probe_contract.Source) -> str:
-    """音频文件没有地图：原文件的技术信息写在这里，和地图里的音轨同一种写法；大小和码率同一个
-    十进制口径。"""
+    """音频文件没有地图：原文件的技术信息写在这里，格式名和地图的"文件："行、音轨和地图里的音轨
+    同一种写法；大小和码率同一个十进制口径。"""
     used = next(a for a in source.audio if a.index == source.sound_index)
-    text = index_core.track_text(index_core.Track(**used.model_dump(exclude={"index"})))
-    text += f" · {source.size_bytes / 1_000_000:.1f} MB"
+    track = index_core.track_text(index_core.Track(**used.model_dump(exclude={"index"})))
+    text = f"{source.container} · {track} · {source.size_bytes / 1_000_000:.1f} MB"
     if len(source.audio) > 1:
         text += f"（共 {len(source.audio)} 条音轨，用第 {source.audio.index(used) + 1} 条）"
     return f"原文件：{text}"

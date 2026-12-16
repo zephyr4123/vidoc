@@ -26,6 +26,16 @@ NAME = "local_file"
 _RANGES = {1: "limited", 2: "full"}
 # 色域、传递特性里表示"没标"的值：保留值 0、未指定 2、保留值 3（两种枚举相同）
 _UNTAGGED = {0, 2, 3}
+# FFmpeg 用同一个解复用器（mov,mp4,m4a,3gp,3g2,mj2）读这一族，它的全名永远是"QuickTime / MOV"：
+# 这一族按文件开头自己声明的品牌（ftyp 的 major_brand）写名字
+_MOV_DEMUXER = "mov"
+_BRANDS = {
+    "qt": "QuickTime MOV",
+    "M4A": "M4A",
+    "M4V": "M4V",
+    **dict.fromkeys(("isom", *(f"iso{n}" for n in range(2, 10)), "mp41", "mp42", "avc1"), "MP4"),
+}
+_BRAND_FAMILIES = {"3gp": "3GP", "3g2": "3G2"}
 
 
 def probe(path: Path, fingerprint: str) -> Source:
@@ -50,7 +60,7 @@ def probe(path: Path, fingerprint: str) -> Source:
             fingerprint=fingerprint,
             size_bytes=path.stat().st_size,
             duration_ms=_duration_ms(container, clock),
-            container=container.format.long_name or container.format.name,
+            container=_container(container),
             video=_video(container, picture) if picture is not None else None,
             audio=[_audio(a) for a in container.streams.audio],
             sound_index=sound.index if sound is not None else None,
@@ -62,6 +72,24 @@ def probe(path: Path, fingerprint: str) -> Source:
                 for s in container.streams.subtitles
             ],
         )
+
+
+def mov_family(brand: str | None) -> str:
+    """MOV、MP4 这一族的名字：按文件声明的品牌（四个字符，短的补空格）写；认不出的品牌原样写出来，
+    不猜。ISO 标准要求 MP4 一族声明品牌，不声明的只有老式 QuickTime 文件。"""
+    if brand is None:
+        return _BRANDS["qt"]
+    brand = brand.strip()
+    named = _BRANDS.get(brand) or _BRAND_FAMILIES.get(brand[:3])
+    return named or f"QuickTime / MP4 一族（品牌 {brand}）"
+
+
+def _container(container: av.container.InputContainer) -> str:
+    """容器的名字：MOV、MP4 一族按品牌写，其他用 FFmpeg 的全名（Matroska / WebM……）。"""
+    form = container.format
+    if _MOV_DEMUXER in form.name.split(","):
+        return mov_family(container.metadata.get("major_brand"))
+    return form.long_name or form.name
 
 
 def _video(container: av.container.InputContainer, stream: av.VideoStream) -> VideoStream:

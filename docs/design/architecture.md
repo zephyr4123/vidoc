@@ -469,7 +469,7 @@ RGB 转成编码用的 YUV 时，色彩范围写死（RGB 全范围 → 编码�
 
 | 步骤 | 输入 → 输出 | 当前实现 | 以后可加（不在当前范围） |
 |---|---|---|---|
-| 取材 `probe` | 视频或音频文件 → `source.json` | 本地文件：FFmpeg 能解出画面或声音就收（MP4、MOV、MKV、WebM、GIF，MP3、WAV、M4A、FLAC 等），标着 `attached_pic` 的封面不算画面；不按格式适配、不转码；编码记 FFmpeg 的编码名（和 ffprobe 的 `codec_name` 一样，MP3 是 `mp3`，不是解码器 `mp3float`） | 网络链接 |
+| 取材 `probe` | 视频或音频文件 → `source.json` | 本地文件：FFmpeg 能解出画面或声音就收（MP4、MOV、MKV、WebM、GIF，MP3、WAV、M4A、FLAC 等），标着 `attached_pic` 的封面不算画面；不按格式适配、不转码；MOV、MP4 一族的格式名按文件声明的品牌写（MP4、QuickTime MOV、M4A），不用 FFmpeg 那个一律是"QuickTime / MOV"的全名；编码记 FFmpeg 的编码名（和 ffprobe 的 `codec_name` 一样，MP3 是 `mp3`，不是解码器 `mp3float`） | 网络链接 |
 | 取帧 `frames` | 视频文件、`source.json` → `frames.json`、`info.json` | x264 按固定量化参数重编码分析缩略图，量每帧的新增信息 | 其他信息度量 |
 | 声音 `sound` | 原文件、`source.json` → `audio/track.wav`、`sound.json` | PyAV 解取材选定的音轨，交给 FFmpeg 的 aresample 按每帧的时间戳对齐、重采样成 22050 Hz 单声道；同一次解码分一路给 FFmpeg 的 ebur128 测整体响度 | — |
 | 转写 `speech` | `sound.json`、`audio/track.wav` → `speech.json` | whisper.cpp（经 pywhispercpp）加 small 模型：多语言，自动识别语言 | 视频内嵌字幕、其他转写引擎、量化后更小的模型 |
@@ -630,7 +630,7 @@ experiments/              实验：测试视频清单、跑分脚本、结果记
 原视频：`/path/to/视频名.mp4`
 
 1:28.72 · 1080×1920 竖屏 · 60 帧/秒
-文件：QuickTime / MOV · 51.8 MB · 平均 4.67 Mbps
+文件：MP4 · 51.8 MB · 平均 4.67 Mbps
 画面：h264 High · yuvj420p（8 位，全范围） · 4.34 Mbps
 音轨：aac LC · 48 kHz 立体声 · 317 kbps
 
@@ -644,11 +644,13 @@ experiments/              实验：测试视频清单、跑分脚本、结果记
 | main/m0000-p1.jpg | 0:00–0:14 | 0:00 +2 · 0:01 +2 · … |
 ```
 
-技术信息几行都来自 `source.json`（7.1），编码名用 FFmpeg 解码器的名字：
+技术信息几行都来自 `source.json`（7.1），编码名和 ffprobe 的 `codec_name` 一样：
+
+- 文件：格式名、大小、平均码率。FFmpeg 用同一个解复用器读 MOV、MP4、M4A、3GP，全名一律是"QuickTime / MOV"，照抄会把 MP4 写成 MOV；这一族按文件开头自己声明的品牌（ftyp 的 `major_brand`）写：`isom`、`iso2`–`iso9`、`mp41`、`mp42`、`avc1` 写 MP4，`qt` 写 QuickTime MOV，`M4A`、`M4V` 照写，`3gp*`、`3g2*` 写 3GP、3G2；认不出的品牌原样写出来（`QuickTime / MP4 一族（品牌 heic）`），不猜；没声明品牌的是老式 QuickTime 文件（ISO 标准要求 MP4 一族声明）。其他格式用 FFmpeg 的全名，如 `Matroska / WebM`。
 
 - 画面：带色域和传递特性的才写，HDR 写成 `HDR（HLG）`、`HDR（PQ）`，如 iPhone 的 `hevc Main 10 · yuv420p10le（10 位，有限范围） · 色域 BT2020 · HDR（HLG） · 9.33 Mbps`；元数据里没有的项不写。
 - 音轨：没有写"音轨：无"；有多条时写"音轨 N 条"，标明 vidoc 用哪一条（FFmpeg 选的默认那条），其余逐条列出，解不了的编码（如 iPhone 的空间音频）照实写。
-- 内嵌字幕：有才写一行，如"内嵌字幕 2 条：mov_text · eng；srt"。vidoc 不读字幕的内容，导出的方法在 skill 里。
+- 内嵌字幕：有才写一行，如"内嵌字幕 2 条：mov_text · eng；subrip"。vidoc 不读字幕的内容，导出的方法在 skill 里。
 
 ### 7.5 声音：`audio/` 与 `.state/sound.json`、`speech.json`、`audio.json`
 

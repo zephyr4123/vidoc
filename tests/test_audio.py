@@ -206,7 +206,9 @@ def test_an_audio_file_is_heard_on_its_own_clock(
     work = only_video(vidoc_home)
     out = capsys.readouterr().out
     assert re.search(
-        r"^原文件：mp3 · 44\.1 kHz 单声道 · 128 kbps · 0\.\d MB$", out, re.MULTILINE
+        r"^原文件：MP2/3 \(MPEG audio layer 2/3\) · mp3 · 44\.1 kHz 单声道 · 128 kbps · 0\.\d MB$",
+        out,
+        re.MULTILINE,
     ), out
     assert "（22050 Hz 单声道，0:03.00）" in out
     assert re.search(r"^最响：0:01\.0[01]，", out, re.MULTILINE), out

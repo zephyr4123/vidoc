@@ -61,7 +61,8 @@ class Source(BaseModel):
     fingerprint: str
     size_bytes: int
     duration_ms: int
-    # 容器格式，FFmpeg 的全名（QuickTime / MOV、Matroska / WebM……）
+    # 容器格式：MOV、MP4 一族按文件声明的品牌写（MP4、QuickTime MOV、M4A……），其他用 FFmpeg 的
+    # 全名（Matroska / WebM……）
     container: str
     # 画面；音频文件（含带封面的 MP3、M4A）为空，时间轴跟着音轨走
     video: VideoStream | None

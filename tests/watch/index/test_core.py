@@ -29,7 +29,7 @@ VIDEO = Video(
     height=1920,
     fps=60.0,
     size_bytes=44_040_192,
-    container="QuickTime / MOV",
+    container="MP4",
     picture=H264,
     tracks=(AAC,),
     used=0,
@@ -85,7 +85,7 @@ def test_technical_facts_follow_the_overview() -> None:
     """容器、编码、像素格式、码率、音轨：审片要看的事实，每样写一行，读不出的不写。
     大小和码率同一个十进制口径：用这一行的数验算对得上（44.0×8/75.4 = 4.67）。"""
     lines = render(VIDEO, MAINS, EXTRAS, BASE, GUIDE).splitlines()
-    assert "文件：QuickTime / MOV · 44.0 MB · 平均 4.67 Mbps" in lines
+    assert "文件：MP4 · 44.0 MB · 平均 4.67 Mbps" in lines
     assert "画面：h264 High · yuvj420p（8 位，全范围） · 4.34 Mbps" in lines
     assert "音轨：aac LC · 48 kHz 立体声 · 317 kbps" in lines
     assert not any(line.startswith("内嵌字幕") for line in lines)
