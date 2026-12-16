@@ -2,6 +2,7 @@ from itertools import pairwise
 
 import pytest
 
+from vidoc.timeline.ids import Span, SpanError
 from vidoc.watch.detail.core import (
     CROP_EXAMPLE,
     MAX_CELLS,
@@ -10,7 +11,6 @@ from vidoc.watch.detail.core import (
     Crop,
     Instant,
     Kept,
-    Span,
     SpecError,
     check_sheet,
     name,
@@ -50,7 +50,7 @@ def test_a_cell_and_the_start_of_its_second_are_different_frames() -> None:
     "text",
     [
         "", "17.5", "0:5", "0:60", "1:60:00", "0:05-0", "0:05-", "0:05-x", "0:17.1234",
-        "0:05-1..0:06", "0:14..", "..0:16", "0:14...0:16", "abc", "-0:05", "0:１5",
+        "abc", "-0:05", "0:１5",
     ],
 )  # fmt: skip
 def test_unreadable_specs_say_how_to_write_them(text: str) -> None:
@@ -58,9 +58,14 @@ def test_unreadable_specs_say_how_to_write_them(text: str) -> None:
         parse(text)
 
 
-@pytest.mark.parametrize("text", ["0:16..0:14", "0:14..0:14"])
-def test_a_span_runs_forward(text: str) -> None:
-    with pytest.raises(SpecError, match="起点要早于终点"):
+@pytest.mark.parametrize(
+    ("text", "says"),
+    [("0:05-1..0:06", "看不懂，一段时间写成 起..止"), ("0:14..", "看不懂"), ("..0:16", "看不懂"),
+     ("0:14...0:16", "看不懂"), ("0:16..0:14", "起点要早于终点"), ("0:14..0:14", "起点要早于终点")],
+)  # fmt: skip
+def test_a_span_is_read_by_the_shared_timeline(text: str, says: str) -> None:
+    """一段时间的写法和 vidoc audio 共用 timeline：同一种说法。"""
+    with pytest.raises(SpanError, match=says):
         parse(text)
 
 
@@ -88,12 +93,12 @@ def test_times_inside_the_video_pass_through() -> None:
         (Cell(1, 1), "0:01-1：这一秒没有断点"),
         (Cell(0, 3), "0:00-3：这一秒只有 2 个断点（0:00-1 到 0:00-2）"),
         (Cell(2, 2), "0:02-2：这一秒只有 1 个断点（0:02-1）"),
-        (Instant(3_001), "0:03.00：超过视频时长 0:03.00"),
+        (Instant(3_001), "0:03.001：超过视频时长 0:03.00"),
         (Span(2_500, 3_500), "0:02.50..0:03.50：超过视频时长 0:03.00"),
     ],
 )
 def test_specs_outside_the_video_say_what_exists(spec: Cell | Instant | Span, reason: str) -> None:
-    with pytest.raises(SpecError) as e:
+    with pytest.raises(ValueError) as e:
         resolve(spec, KEPT, DURATION)
     assert str(e.value).startswith(reason)
 
@@ -156,7 +161,7 @@ def test_crop_rounds_outward_to_whole_pixels() -> None:
     ],
 )
 def test_every_spec_writes_back_as_text(spec: Cell | Instant | Span, text: str) -> None:
-    """拼成一张时每格标的写法：编号照原样，时间写到百分之一秒。"""
+    """拼成一张时每格标的写法：编号照原样，时间照 timeline 的写法。"""
     assert name(spec) == text
 
 

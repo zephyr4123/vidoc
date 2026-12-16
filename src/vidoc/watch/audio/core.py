@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from unicodedata import east_asian_width
 
-from vidoc.timeline.ids import parse_span, second_id, timestamp
+from vidoc.timeline.ids import Span, second_id, span_text, timestamp
 
 HOP_MS = 10
 FLOOR_DB = -90.0
@@ -22,14 +22,6 @@ TABLE_ROWS = 60
 MAJOR_TICKS = 12
 MINUTE_MS = 60_000
 COLUMNS = ("均", "峰", "低", "中", "高")
-
-
-@dataclass(frozen=True)
-class Window:
-    """一张图、一张表覆盖的时间 [start_ms, end_ms)。"""
-
-    start_ms: int
-    end_ms: int
 
 
 @dataclass(frozen=True)
@@ -78,46 +70,20 @@ class Ticks:
     major: list[int]
 
 
-class SpanError(ValueError):
-    """时间段写得不对，或超出了视频：一个都不生成，说明错在哪。"""
-
-
-def parse_spans(texts: Sequence[str]) -> list[Window]:
-    """命令里写的时间段，和 vidoc frame 的一段时间同一种写法：`0:44..0:50`、`1:02.5..1:03`。"""
-    windows = []
-    for text in texts:
-        if ".." not in text:
-            raise SpanError(f"{text}：一段时间写成 起..止，如 0:44..0:50")
-        span = parse_span(text)
-        if span is None:
-            raise SpanError(f"{text}：看不懂，两端都写时间，如 0:44..0:50、1:02.5..1:03")
-        if span[0] >= span[1]:
-            raise SpanError(f"{text}：起点要早于终点")
-        windows.append(Window(*span))
-    return windows
-
-
-def check_within(windows: Sequence[Window], duration_ms: int) -> None:
-    for w in windows:
-        if w.end_ms > duration_ms:
-            span = f"{timestamp(w.start_ms)}..{timestamp(w.end_ms)}"
-            raise SpanError(f"{span}：超过视频时长 {timestamp(duration_ms)}")
-
-
-def titles(window: Window, minute: int | None) -> tuple[str, str]:
-    """表和图的标题：一分钟的写第几分钟和覆盖哪几秒，放大的一段写起止。图上只用英文和数字。"""
+def titles(window: Span, minute: int | None) -> tuple[str, str]:
+    """表和图的标题：一分钟的写第几分钟和覆盖哪几秒（和地图的分钟标题一样），放大的一段写
+    `起..止`（和命令里写的一样）。图上只用英文和数字。"""
     if minute is None:
-        a, b = timestamp(window.start_ms), timestamp(window.end_ms)
-        return f"{a}–{b} 的声音", f"{a}-{b}"
+        return f"{span_text(window)} 的声音", span_text(window)
     first = second_id(window.start_ms // 1_000)
     last = second_id((window.end_ms - 1) // 1_000)
-    return f"第 {minute} 分钟的声音（{first}–{last}）", f"minute {minute}  {first}-{last}"
+    return f"第 {minute} 分钟的声音（{first}–{last}）", f"minute {minute}  {first}–{last}"
 
 
-def minutes(duration_ms: int) -> list[Window]:
+def minutes(duration_ms: int) -> list[Span]:
     """每分钟一张图和一张表，和主线图 m0000 同一个分钟编号；最后一分钟截到片尾。"""
     return [
-        Window(start, min(start + MINUTE_MS, duration_ms))
+        Span(start, min(start + MINUTE_MS, duration_ms))
         for start in range(0, duration_ms, MINUTE_MS)
     ]
 
@@ -137,13 +103,13 @@ def label(ms: int, step_ms: int) -> str:
     return timestamp(ms)
 
 
-def ticks(window: Window) -> Ticks:
+def ticks(window: Span) -> Ticks:
     """图的刻度：细线和表的行距一致（一分钟就是每秒一条，对上主线图的一格一秒），约 12 个标签。"""
     span = window.end_ms - window.start_ms
     return Ticks(_grid(window, step(span, TABLE_ROWS)), _grid(window, step(span, MAJOR_TICKS)))
 
 
-def rows(levels: Levels, window: Window, step_ms: int) -> list[Row]:
+def rows(levels: Levels, window: Span, step_ms: int) -> list[Row]:
     """按 step_ms 一行汇总：均值是这一行的平均功率，峰值是其中最响的 10 毫秒。"""
     out = []
     for start in range(window.start_ms, window.end_ms, step_ms):
@@ -162,7 +128,7 @@ def rows(levels: Levels, window: Window, step_ms: int) -> list[Row]:
     return out
 
 
-def loudest(levels: Levels, window: Window) -> tuple[int, float]:
+def loudest(levels: Levels, window: Span) -> tuple[int, float]:
     """窗口里最响的 10 毫秒：开始的时刻和分贝；一样响取最早的。"""
     a, b = _cells(levels, window.start_ms, window.end_ms)
     best = max(range(a, b), key=lambda i: (levels.full[i], -i))
@@ -174,14 +140,14 @@ def number(lines: Sequence[tuple[int, int, str]]) -> list[Sentence]:
     return [Sentence(i, start, end, text) for i, (start, end, text) in enumerate(lines, 1)]
 
 
-def overlapping(sentences: Sequence[Sentence], window: Window) -> list[Sentence]:
+def overlapping(sentences: Sequence[Sentence], window: Span) -> list[Sentence]:
     return [s for s in sentences if s.start_ms < window.end_ms and s.end_ms > window.start_ms]
 
 
 def table(
     title: str,
     chart: str,
-    window: Window,
+    window: Span,
     lines: Sequence[Row],
     step_ms: int,
     peak: tuple[int, float],
@@ -205,7 +171,7 @@ def table(
         cells = "".join(f"{_int(v):>5}" for v in values)
         body.append(f"{label(r.start_ms, step_ms):<{width}}{cells}  {bar}".rstrip())
         for s in under.get(r.start_ms, []):
-            body.append(f"{'':{width + 2}}[{s.n}] {_span(s)} {s.text}")
+            body.append(f"{'':{width + 2}}[{s.n}] {span_text(Span(s.start_ms, s.end_ms))} {s.text}")
     return f"# {title}\n\n{info}\n\n```text\n" + "\n".join(body) + "\n```\n"
 
 
@@ -219,13 +185,7 @@ def _speech(heard: Heard | None, here: int) -> str:
     )
 
 
-def _span(s: Sentence) -> str:
-    """句子的时间只写到秒：模型给的时间只有这么准。"""
-    last = max(s.start_ms, s.end_ms - 1)
-    return f"{second_id(s.start_ms // 1_000)}–{second_id(last // 1_000)}"
-
-
-def _grid(window: Window, every: int) -> list[int]:
+def _grid(window: Span, every: int) -> list[int]:
     first = -(-window.start_ms // every) * every
     return list(range(first, window.end_ms + 1, every))
 

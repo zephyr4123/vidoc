@@ -16,14 +16,12 @@ from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech.contract import SpeechUnavailable
-from vidoc.timeline.ids import timestamp
+from vidoc.timeline.ids import Span, SpanError, check_within, parse_span, span_text, timestamp
 from vidoc.watch.audio import contract as audio_contract
-from vidoc.watch.audio.core import SpanError, check_within, parse_spans
 from vidoc.watch.detail.core import (
     CROP_HELP,
     SHEET_HELP,
     WAYS,
-    Span,
     SpecError,
     check_sheet,
     parse,
@@ -183,14 +181,15 @@ def _frame(
 
 def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: bool) -> int:
     _logging(verbose)
-    windows = parse_spans(texts)  # 写法先全部核对：写错了不必先处理一遍视频
+    windows = [parse_span(text) for text in texts]  # 写法先全部核对：写错了不必先处理一遍视频
     video, fp, workdir = _open(root, video)
     with _products(workdir):
         if not pipeline.prepared(workdir):
             _run(root, video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
             print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
         source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
-        check_within(windows, source.duration_ms)
+        for window in windows:
+            check_within(window, source.duration_ms)
         if not source.has_audio:
             print(f"这个视频没有音轨：{source.path}")
             return 0
@@ -214,8 +213,7 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
     print(f"最响：{timestamp(top.loudest_ms)}，{round(top.loudest_db)} dB")
     print(_speech_status(audio.speech))
     for text, z in zip(texts, zoomed, strict=True):
-        a, b = timestamp(z.window.start_ms), timestamp(z.window.end_ms)
-        print(f"{text} → {a} 至 {b}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
+        print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
     return 0
 
 

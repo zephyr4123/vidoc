@@ -15,7 +15,17 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from vidoc.timeline.ids import break_id, parse_second, parse_span, parse_time, second_id, timestamp
+from vidoc.timeline.ids import (
+    Span,
+    break_id,
+    check_within,
+    parse_second,
+    parse_span,
+    parse_time,
+    second_id,
+    span_text,
+    timestamp,
+)
 
 # 一张图最多放几格：放 30 格时每格还看得清。一段时间超过就均匀取，想看得更密就把时间段缩短；
 # --sheet 的单帧超过就报错，分几次取
@@ -61,12 +71,6 @@ class Instant:
     ms: int
 
 
-@dataclass(frozen=True)
-class Span:
-    start_ms: int
-    end_ms: int
-
-
 Spec = Cell | Instant | Span
 
 
@@ -108,13 +112,7 @@ class SpecError(ValueError):
 
 def parse(text: str) -> Spec:
     if ".." in text:
-        span = parse_span(text)
-        if span is None:
-            raise SpecError(f"{text}：看不懂，一段时间的两端都写时间。{FORMS}")
-        a, b = span
-        if a >= b:
-            raise SpecError(f"{text}：起点要早于终点")
-        return Span(a, b)
+        return parse_span(text)  # 写错了抛 timeline 的 SpanError，和 vidoc audio 同一种说法
     head, dash, n = text.partition("-")
     if dash:
         second = parse_second(head)
@@ -133,14 +131,14 @@ def parse(text: str) -> Spec:
 
 
 def name(spec: Spec) -> str:
-    """写回成文字：编号照原样，时间写到百分之一秒。拼成一张时每格标的就是它。"""
+    """写回成文字：编号照原样，时间照 timeline 的写法。拼成一张时每格标的就是它。"""
     match spec:
         case Cell(second, n):
             return break_id(second, n) if n else second_id(second)
         case Instant(ms):
             return timestamp(ms)
-        case Span(start, end):
-            return f"{timestamp(start)}..{timestamp(end)}"
+        case Span():
+            return span_text(spec)
 
 
 def check_sheet(specs: list[Spec]) -> None:
@@ -193,9 +191,8 @@ def resolve(spec: Spec, kept: Mapping[int, Kept], duration_ms: int) -> Instant |
             if ms > duration_ms:
                 raise SpecError(f"{timestamp(ms)}：超过视频时长 {timestamp(duration_ms)}")
             return spec
-        case Span(_, end):
-            if end > duration_ms:
-                raise SpecError(f"{name(spec)}：超过视频时长 {timestamp(duration_ms)}")
+        case Span():
+            check_within(spec, duration_ms)
             return spec
 
 

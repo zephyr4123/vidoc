@@ -7,14 +7,15 @@ from pathlib import Path
 
 from PIL import Image
 
-from vidoc.watch.audio.core import Levels, Sentence, Window, loudest, rows, step, ticks
+from vidoc.timeline.ids import Span
+from vidoc.watch.audio.core import Levels, Sentence, loudest, rows, step, ticks
 from vidoc.watch.audio.impl.chart import Plot, draw
 
 
 def _plot(sentences: list[Sentence] | None) -> Plot:
     full = [0.01 * (1 + i % 7) for i in range(2_900)] + [0.0] * 100
     lv = Levels(60_000, full, [p / 2 for p in full], [p / 4 for p in full], [p / 8 for p in full])
-    window, axis = Window(60_000, 89_000), Window(60_000, 120_000)
+    window, axis = Span(60_000, 89_000), Span(60_000, 120_000)
     fine = step(axis.end_ms - axis.start_ms, 1_200)
     return Plot(
         "minute 1  1:00-1:28", window, axis, rows(lv, window, fine), fine, ticks(axis),

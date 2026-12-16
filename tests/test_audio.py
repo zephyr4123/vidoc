@@ -68,7 +68,7 @@ def test_speech_is_optional_and_remembered_once_done(
     assert main(["audio", str(plain_mp4), "--speech"]) == 0
     assert "人声：2 句（whisper.cpp ggml-small.bin，语言 zh）" in capsys.readouterr().out
     table = (only_video(vidoc_home) / "audio" / "m0000.md").read_text(encoding="utf-8")
-    assert "[1] 0:00–0:01 第一句" in table and "[2] 0:01–0:02 第二句" in table
+    assert "[1] 0:00.20..0:01.40 第一句" in table and "[2] 0:01.50..0:02.60 第二句" in table
 
     assert main(["audio", str(plain_mp4)]) == 0  # 不加 --speech 也带着，不再识别一遍
     assert "人声：2 句" in capsys.readouterr().out
@@ -82,9 +82,9 @@ def test_spans_are_zoomed_one_line_each(
     audio = only_video(vidoc_home) / "audio"
     lines = capsys.readouterr().out.splitlines()
     assert lines[-2:] == [
-        f"0:01..0:02 → 0:01.00 至 0:02.00，每行 0.02 秒  "
+        f"0:01..0:02 → 0:01.00..0:02.00，每行 0.02 秒  "
         f"{audio / 'r00001000-00002000.png'}  {audio / 'r00001000-00002000.md'}",
-        f"0:00.5..0:01 → 0:00.50 至 0:01.00，每行 0.01 秒  "
+        f"0:00.5..0:01 → 0:00.50..0:01.00，每行 0.01 秒  "
         f"{audio / 'r00000500-00001000.png'}  {audio / 'r00000500-00001000.md'}",
     ]
 
@@ -127,6 +127,6 @@ def test_model_unavailable_stops_with_code_4_and_keeps_the_track(
 
     fake_whisper.unavailable = None
     assert main(["audio", str(plain_mp4), "--speech"]) == 0
-    assert "[1] 0:00–0:00 hello from the fake whisper" in (audio / "m0000.md").read_text(
+    assert "[1] 0:00.00..0:01.00 hello from the fake whisper" in (audio / "m0000.md").read_text(
         encoding="utf-8"
     )

@@ -22,13 +22,12 @@ from vidoc.sheet import draw
 from vidoc.sheet.layout import LIMITS, fit, positions
 from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
-from vidoc.timeline.ids import timestamp
+from vidoc.timeline.ids import Span, timestamp
 from vidoc.watch.detail.core import (
     MAX_CELLS,
     Box,
     Crop,
     Kept,
-    Span,
     Spec,
     name,
     pixels,

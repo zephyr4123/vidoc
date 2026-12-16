@@ -26,9 +26,9 @@ from vidoc.split.sound.impl import pyav_wav
 from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech import step as speech_step
 from vidoc.split.speech.impl import whisper_cpp
+from vidoc.timeline.ids import Span
 from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio import step as audio_step
-from vidoc.watch.audio.core import Window
 from vidoc.watch.audio.impl import bands, chart
 from vidoc.watch.detail import step as detail_step
 from vidoc.watch.detail.core import Crop, Spec
@@ -139,7 +139,7 @@ def listen(
     return contract_io.read(workdir / audio_contract.FILE, audio_contract.Audio)
 
 
-def zoom(workdir: Path, windows: list[Window], cache: Path) -> list[audio_step.Zoomed]:
+def zoom(workdir: Path, windows: list[Span], cache: Path) -> list[audio_step.Zoomed]:
     """把一段声音放大：在 listen 之后。不记增量戳，同样的时间段再跑一次覆盖同一个文件。"""
     return audio_step.zoom(workdir, windows, cache)
 

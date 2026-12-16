@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from vidoc.timeline.ids import timestamp
-from vidoc.watch.audio.core import Row, Sentence, Ticks, Window, label
+from vidoc.timeline.ids import Span, timestamp
+from vidoc.watch.audio.core import Row, Sentence, Ticks, label
 
 if TYPE_CHECKING:  # 只给类型检查用：运行时等到画图才加载 matplotlib
     from matplotlib.axes import Axes
@@ -42,8 +42,8 @@ PANEL_IN, SPEECH_IN, GAP_IN, TOP_IN, BOTTOM_IN = 1.0, 0.45, 0.26, 0.6, 0.4
 class Plot:
     title: str
     # 有数据的一段；axis 是横轴的范围（一分钟的图总是 60 秒宽，每秒的像素一样）
-    window: Window
-    axis: Window
+    window: Span
+    axis: Span
     # 画图用的细格（一分钟约 50 毫秒一格）
     lines: Sequence[Row]
     step_ms: int

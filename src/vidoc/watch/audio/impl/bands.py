@@ -10,7 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from vidoc.watch.audio.core import HOP_MS, Levels, Window
+from vidoc.timeline.ids import Span
+from vidoc.watch.audio.core import HOP_MS, Levels
 
 NAME = "numpy fft bands 150/2000 Hz"
 LOW_HZ = 150
@@ -19,7 +20,7 @@ _PAD_MS = 1_000
 _FULL_SCALE = 32_768.0
 
 
-def measure(track: Path, window: Window) -> Levels:
+def measure(track: Path, window: Span) -> Levels:
     with wave.open(str(track), "rb") as w:
         rate, total = w.getframerate(), w.getnframes()
         first_ms = window.start_ms - window.start_ms % HOP_MS

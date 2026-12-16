@@ -59,18 +59,29 @@ def test_frame_prepares_a_new_video_then_takes_full_size_frames(
     assert np.abs(_pixels(path) - _decoded(plain_mp4, 45)).mean() < 4
 
 
+def test_a_printed_time_written_back_takes_the_same_frame(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """打印出的时间原样写回，取到的是同一帧：30 帧/秒的帧不落在 10 毫秒上，不能截掉。"""
+    assert main(["frame", str(plain_mp4), "0:00"]) == 0
+    desc, path = _taken(capsys.readouterr().out)["0:00"]
+    assert desc == "0:00.967"  # 第 0 秒的最后一帧：第 29 帧，29/30 秒
+    assert main(["frame", str(plain_mp4), desc]) == 0
+    assert _taken(capsys.readouterr().out)[desc][1] == path
+
+
 def test_spans_take_every_frame_or_spread_thirty_evenly(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["frame", str(plain_mp4), "0:00..0:02", "0:00.5..0:00.8"]) == 0
     taken = _taken(capsys.readouterr().out)
     desc, path = taken["0:00..0:02"]
-    assert desc == "0:00.00 至 0:01.96，共 60 帧，均匀取 30 帧"
+    assert desc == "0:00.00 至 0:01.967，共 60 帧，均匀取 30 帧"
     assert path.name == "r00000000-00002000.jpg"
     w, h = Image.open(path).size
     assert max(w, h) <= LIMITS.max_edge and w * h <= LIMITS.max_pixels
     desc, _ = taken["0:00.5..0:00.8"]
-    assert desc == "0:00.50 至 0:00.76，共 9 帧，全取"
+    assert desc == "0:00.50 至 0:00.767，共 9 帧，全取"
 
 
 @pytest.fixture
@@ -131,7 +142,7 @@ def test_a_cropped_span_is_laid_out_by_the_part(
 ) -> None:
     assert main(["frame", str(plain_mp4), "0:00..0:01", "--crop", "0,0,0.25,1"]) == 0
     desc, path = _taken(capsys.readouterr().out)["0:00..0:01"]
-    assert desc == "0:00.00 至 0:00.96，共 30 帧，全取，裁 (0,0)–(80,240)，80×240 像素"
+    assert desc == "0:00.00 至 0:00.967，共 30 帧，全取，裁 (0,0)–(80,240)，80×240 像素"
     assert path.name == "r00000000-00001000_c0-0-80-240.jpg"
     # 格子按裁出来的那块排（高宽比 3），不按整幅画面（3:4）
     layout = fit(30, 240 / 80, LIMITS, label_h=draw.label_height(1))
@@ -156,7 +167,7 @@ def test_sheet_puts_the_single_frames_into_one_image(
         assert main(args) == 0
     taken = _taken(capsys.readouterr().out)
     desc, path = taken["0:00.5 0:01 0:02.25"]
-    assert desc == "拼成一张，3 格：0:00.50、0:01.96、0:02.23"
+    assert desc == "拼成一张，3 格：0:00.50、0:01.967、0:02.233"
     assert re.fullmatch(r"g00000500-00002233-[0-9a-f]{8}\.jpg", path.name)
     assert "0:00..0:01" in taken
     detail = only_video(vidoc_home) / "detail"
@@ -176,7 +187,7 @@ def test_a_cropped_sheet_keeps_cells_at_the_cropped_size(
     args = ["frame", str(plain_mp4), "0:00.5", "0:01", "--sheet", "--crop", "0.25,0.5,0.75,1"]
     assert main(args) == 0
     desc, path = _taken(capsys.readouterr().out)["0:00.5 0:01"]
-    assert desc == "拼成一张，2 格：0:00.50、0:01.96，裁 (80,120)–(240,240)，160×120 像素"
+    assert desc == "拼成一张，2 格：0:00.50、0:01.967，裁 (80,120)–(240,240)，160×120 像素"
     assert path.name.endswith("_c80-120-240-240.jpg")
     layout = fit(2, 120 / 160, LIMITS, max_cell_w=160, label_h=draw.label_height(2))
     assert Image.open(path).size == (layout.width, layout.height)

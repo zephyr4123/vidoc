@@ -10,6 +10,7 @@ from vidoc import contract_io
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as speech_contract
+from vidoc.timeline.ids import Span
 from vidoc.watch.audio import contract as out
 from vidoc.watch.audio import core
 from vidoc.watch.audio.impl import bands, chart
@@ -21,7 +22,7 @@ CHART_CELLS = 1_200
 
 @dataclass(frozen=True)
 class Zoomed:
-    window: core.Window
+    window: Span
     # 表的每一行多长
     step_ms: int
     chart: Path
@@ -36,7 +37,7 @@ def run(workdir: Path, cache: Path) -> out.Audio:
         old.unlink()  # 上一次的每分钟图表：这次整套重画
     minutes = []
     for minute, window in enumerate(core.minutes(source.duration_ms)):
-        axis = core.Window(window.start_ms, window.start_ms + core.MINUTE_MS)
+        axis = Span(window.start_ms, window.start_ms + core.MINUTE_MS)
         chart_file, table_file = out.minute_files(minute)
         ms, db = _render(workdir, window, axis, minute, heard, chart_file, table_file, cache)
         minutes.append(out.Minute(
@@ -54,7 +55,7 @@ def run(workdir: Path, cache: Path) -> out.Audio:
     return audio
 
 
-def zoom(workdir: Path, windows: Sequence[core.Window], cache: Path) -> list[Zoomed]:
+def zoom(workdir: Path, windows: Sequence[Span], cache: Path) -> list[Zoomed]:
     """把每一段放大成一张图和一张表。不记增量戳：同样的时间段再跑一次覆盖同一个文件。"""
     heard = _heard(workdir)
     done = []
@@ -68,8 +69,8 @@ def zoom(workdir: Path, windows: Sequence[core.Window], cache: Path) -> list[Zoo
 
 def _render(
     workdir: Path,
-    window: core.Window,
-    axis: core.Window,
+    window: Span,
+    axis: Span,
     minute: int | None,
     heard: core.Heard | None,
     chart_file: str,

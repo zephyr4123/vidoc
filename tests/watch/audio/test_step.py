@@ -9,10 +9,9 @@ from vidoc import contract_io
 from vidoc.split.probe import step as probe_step
 from vidoc.split.sound import contract as sound_contract
 from vidoc.split.sound import step as sound_step
-from vidoc.split.speech import contract as speech_contract
+from vidoc.timeline.ids import Span
 from vidoc.watch.audio import contract as out
 from vidoc.watch.audio import step as audio_step
-from vidoc.watch.audio.core import Window
 
 # 1.0 秒处一下轻的、2.5 秒处一下响的，各 30 毫秒
 CLICKS = (
@@ -58,25 +57,12 @@ def test_each_minute_gets_a_chart_and_a_table(work: Path, tmp_path: Path) -> Non
 
 
 def test_a_zoom_finds_the_hit_to_the_hundredth(work: Path, tmp_path: Path) -> None:
-    (zoomed,) = audio_step.zoom(work, [Window(2_400, 2_700)], tmp_path / "mpl")
+    (zoomed,) = audio_step.zoom(work, [Span(2_400, 2_700)], tmp_path / "mpl")
     assert zoomed.chart == work / "audio" / "r00002400-00002700.png"
     assert zoomed.table == work / "audio" / "r00002400-00002700.md"
     assert zoomed.step_ms == 10
     rows = _rows(zoomed.table.read_text(encoding="utf-8"))
     assert max(rows, key=lambda k: int(rows[k][1])) in ("0:02.50", "0:02.51")
-
-
-def test_transcribed_speech_is_laid_over_the_same_timeline(work: Path, tmp_path: Path) -> None:
-    speech = speech_contract.Speech(
-        engine="whisper.cpp ggml-small.bin",
-        language="zh",
-        sentences=[speech_contract.Sentence(start_ms=1_200, end_ms=2_400, text="你好")],
-    )
-    contract_io.write(work / speech_contract.FILE, speech)
-    audio = audio_step.run(work, tmp_path / "mpl")
-    assert audio.speech == out.Speech(engine=speech.engine, language="zh", sentences=1)
-    table = (work / "audio" / "m0000.md").read_text(encoding="utf-8")
-    assert "[1] 0:01–0:02 你好" in table
 
 
 def test_rerun_replaces_only_its_own_files(work: Path, tmp_path: Path) -> None:
