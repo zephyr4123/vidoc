@@ -51,7 +51,7 @@ def test_audio_charts_each_minute_without_making_the_map(
     assert re.search(r"^最响：0:0\d\.\d\d，-?\d+ dB$", out, re.MULTILINE), out
     loudness = r"^整体响度（EBU R128）：-\d+\.\d LUFS，响度范围 \d+\.\d LU，真峰值 -\d+\.\d dBTP$"
     assert re.search(loudness, out, re.MULTILINE), out
-    assert "\n转写：未做（要转写加 --speech）\n" in out
+    assert "\n转写：未做（要转写整片，加 --speech、不写时间段）\n" in out
     assert "\n全片节拍候选：不到 10 秒，不估。\n" in out
     assert "\n画面变化：未取（先跑 vidoc prepare）\n" in out
     assert fake_whisper.models_asked == 0
@@ -175,6 +175,69 @@ def test_spans_are_zoomed_one_line_each(
         f"0:00.5..0:01 → 0:00.50..0:01.00，每行 0.01 秒  "
         f"{audio / 'r00000500-00001000.png'}  {audio / 'r00000500-00001000.md'}",
     ]
+
+
+def test_speech_with_spans_listens_to_each_span_on_its_own(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """写了时间段，--speech 就只把这几段各自单独转写一遍，从写的那一刻开始听（不按行距对齐）：
+    整片不转写；句子的时间仍是全片的；写进这一段另存的放大图表，不覆盖普通的放大。"""
+    fake_whisper.lines = [Line(300, 900, "sung bit")]
+    assert main(["audio", str(plain_mp4), "0:01.03..0:02", "--speech"]) == 0
+    out = capsys.readouterr().out
+    work = only_video(vidoc_home)
+    assert fake_whisper.heard_samples == [(2_000 - 1_030) * 16]
+    assert not (work / ".state" / "speech.json").exists()
+    assert not (work / "audio" / "speech.md").exists()
+    chart, table = (
+        work / "audio" / "r00001020-00002000_s.png",
+        work / "audio" / "r00001020-00002000_s.md",
+    )
+    status = "转写：这一段从 0:01.03 起单独转写，1 句（whisper.cpp ggml-small.bin，语言 en）"
+    assert out.splitlines()[-2:] == [
+        f"0:01.03..0:02 → 0:01.02..0:02.00，每行 0.02 秒  {chart}  {table}",
+        f"  {status}",
+    ]
+    text = table.read_text(encoding="utf-8")
+    assert f"{status}。" in text and "[1] 0:01.33..0:01.93 sung bit" in text
+    assert chart.exists() and not (work / "audio" / "r00001020-00002000.md").exists()
+
+
+def test_a_span_heard_on_its_own_shows_only_its_own_sentences(
+    plain_mp4: Path, vidoc_home: Path, fake_whisper: FakeWhisper
+) -> None:
+    """整片转写过，单独转写一段的图表里只有这一段自己转出的句子；普通的放大照旧叠着整片的。"""
+    assert main(["audio", str(plain_mp4), "--speech"]) == 0
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "--speech"]) == 0
+    assert main(["audio", str(plain_mp4), "0:00..0:02"]) == 0
+    audio = only_video(vidoc_home) / "audio"
+    alone = (audio / "r00001000-00002000_s.md").read_text(encoding="utf-8")
+    assert "[1] 0:01.00..0:02.00 hello" in alone and "0:00.00..0:01.00" not in alone
+    whole = (audio / "r00000000-00002000.md").read_text(encoding="utf-8")
+    assert "[1] 0:00.00..0:01.00 hello" in whole
+    assert fake_whisper.recognized == 2
+
+
+def test_a_span_heard_on_its_own_with_a_grid_keeps_both_in_its_name(
+    plain_mp4: Path, vidoc_home: Path
+) -> None:
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "--grid", "120@0:00.25", "--speech"]) == 0
+    assert (only_video(vidoc_home) / "audio" / "r00001000-00002000_g120-250_s.md").exists()
+
+
+def test_a_span_cannot_be_heard_without_the_model(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_whisper.unavailable = "下载转写模型失败：网络不通"
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "--speech"]) == 4
+    assert "下载转写模型失败：网络不通" in capsys.readouterr().err
+    assert (only_video(vidoc_home) / "audio" / "m0000.md").exists()
 
 
 def test_a_grid_is_marked_on_every_zoom(

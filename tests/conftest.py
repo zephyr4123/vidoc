@@ -125,6 +125,8 @@ class FakeWhisper:
     unavailable: str | None = None
     models_asked: int = 0
     recognized: int = 0
+    # 每次听了多少个采样（16 kHz）
+    heard_samples: list[int] = field(default_factory=list)
 
 
 @pytest.fixture(autouse=True)
@@ -139,6 +141,7 @@ def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> FakeWhisper:
 
     def recognize(samples: np.ndarray, model: Path) -> tuple[str | None, list[Line]]:
         fake.recognized += 1
+        fake.heard_samples.append(samples.size)
         return fake.language, list(fake.lines)
 
     monkeypatch.setattr(whisper_cpp, "ensure_model", ensure_model)

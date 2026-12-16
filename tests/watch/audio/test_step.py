@@ -73,7 +73,7 @@ def test_taken_frames_add_the_picture_change(work: Path) -> None:
 
 
 def test_a_zoom_finds_the_hit_to_the_hundredth(work: Path) -> None:
-    (zoomed,) = audio_step.zoom(work, [Span(2_400, 2_700)], None)
+    (zoomed,) = audio_step.zoom(work, [Span(2_400, 2_700)], None, None)
     assert zoomed.chart == work / "audio" / "r00002400-00002700.png"
     assert zoomed.table == work / "audio" / "r00002400-00002700.md"
     assert zoomed.step_ms == 10
@@ -107,7 +107,7 @@ def test_a_minute_with_a_beat_names_its_tempo(make_video: MakeVideo, tmp_path: P
 
 def test_a_zoom_is_widened_to_whole_rows(work: Path) -> None:
     """放大的一段向外对齐到行距：每一行管自己的格子，文件名、表头和打印的起止是同一段。"""
-    (zoomed,) = audio_step.zoom(work, [Span(2_455, 2_605)], None)
+    (zoomed,) = audio_step.zoom(work, [Span(2_455, 2_605)], None, None)
     assert zoomed.window == Span(2_450, 2_610) and zoomed.step_ms == 10
     assert zoomed.table.name == "r00002450-00002610.md"
     assert zoomed.table.read_text(encoding="utf-8").startswith("# 0:02.45..0:02.61 的声音\n")
@@ -115,7 +115,7 @@ def test_a_zoom_is_widened_to_whole_rows(work: Path) -> None:
 
 def test_rerun_redraws_every_chart_but_keeps_the_track(work: Path) -> None:
     """重画时上一次的图表（每分钟的、放大的）都清掉：放大的可能写着旧的转写状态。"""
-    audio_step.zoom(work, [Span(1_000, 2_000)], None)
+    audio_step.zoom(work, [Span(1_000, 2_000)], None, None)
     stale = work / "audio" / "m0007.md"
     stale.write_text("上次留下的", encoding="utf-8")
     audio_step.run(work)
@@ -129,9 +129,9 @@ def test_each_grid_gets_its_own_zoom(work: Path) -> None:
     """同一段换一张网格、不标网格，各存一份，不互相覆盖：两个候选分开标，都还在。标了网格的图多一条
     写拍号的窄栏。"""
     span = [Span(0, 3_000)]
-    (bare,) = audio_step.zoom(work, span, None)
-    (slow,) = audio_step.zoom(work, span, Grid(Fraction(120), 250))
-    (fast,) = audio_step.zoom(work, span, Grid(Fraction("112.81"), 401))
+    (bare,) = audio_step.zoom(work, span, None, None)
+    (slow,) = audio_step.zoom(work, span, Grid(Fraction(120), 250), None)
+    (fast,) = audio_step.zoom(work, span, Grid(Fraction("112.81"), 401), None)
     assert [z.chart.name for z in (bare, slow, fast)] == [
         "r00000000-00003000.png",
         "r00000000-00003000_g120-250.png",

@@ -99,11 +99,14 @@ class Sentence:
 
 @dataclass(frozen=True)
 class Heard:
-    """转写过：用的引擎、识别出的语言、全片的句子（可能为空）。没转写过就不给这个。"""
+    """转写过：用的引擎、识别出的语言、句子（可能为空）。没转写过就不给这个。
+
+    alone_from_ms：单独转写一段时从哪开始听，句子只是这一段的；整片转写的是 None。"""
 
     engine: str
     language: str | None
     sentences: list[Sentence]
+    alone_from_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -256,17 +259,23 @@ def overlapping(sentences: Sequence[Sentence], window: Span) -> list[Sentence]:
 
 
 def speech_status(
-    engine: str, language: str | None, texts: Sequence[str], here: int | None = None
+    engine: str,
+    language: str | None,
+    texts: Sequence[str],
+    here: int | None = None,
+    alone_from_ms: int | None = None,
 ) -> str:
-    """转写的状态一句话，表和命令输出同一种说法；表里还写这一段有几句（here）。whisper 把唱的词
-    标上 ♪，带 ♪ 的句数单独写出来：转写的多半是歌词时，agent 一眼就能看出。"""
+    """转写的状态一句话，表和命令输出同一种说法；表里还写这一段有几句（here）。单独转写一段的
+    （alone_from_ms）写明从哪开始听，句子都是这一段的。whisper 把唱的词标上 ♪，带 ♪ 的句数单独
+    写出来：转写的多半是歌词时，agent 一眼就能看出。"""
+    scope = "" if alone_from_ms is None else f"这一段从 {timestamp(alone_from_ms)} 起单独转写，"
     if not texts:
-        return f"转写：没有识别出（{engine}）"
+        return f"转写：{scope}没有识别出（{engine}）"
     count = f"{len(texts)} 句" if here is None else f"这一段 {here} 句，全片 {len(texts)} 句"
     sung = sum(1 for t in texts if any(mark in t for mark in SUNG))
     if sung:
         count += f"，其中 {sung} 句带 ♪"
-    return f"转写：{count}（{engine}，语言 {language}）"
+    return f"转写：{scope}{count}（{engine}，语言 {language}）"
 
 
 class Picture(Enum):
@@ -367,7 +376,13 @@ def table(
     网格。"""
     said = overlapping(heard.sentences, window) if heard else []
     speech = (
-        speech_status(heard.engine, heard.language, [x.text for x in heard.sentences], len(said))
+        speech_status(
+            heard.engine,
+            heard.language,
+            [x.text for x in heard.sentences],
+            None if heard.alone_from_ms is not None else len(said),
+            heard.alone_from_ms,
+        )
         if heard
         else "转写：未做"
     )

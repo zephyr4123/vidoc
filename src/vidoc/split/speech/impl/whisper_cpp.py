@@ -22,6 +22,7 @@ import numpy as np
 
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.core import Line
+from vidoc.timeline.ids import Span
 
 log = logging.getLogger(__name__)
 
@@ -35,12 +36,20 @@ SAMPLE_RATE = 16_000
 _CHUNK = 1 << 20
 
 
-def transcribe(track: Path, models: Path) -> tuple[str | None, list[Line]]:
-    """识别出的语言和句子；音轨是空的就什么都没有，不必准备模型。"""
+def transcribe(
+    track: Path, models: Path, window: Span | None = None
+) -> tuple[str | None, list[Line]]:
+    """识别出的语言和句子，时间是全片的。window：只听这一段、从它的起点开始（单独转写一段）；
+    不给就听整条音轨。要听的是空的就什么都没有，不必准备模型。"""
     samples = load(track)
+    offset = 0
+    if window is not None:
+        offset = window.start_ms
+        samples = samples[offset * SAMPLE_RATE // 1000 : window.end_ms * SAMPLE_RATE // 1000]
     if samples.size == 0:
         return None, []
-    return recognize(samples, ensure_model(models))
+    language, lines = recognize(samples, ensure_model(models))
+    return language, [Line(x.start_ms + offset, x.end_ms + offset, x.text) for x in lines]
 
 
 def load(track: Path) -> np.ndarray:

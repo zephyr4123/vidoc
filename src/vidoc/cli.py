@@ -231,12 +231,14 @@ def _audio(
         if not source.has_audio:
             print(f"这个视频没有音轨：{video}")
             return 0
+        models = workspace.models(root)
         try:
-            audio = pipeline.listen(video, fp, workdir, speech, workspace.models(root))
+            # 写了时间段，--speech 只单独转写这几段，不转整片
+            audio = pipeline.listen(video, fp, workdir, speech and not spans, models)
+            zoomed = pipeline.zoom(workdir, spans, grid, models if speech else None)
         except SpeechUnavailable as e:
             # 导出的音轨留着：重跑同一条命令时跳过，只补转写和图表
             raise _Stop(4, str(e)) from e
-        zoomed = pipeline.zoom(workdir, spans, grid)
         sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
         said = workdir / speech_contract.FILE
         heard = contract_io.read(said, speech_contract.Speech) if said.exists() else None
@@ -259,7 +261,7 @@ def _audio(
     top = max(audio.minutes, key=lambda m: (m.loudest_db, -m.loudest_ms))
     print(f"最响：{timestamp(top.loudest_ms)}，{round(top.loudest_db)} dB")
     if heard is None:
-        print("转写：未做（要转写加 --speech）")
+        print("转写：未做（要转写整片，加 --speech、不写时间段）")
     else:
         print(speech_status(heard.engine, heard.language, [x.text for x in heard.sentences]))
         print(f"转写全文：{workdir / audio_contract.SPEECH}")
@@ -268,6 +270,11 @@ def _audio(
         print(grid_note(grid)[0])
     for text, z in zip(texts, zoomed, strict=True):
         print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
+        if (own := z.alone) is not None:
+            heard_here = [s.text for s in own.sentences]
+            print(
+                f"  {speech_status(own.engine, own.language, heard_here, None, own.alone_from_ms)}"
+            )
     return 0
 
 

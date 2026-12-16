@@ -154,10 +154,13 @@ def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> a
     return contract_io.read(workdir / audio_contract.FILE, audio_contract.Audio)
 
 
-def zoom(workdir: Path, spans: list[Span], grid: Grid | None) -> list[audio_step.Zoomed]:
-    """把一段声音放大，写了拍网格就标上拍：在 listen 之后。不记增量戳，同样的时间段再跑一次覆盖
-    同一个文件。"""
-    return audio_step.zoom(workdir, spans, grid)
+def zoom(
+    workdir: Path, spans: list[Span], grid: Grid | None, models: Path | None
+) -> list[audio_step.Zoomed]:
+    """把一段声音放大，写了拍网格就标上拍：在 listen 之后。给了 models（--speech）就把每一段单独
+    转写一遍，从写的那一刻开始听，叠在这一段上。不记增量戳，同样的时间段再跑一次覆盖同一个文件。"""
+    alone = None if models is None else [speech_step.alone(workdir, models, s) for s in spans]
+    return audio_step.zoom(workdir, spans, grid, alone)
 
 
 def _probe(video: Path, fp: str, workdir: Path) -> Step:
