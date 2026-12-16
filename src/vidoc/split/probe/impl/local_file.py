@@ -65,10 +65,9 @@ def probe(path: Path, fingerprint: str) -> Source:
                 transfer=_tag(ColorTrc, first.color_trc),
             ),
             audio=[_audio(a) for a in container.streams.audio],
-            sound=sound.index if sound is not None else None,
+            sound_index=sound.index if sound is not None else None,
             subtitles=[
                 SubtitleStream(
-                    index=s.index,
                     codec=s.codec_context.name if s.codec_context else None,
                     language=_language(s),
                 )

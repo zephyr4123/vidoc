@@ -14,10 +14,15 @@ log = logging.getLogger(__name__)
 def run(workdir: Path, video: Path) -> out.Sound:
     """video 是调用方按指纹认出的原视频：不用 source.json 里记的路径，视频可能挪过位置。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
-    if source.sound is None:
+    if source.sound_index is None:
         raise RuntimeError(f"{video.name} 没有音轨：调用方应先看 source.has_audio")
     samples, loudness = pyav_wav.extract(
-        video, source.video.index, source.sound, source.duration_ms, out.RATE, workdir / out.TRACK
+        video,
+        source.video.index,
+        source.sound_index,
+        source.duration_ms,
+        out.RATE,
+        workdir / out.TRACK,
     )
     sound = out.Sound(track=out.TRACK, rate=out.RATE, samples=samples, loudness=loudness)
     contract_io.write(workdir / out.FILE, sound)

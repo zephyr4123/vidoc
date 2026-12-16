@@ -19,9 +19,27 @@ def run(workdir: Path, guide: Path) -> str:
     v = source.video
     width, height = (v.height, v.width) if v.rotation % 180 else (v.width, v.height)
     picture = core.Picture(
-        v.codec, v.profile, v.pixel_format, v.bit_depth, v.color_range, v.primaries, v.transfer,
-        v.bit_rate,
-    )  # fmt: skip
+        codec=v.codec,
+        profile=v.profile,
+        pixel_format=v.pixel_format,
+        bit_depth=v.bit_depth,
+        color_range=v.color_range,
+        primaries=v.primaries,
+        transfer=v.transfer,
+        bit_rate=v.bit_rate,
+    )
+    tracks = tuple(
+        core.Track(
+            codec=a.codec,
+            profile=a.profile,
+            rate=a.rate,
+            channels=a.channels,
+            layout=a.layout,
+            bit_rate=a.bit_rate,
+            language=a.language,
+        )
+        for a in source.audio
+    )
     text = core.render(
         core.Video(
             name=Path(source.path).name,
@@ -33,11 +51,10 @@ def run(workdir: Path, guide: Path) -> str:
             size_bytes=source.size_bytes,
             container=source.container,
             picture=picture,
-            tracks=tuple(
-                core.Track(a.codec, a.profile, a.rate, a.channels, a.layout, a.bit_rate, a.language)
-                for a in source.audio
+            tracks=tracks,
+            used=next(
+                (i for i, a in enumerate(source.audio) if a.index == source.sound_index), None
             ),
-            used=next((i for i, a in enumerate(source.audio) if a.index == source.sound), None),
             subtitles=tuple(core.Subtitle(s.codec, s.language) for s in source.subtitles),
         ),
         [core.MainSheet(s.file, s.minute, tuple(c.id for c in s.cells)) for s in sheets.main],

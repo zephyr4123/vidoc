@@ -49,7 +49,6 @@ class AudioStream(BaseModel):
 
 
 class SubtitleStream(BaseModel):
-    index: int
     codec: str | None
     language: str | None
 
@@ -66,9 +65,9 @@ class Source(BaseModel):
     # 全部音轨，按流的顺序
     audio: list[AudioStream]
     # vidoc 用的那条音轨的流序号：有几条时用标了默认的那条，和播放器、ffmpeg 一样；没有音轨为空
-    sound: int | None
+    sound_index: int | None
     subtitles: list[SubtitleStream]
 
     @property
     def has_audio(self) -> bool:
-        return self.sound is not None
+        return self.sound_index is not None

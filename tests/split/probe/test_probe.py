@@ -30,7 +30,7 @@ def test_reads_the_technical_facts_from_the_headers(plain_mp4: Path) -> None:
     [track] = info.audio
     assert (track.codec, track.profile, track.rate, track.channels) == ("aac", "LC", 44_100, 1)
     assert track.layout == "mono" and track.language is None  # und 不算语言
-    assert info.sound == track.index and info.subtitles == []
+    assert info.sound_index == track.index and info.subtitles == []
 
 
 def test_ten_bit_hdr_and_its_colour_tags_are_recorded(make_video: MakeVideo) -> None:
@@ -65,8 +65,8 @@ def test_every_audio_track_and_subtitle_is_listed(make_video: MakeVideo, tmp_pat
         (1, 44_100, 1, None),
         (2, 48_000, 2, "jpn"),
     ]
-    assert info.sound == 2
-    assert [(s.index, s.codec, s.language) for s in info.subtitles] == [(3, "srt", "eng")]
+    assert info.sound_index == 2
+    assert [(s.codec, s.language) for s in info.subtitles] == [("srt", "eng")]
 
 
 @pytest.mark.parametrize(
@@ -107,7 +107,7 @@ def test_duration_missing_from_the_header_is_measured(
 def test_video_without_audio_is_fine(make_video: MakeVideo) -> None:
     path = make_video("silent.mp4", *_PICTURE, "-c:v", "libx264", "-pix_fmt", "yuv420p")
     info = probe(path, fingerprint="x")
-    assert not info.has_audio and info.audio == [] and info.sound is None
+    assert not info.has_audio and info.audio == [] and info.sound_index is None
 
 
 def test_audio_listed_before_the_picture_is_fine(make_video: MakeVideo) -> None:
