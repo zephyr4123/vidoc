@@ -34,7 +34,7 @@ def _spoken(make_video: MakeVideo, tmp_path: Path, voice: str, text: str) -> np.
     work = tmp_path / "work"
     (work / ".state").mkdir(parents=True)
     probe_step.run(video, "fp", work)
-    return load(work / sound_step.run(work).track)
+    return load(work / sound_step.run(work, video).track)
 
 
 def test_real_whisper_hears_mandarin(make_video: MakeVideo, tmp_path: Path) -> None:

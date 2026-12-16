@@ -9,12 +9,10 @@ from typing import Literal
 from pydantic import BaseModel
 
 FILE = ".state/sound.json"
-TRACK = "audio/track.wav"
+# 声音的产物都在这个目录：音轨是这一步的，图表由 watch/audio 画在旁边
+DIR = "audio"
+TRACK = f"{DIR}/track.wav"
 RATE = 22_050
-
-
-class NoAudio(Exception):
-    """视频里没有音轨：没有声音可分析，这不是错误。"""
 
 
 class Sound(BaseModel):
@@ -23,8 +21,3 @@ class Sound(BaseModel):
     track: str
     rate: int
     samples: int
-    # 原音轨的采样率和声道数，只作记录
-    source_rate: int
-    source_channels: int
-    # 原音轨比画面晚开始多少毫秒（负数是早开始）；导出时已经对齐，下游不用再管
-    offset_ms: int

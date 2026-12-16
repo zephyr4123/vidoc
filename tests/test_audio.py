@@ -6,8 +6,10 @@
 """
 
 import re
+import wave
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from tests.conftest import FakeWhisper, MakeVideo, only_video
@@ -55,6 +57,24 @@ def test_audio_prepares_first_and_charts_each_minute(
     assert fake_whisper.models_asked == 0
     table = (audio / "m0000.md").read_text(encoding="utf-8")
     assert table.startswith("# 第 0 分钟的声音（0:00–0:02）\n")
+
+
+def test_a_moved_video_is_heard_from_where_it_is_now(
+    make_video: MakeVideo, vidoc_home: Path, tmp_path: Path
+) -> None:
+    """视频挪了位置还是同一个视频（按内容认）：声音从它现在的位置解，不按当初记下的路径。"""
+    tone = "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=2"
+    video = make_video("a.mp4", *tone, "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac")  # fmt: skip
+    assert main(["prepare", str(video)]) == 0
+    moved = tmp_path / "moved.mp4"
+    video.rename(moved)
+    make_video("a.mp4", *tone, "-f", "lavfi", "-i", "anullsrc=d=2",
+               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac")  # fmt: skip
+    assert main(["audio", str(moved)]) == 0
+    with wave.open(str(only_video(vidoc_home) / "audio" / "track.wav"), "rb") as w:
+        samples = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
+    assert np.abs(samples).max() > 1_000  # 是挪走的那个视频的 440 Hz，不是旧路径上的静音
 
 
 def test_speech_is_optional_and_remembered_once_done(

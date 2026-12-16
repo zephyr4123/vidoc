@@ -1,4 +1,4 @@
-"""声音这一步的外壳：读 source.json，把第一条音轨导出成对齐画面的音轨，写 sound.json。"""
+"""声音这一步的外壳：把视频默认的那条音轨导出成对齐画面的音轨，写 sound.json。"""
 
 import logging
 from pathlib import Path
@@ -11,21 +11,15 @@ from vidoc.split.sound.impl import pyav_wav
 log = logging.getLogger(__name__)
 
 
-def run(workdir: Path) -> out.Sound:
+def run(workdir: Path, video: Path) -> out.Sound:
+    """video 是调用方按指纹认出的原视频：不用 source.json 里记的路径，视频可能挪过位置。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     if not source.has_audio:
-        raise out.NoAudio(f"{Path(source.path).name} 没有音轨")
-    got = pyav_wav.extract(
-        Path(source.path), source.video.index, source.duration_ms, out.RATE, workdir / out.TRACK
+        raise RuntimeError(f"{video.name} 没有音轨：调用方应先看 source.has_audio")
+    samples = pyav_wav.extract(
+        video, source.video.index, source.duration_ms, out.RATE, workdir / out.TRACK
     )
-    sound = out.Sound(
-        track=out.TRACK,
-        rate=out.RATE,
-        samples=got.samples,
-        source_rate=got.source_rate,
-        source_channels=got.source_channels,
-        offset_ms=got.offset_ms,
-    )
+    sound = out.Sound(track=out.TRACK, rate=out.RATE, samples=samples)
     contract_io.write(workdir / out.FILE, sound)
-    log.info("音轨已导出 samples=%d offset_ms=%d", got.samples, got.offset_ms)
+    log.info("音轨已导出 samples=%d", samples)
     return sound

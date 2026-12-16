@@ -191,7 +191,7 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
         for window in windows:
             check_within(window, source.duration_ms)
         if not source.has_audio:
-            print(f"这个视频没有音轨：{source.path}")
+            print(f"这个视频没有音轨：{video}")
             return 0
         cache = workspace.chart_cache(root)
         try:

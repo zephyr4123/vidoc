@@ -109,10 +109,11 @@ def listen(
         _probe(video, fp, workdir),
         Step(
             "sound",
-            sound_contract.FILE,
+            # 做完的标志是音轨本身：audio/ 被删了就重新导出
+            sound_contract.TRACK,
             (probe_contract.FILE,),
             pyav_wav.NAME,
-            lambda: sound_step.run(workdir),
+            lambda: sound_step.run(workdir, video),
         ),
     ]
     if heard:

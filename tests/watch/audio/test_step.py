@@ -31,7 +31,7 @@ def work(make_video: MakeVideo, tmp_path: Path) -> Path:
     work = tmp_path / "work"
     (work / ".state").mkdir(parents=True)
     probe_step.run(video, "fp", work)
-    sound_step.run(work)
+    sound_step.run(work, video)
     return work
 
 

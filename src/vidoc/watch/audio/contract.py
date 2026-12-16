@@ -8,8 +8,11 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from vidoc.split.sound import contract as sound_contract
+
 FILE = ".state/audio.json"
-DIR = "audio"
+# 和音轨同一个目录
+DIR = sound_contract.DIR
 
 
 def minute_files(minute: int) -> tuple[str, str]:
