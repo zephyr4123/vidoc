@@ -13,6 +13,7 @@ class UnsupportedInput(Exception):
 
 class VideoStream(BaseModel):
     index: int
+    # 编码名，和 ffprobe 的 codec_name 一样（h264、hevc），不是 FFmpeg 选来解它的解码器
     codec: str
     # 编码档次（High、Main 10……）；编码器没写为空
     profile: str | None
@@ -36,7 +37,8 @@ class VideoStream(BaseModel):
 
 class AudioStream(BaseModel):
     index: int
-    # FFmpeg 的解码器名；FFmpeg 不认识、解不了的编码（如 iPhone 的空间音频 APAC）为空，下面也都为空
+    # 编码名，和 ffprobe 的 codec_name 一样（aac、mp3；不是解码器名 mp3float）；FFmpeg 不认识、
+    # 解不了的编码（如 iPhone 的空间音频 APAC）为空，下面也都为空
     codec: str | None
     profile: str | None
     rate: int | None

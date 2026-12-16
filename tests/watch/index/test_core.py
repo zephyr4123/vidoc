@@ -134,10 +134,10 @@ def test_every_track_is_listed_and_the_one_vidoc_uses_is_named() -> None:
 
 
 def test_embedded_subtitles_are_listed() -> None:
-    subtitles = (Subtitle("mov_text", "eng"), Subtitle("srt", None), Subtitle(None, "jpn"))
+    subtitles = (Subtitle("mov_text", "eng"), Subtitle("subrip", None), Subtitle(None, "jpn"))
     text = render(replace(VIDEO, subtitles=subtitles), MAINS, EXTRAS, BASE, GUIDE)
     # 解不了的编码和音轨用同一个说法
-    assert "内嵌字幕 3 条：mov_text · eng；srt；FFmpeg 解不了的编码 · jpn" in text
+    assert "内嵌字幕 3 条：mov_text · eng；subrip；FFmpeg 解不了的编码 · jpn" in text
 
 
 def test_map_opens_with_its_own_absolute_dir() -> None:

@@ -50,7 +50,7 @@ def probe(path: Path, fingerprint: str) -> Source:
             container=container.format.long_name or container.format.name,
             video=VideoStream(
                 index=stream.index,
-                codec=ctx.name,
+                codec=ctx.codec.canonical_name,
                 profile=ctx.profile,
                 width=ctx.width,
                 height=ctx.height,
@@ -68,7 +68,7 @@ def probe(path: Path, fingerprint: str) -> Source:
             sound_index=sound.index if sound is not None else None,
             subtitles=[
                 SubtitleStream(
-                    codec=s.codec_context.name if s.codec_context else None,
+                    codec=s.codec_context.codec.canonical_name if s.codec_context else None,
                     language=_language(s),
                 )
                 for s in container.streams.subtitles
@@ -122,7 +122,7 @@ def _audio(stream: av.AudioStream) -> AudioStream:
         )  # fmt: skip
     return AudioStream(
         index=stream.index,
-        codec=ctx.name,
+        codec=ctx.codec.canonical_name,
         profile=ctx.profile,
         rate=ctx.sample_rate,
         channels=ctx.channels,

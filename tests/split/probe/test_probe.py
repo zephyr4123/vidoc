@@ -66,7 +66,8 @@ def test_every_audio_track_and_subtitle_is_listed(make_video: MakeVideo, tmp_pat
         (2, 48_000, 2, "jpn"),
     ]
     assert info.sound_index == 2
-    assert [(s.codec, s.language) for s in info.subtitles] == [("srt", "eng")]
+    # 记编码名（和 ffprobe 的 codec_name 一样）：MKV 里的 SRT 是 subrip，不是解码器名 srt
+    assert [(s.codec, s.language) for s in info.subtitles] == [("subrip", "eng")]
 
 
 @pytest.mark.parametrize(
