@@ -14,6 +14,7 @@ from pathlib import Path
 from vidoc import contract_io, installer, pipeline, workspace
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
+from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.timeline.ids import timestamp
 from vidoc.watch.detail.core import (
     CROP_HELP,
@@ -194,14 +195,19 @@ def _products(workdir: Path) -> Iterator[None]:
 
 
 def _run(root: Path, video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
-    """跑处理流程到 until；输入不合格就停下，退出码 2。"""
+    """跑处理流程到 until；输入不合格就停下，退出码 2；转写模型准备不了，退出码 4。"""
     fresh = not workdir.exists()
     try:
-        pipeline.run(video, fp, workdir, budget, until, workspace.guide(root))
+        pipeline.run(
+            video, fp, workdir, budget, until, workspace.guide(root), workspace.models(root)
+        )
     except UnsupportedInput as e:
         if fresh and workdir.exists():
             workspace.remove(workdir)  # 不合格的输入不留下空目录
         raise _Stop(2, f"输入不符合要求：{e}") from e
+    except SpeechUnavailable as e:
+        # 做好的画面留着：重跑同一条命令时跳过，只补转写和地图
+        raise _Stop(4, str(e)) from e
 
 
 def _summarize(workdir: Path) -> None:

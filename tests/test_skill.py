@@ -8,6 +8,7 @@ import pytest
 from vidoc.cli import main
 from vidoc.watch.detail.core import CROP_EXAMPLE, MAX_CELLS, WAYS
 from vidoc.watch.grid.contract import extra_file
+from vidoc.watch.index.contract import speech_file
 
 GUIDE = (Path(__file__).parents[1] / "skill" / "SKILL.md").read_text(encoding="utf-8")
 
@@ -44,3 +45,9 @@ def test_guide_carries_what_used_to_be_repeated_in_every_map() -> None:
 def test_guide_leaves_token_costs_out() -> None:
     """干活的 AI 不需要知道 token：各家模型算法不同，写进去它只会乱猜。"""
     assert "token" not in GUIDE.lower()
+
+
+def test_guide_teaches_where_speech_lives_and_its_exit_code() -> None:
+    assert f"`{speech_file(0)}`" in GUIDE
+    assert "退出码 4" in GUIDE
+    assert "尚未转写" not in GUIDE

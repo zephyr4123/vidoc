@@ -1,0 +1,52 @@
+"""真模型识别：本机有 Whisper 模型才跑（VIDOC_TEST_WHISPER_MODEL 指向模型文件），
+语音用 macOS 的 say 现场合成，不用假数据。平时的测试里识别是假的（见 conftest），这里补上真的。
+"""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import MakeVideo
+from vidoc.split.speech.impl.whisper_cpp import decode_audio, recognize
+
+MODEL = os.environ.get("VIDOC_TEST_WHISPER_MODEL")
+pytestmark = pytest.mark.skipif(
+    not MODEL or shutil.which("say") is None,
+    reason="要设 VIDOC_TEST_WHISPER_MODEL 指向 Whisper 模型，并且本机有 say",
+)
+
+
+def _spoken(make_video: MakeVideo, tmp_path: Path, voice: str, text: str) -> Path:
+    speech = tmp_path / "speech.aiff"
+    subprocess.run(["say", "-v", voice, "-o", str(speech), text], check=True)
+    return make_video(
+        "spoken.mp4",
+        "-f", "lavfi", "-i", "color=c=gray:s=320x240:r=30:d=6", "-i", str(speech),
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+    )  # fmt: skip
+
+
+def test_real_whisper_hears_mandarin(make_video: MakeVideo, tmp_path: Path) -> None:
+    video = _spoken(
+        make_video, tmp_path, "Eddy (Chinese (China mainland))", "今天天气很好，我们去公园散步。"
+    )
+    samples, _ = decode_audio(video, video_index=0)
+    language, lines = recognize(samples, Path(str(MODEL)))
+    said = "".join(line.text for line in lines)
+    assert language == "zh"
+    assert "天气" in said and "公园" in said, said
+    assert 0 <= lines[0].start_ms < 1_500 and lines[-1].end_ms <= 6_000
+
+
+def test_real_whisper_hears_english(make_video: MakeVideo, tmp_path: Path) -> None:
+    video = _spoken(
+        make_video, tmp_path, "Albert", "The weather is nice today, let us walk in the park."
+    )
+    samples, _ = decode_audio(video, video_index=0)
+    language, lines = recognize(samples, Path(str(MODEL)))
+    said = " ".join(line.text for line in lines).lower()
+    assert language == "en"
+    assert "weather" in said and "park" in said, said

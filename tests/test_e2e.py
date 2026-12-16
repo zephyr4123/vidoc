@@ -88,7 +88,7 @@ def test_video_dir_holds_only_the_map_the_sheets_and_internals(
     work = only_video(vidoc_home)
     assert sorted(p.name for p in work.iterdir()) == [".state", "README.md", "extra", "main"]
     internal = sorted(p.name for p in (work / ".state").iterdir())
-    assert internal == ["frames.json", "sheets.json", "source.json", "stamps"]
+    assert internal == ["frames.json", "sheets.json", "source.json", "speech.json", "stamps"]
     assert sorted(p.name for p in (work / "main").iterdir()) == ["m0000-p1.jpg"]
     assert sorted(str(p.relative_to(work)) for p in (work / "extra").rglob("*.jpg")) == [
         "extra/m0000/s01.jpg"

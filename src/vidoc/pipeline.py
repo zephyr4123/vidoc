@@ -18,6 +18,9 @@ from vidoc.split.frames.impl import pyav_x264
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe import step as probe_step
 from vidoc.split.probe.impl import local_file
+from vidoc.split.speech import contract as speech_contract
+from vidoc.split.speech import step as speech_step
+from vidoc.split.speech.impl import whisper_cpp
 from vidoc.watch.detail import step as detail_step
 from vidoc.watch.detail.core import Crop, Spec
 from vidoc.watch.grid import contract as grid_contract
@@ -44,9 +47,11 @@ class Step:
     run: Callable[[], object]
 
 
-def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path) -> None:
+def run(
+    video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path, models: Path
+) -> None:
     """把 video 处理到 until 这一步，产物写进 workdir。fp 是 video 的内容指纹，由调用方算好传入；
-    guide 是 agent 的读法（skill），地图开头指向它。"""
+    guide 是 agent 的读法（skill），地图开头指向它；models 是转写模型的目录。"""
     (workdir / STAMP_DIR).mkdir(parents=True, exist_ok=True)
     steps = [
         Step(
@@ -70,10 +75,18 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Pat
             "pillow",
             lambda: grid_step.run(workdir),
         ),
+        # 转写排在画面之后：模型准备不了（如断网）时，做好的图留着，重跑时跳过
+        Step(
+            "speech",
+            speech_contract.FILE,
+            (probe_contract.FILE,),
+            whisper_cpp.NAME,
+            lambda: speech_step.run(workdir, models),
+        ),
         Step(
             "index",
             index_contract.FILE,
-            (probe_contract.FILE, grid_contract.FILE),
+            (probe_contract.FILE, grid_contract.FILE, speech_contract.FILE),
             # 地图开头写着本目录和读法的绝对路径：位置也算参数，挪了位置就重写
             f"markdown base={workdir.resolve()} guide={guide.resolve()}",
             lambda: index_step.run(workdir, guide),
