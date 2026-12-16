@@ -152,3 +152,15 @@ def test_digital_silence_has_no_peak(make_video: MakeVideo, tmp_path: Path) -> N
     loudness = export_track(video, tmp_path / "work").loudness
     assert loudness is not None and loudness.true_peak_dbtp is None
     assert loudness.integrated_lufs == pytest.approx(-70.0)  # 全被门限挡掉：R128 记作 -70
+
+
+def test_a_track_shorter_than_one_block_has_no_loudness(
+    make_video: MakeVideo, tmp_path: Path
+) -> None:
+    """R128 的一个测量块是 0.4 秒：0.2 秒的响声测不出，为空；不能记成 -70（那是几乎没有声音）。"""
+    video = make_video(
+        "blip.mov", "-f", "lavfi", "-i", PICTURE, "-f", "lavfi",
+        "-i", "aevalsrc=0.5*sin(2*PI*1000*t):s=48000:d=0.2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
+    )  # fmt: skip
+    assert export_track(video, tmp_path / "work").loudness is None

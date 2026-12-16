@@ -22,6 +22,8 @@ import av.filter
 from vidoc.split.sound.contract import Loudness
 
 NAME = "pyav aresample async=1 first_pts=0 s16 mono; ebur128 peak=true"
+# R128 的一个测量块：短于它测不出整体响度
+_BLOCK_SECONDS = 0.4
 
 
 def extract(
@@ -91,11 +93,14 @@ class _Meter:
     取各帧各声道的最大值。"""
 
     def __init__(self) -> None:
-        self.integrated: float | None = None
+        self.seconds = 0.0
+        self.integrated = -70.0
         self.range = 0.0
         self.peak = 0.0
 
     def take(self, frame: av.AudioFrame) -> None:
+        # ebur128 原样放过输入的帧：累加的就是原始音轨的时长
+        self.seconds += frame.samples / frame.sample_rate
         data = frame.metadata
         if "lavfi.r128.I" in data:
             self.integrated = float(data["lavfi.r128.I"])
@@ -105,8 +110,9 @@ class _Meter:
                 self.peak = max(self.peak, float(value))
 
     def result(self) -> Loudness | None:
-        """一个测量块（0.4 秒）都没攒够时测不出，为空；全是数字静音时没有真峰值。"""
-        if self.integrated is None:
+        """一个测量块（0.4 秒）都没攒够时测不出，为空：ebur128 攒够 0.1 秒就开始写 -70，不能
+        当成几乎没有声音。全是数字静音时没有真峰值。"""
+        if self.seconds < _BLOCK_SECONDS:
             return None
         peak = round(20 * math.log10(self.peak), 1) if self.peak > 0 else None
         return Loudness(
