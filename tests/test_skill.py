@@ -72,6 +72,17 @@ def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
     assert "退出码 4" in GUIDE
 
 
+def test_guide_starts_long_videos_from_the_whole_video_overview() -> None:
+    """由粗到细：长视频先看整片均匀 30 格的全貌图，不是按顺序看完全部主线图（第三轮：52 分钟的课
+    有 105 张主线图，实际 8 张图加转写就答完了）。示例写法命令收得下。"""
+    assert "地图 → 全貌图 → 主线图 → 补充图、原画面" in GUIDE
+    assert "全部主线图" not in GUIDE
+    example = "0:00..52:18.837"
+    assert f"`{example}`" in GUIDE
+    span = parse_span(example)
+    assert (span.start_ms, span.end_ms) == (0, 3_138_837)
+
+
 def test_transcript_is_read_from_the_guide_alone() -> None:
     """只看人声的会话不必读 audio.md：转写全文在哪、怎么读，SKILL.md 写全，audio.md 不再重复。"""
     assert f"`{SPEECH}`" in GUIDE and "### 读转写" in GUIDE
