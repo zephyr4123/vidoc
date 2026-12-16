@@ -15,7 +15,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from vidoc.timeline.ids import break_id, second_id, timestamp
+from vidoc.timeline.ids import break_id, parse_second, parse_span, parse_time, second_id, timestamp
 
 # 一张图最多放几格：放 30 格时每格还看得清。一段时间超过就均匀取，想看得更密就把时间段缩短；
 # --sheet 的单帧超过就报错，分几次取
@@ -45,7 +45,6 @@ SHEET_HELP = (
 )
 
 _DIGITS = re.compile(r"[0-9]+")
-_FRACTION = re.compile(r"[0-9]{1,3}")
 _RATIO = re.compile(r"[0-9]*\.?[0-9]+")
 
 
@@ -109,25 +108,25 @@ class SpecError(ValueError):
 
 def parse(text: str) -> Spec:
     if ".." in text:
-        start, _, end = text.partition("..")
-        a, b = _ms(start), _ms(end)
-        if a is None or b is None:
+        span = parse_span(text)
+        if span is None:
             raise SpecError(f"{text}：看不懂，一段时间的两端都写时间。{FORMS}")
+        a, b = span
         if a >= b:
             raise SpecError(f"{text}：起点要早于终点")
         return Span(a, b)
     head, dash, n = text.partition("-")
     if dash:
-        second = _second(head)
+        second = parse_second(head)
         if second is None or not _DIGITS.fullmatch(n) or int(n) < 1:
             raise SpecError(f"{text}：看不懂。{FORMS}")
         return Cell(second, int(n))
     if "." in text:
-        ms = _ms(text)
+        ms = parse_time(text)
         if ms is None:
             raise SpecError(f"{text}：看不懂。{FORMS}")
         return Instant(ms)
-    second = _second(text)
+    second = parse_second(text)
     if second is None:
         raise SpecError(f"{text}：看不懂。{FORMS}")
     return Cell(second, 0)
@@ -215,29 +214,3 @@ def _outward(start: float, end: float, size: int) -> tuple[int, int]:
     a = math.floor(round(start * size, 6))
     b = math.ceil(round(end * size, 6))
     return a, max(b, a + 1)
-
-
-def _second(text: str) -> int | None:
-    """`M:SS` 或 `H:MM:SS` 换成秒数；写法不对返回 None。"""
-    parts = text.split(":")
-    if len(parts) not in (2, 3) or not all(_DIGITS.fullmatch(p) for p in parts):
-        return None
-    if any(len(p) != 2 or int(p) >= 60 for p in parts[1:]):
-        return None
-    seconds = 0
-    for p in parts:
-        seconds = seconds * 60 + int(p)
-    return seconds
-
-
-def _ms(text: str) -> int | None:
-    """时间换成毫秒：`M:SS` 是整秒，`M:SS.s` 带小数，最多精确到毫秒；写法不对返回 None。"""
-    clock, dot, fraction = text.partition(".")
-    second = _second(clock)
-    if second is None:
-        return None
-    if not dot:
-        return second * 1000
-    if not _FRACTION.fullmatch(fraction):
-        return None
-    return second * 1000 + int(fraction.ljust(3, "0"))
