@@ -1,7 +1,7 @@
 """步骤顺序（写死）与增量判断：输入指纹、参数、实现、代码都没变的步骤直接跳过。
 
-两条链：prepare 是画面到地图；声音（vidoc audio）按需跑，从同一份取材出发，不进地图。
-看细节（vidoc frame）和放大一段声音不在链里：agent 按需取，也经这里调用。
+两条链：prepare 是画面到地图；声音（vidoc audio）按需跑，从同一份取材出发，不进地图。音频文件
+只走声音这条。看细节（vidoc frame）和放大一段声音不在链里：agent 按需取，也经这里调用。
 """
 
 import functools
@@ -58,7 +58,7 @@ class Step:
 
 def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path) -> None:
     """把 video 处理到 until 这一步，产物写进 workdir。fp 是 video 的内容指纹，由调用方算好传入；
-    guide 是 agent 的读法（skill），地图开头指向它。"""
+    guide 是 agent 的读法（skill），地图开头指向它。音频文件没有画面可拆，取材之后停下。"""
     steps = [
         _probe(video, fp, workdir),
         Step(
@@ -94,11 +94,18 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Pat
     names = [s.name for s in steps]
     if until not in names:
         raise ValueError(f"未知步骤 {until}，可选 {names}")
-    _advance(workdir, fp, steps[: names.index(until) + 1])
+    probe, *on_picture = steps[: names.index(until) + 1]
+    _advance(workdir, fp, [probe])
+    source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
+    if on_picture and not source.has_picture:
+        raise probe_contract.UnsupportedInput(
+            f"{video.name} 是音频文件，没有画面可拆：看声音用 vidoc audio"
+        )
+    _advance(workdir, fp, on_picture)
 
 
 def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> audio_contract.Audio:
-    """vidoc audio：导出对齐画面的音轨，每分钟画声音图、排逐秒表。调用方先确认有音轨。
+    """vidoc audio：导出对齐时间轴的音轨，每分钟画声音图、排逐秒表。调用方先确认有音轨。
 
     转写只在 speech 为真时跑（models 是模型的目录）；转写过的就记下，之后不加 --speech 也叠在
     图表上，不重新识别，模型不在也照常出图。取过帧（vidoc prepare）就把画面变化也叠上；不为它

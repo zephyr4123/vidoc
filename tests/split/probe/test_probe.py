@@ -12,9 +12,9 @@ _PICTURE = ("-f", "lavfi", "-i", "testsrc2=size=160x120:rate=25:duration=1")
 def test_reads_basic_facts_of_an_mp4(plain_mp4: Path) -> None:
     info = probe(plain_mp4, fingerprint="abc")
     assert info.fingerprint == "abc"
-    assert info.video.width == 320
-    assert info.video.height == 240
-    assert info.video.avg_fps == pytest.approx(30)
+    assert info.picture().width == 320
+    assert info.picture().height == 240
+    assert info.picture().avg_fps == pytest.approx(30)
     assert 2900 <= info.duration_ms <= 3100
     assert info.has_audio
 
@@ -22,7 +22,7 @@ def test_reads_basic_facts_of_an_mp4(plain_mp4: Path) -> None:
 def test_reads_the_technical_facts_from_the_headers(plain_mp4: Path) -> None:
     """编码、档次、像素格式、码率、音轨都是容器和流头里的字段：取材时一次读全。"""
     info = probe(plain_mp4, fingerprint="x")
-    v = info.video
+    v = info.picture()
     assert info.container == "QuickTime / MOV"
     assert (v.codec, v.profile, v.pixel_format, v.bit_depth) == ("h264", "High", "yuv420p", 8)
     assert v.bit_rate and v.bit_rate > 0
@@ -38,14 +38,14 @@ def test_ten_bit_hdr_and_its_colour_tags_are_recorded(make_video: MakeVideo) -> 
         "hlg.mp4", *_PICTURE, "-c:v", "libx264", "-pix_fmt", "yuv420p10le", "-vf",
         "setparams=color_trc=arib-std-b67:color_primaries=bt2020:colorspace=bt2020nc:range=tv",
     )  # fmt: skip
-    v = probe(path, fingerprint="x").video
+    v = probe(path, fingerprint="x").picture()
     assert (v.profile, v.pixel_format, v.bit_depth) == ("High 10", "yuv420p10le", 10)
     assert (v.color_range, v.transfer, v.primaries) == ("limited", "ARIB_STD_B67", "BT2020")
 
 
 def test_full_range_is_recorded(make_video: MakeVideo) -> None:
     path = make_video("full.mp4", *_PICTURE, "-c:v", "libx264", "-pix_fmt", "yuvj420p")
-    assert probe(path, fingerprint="x").video.color_range == "full"
+    assert probe(path, fingerprint="x").picture().color_range == "full"
 
 
 def test_every_audio_track_and_subtitle_is_listed(make_video: MakeVideo, tmp_path: Path) -> None:
@@ -91,7 +91,7 @@ def test_any_local_file_ffmpeg_can_decode_is_accepted(
 ) -> None:
     """不看容器、不看扩展名：FFmpeg 能从里面解出画面就收。"""
     info = probe(make_video(name, *_PICTURE, *encode), fingerprint="x")
-    assert (info.video.width, info.video.height) == (160, 120)
+    assert (info.picture().width, info.picture().height) == (160, 120)
     assert 900 <= info.duration_ms <= 1100
 
 
@@ -118,7 +118,7 @@ def test_audio_listed_before_the_picture_is_fine(make_video: MakeVideo) -> None:
         "-map", "0:a", "-map", "1:v", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
     )  # fmt: skip
     info = probe(path, fingerprint="x")
-    assert info.video.index == 1 and info.has_audio
+    assert info.picture().index == 1 and info.has_audio
 
 
 @pytest.mark.parametrize("name", ["early.mp4", "early.mkv", "early.ts"])
@@ -132,16 +132,41 @@ def test_duration_runs_on_the_picture_clock(make_video: MakeVideo, name: str) ->
     assert 1_960 <= probe(path, fingerprint="x").duration_ms <= 2_060
 
 
-def test_audio_only_file_is_rejected(make_video: MakeVideo) -> None:
+def test_an_audio_file_runs_on_its_own_clock(make_video: MakeVideo) -> None:
+    """纯音频文件也收：没有画面，0:00 是音轨的起点，片长按音轨算。"""
     path = make_video("audio.m4a", "-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac")
-    with pytest.raises(UnsupportedInput, match="视频流"):
+    info = probe(path, fingerprint="x")
+    assert info.video is None and not info.has_picture
+    assert info.has_audio and info.sound_index == 0
+    assert 960 <= info.duration_ms <= 1_060
+
+
+def test_cover_art_is_not_a_picture(make_video: MakeVideo) -> None:
+    """MP3 带的封面在 FFmpeg 里是一条只有一张图的视频流（标着 attached_pic）：不算画面。"""
+    cover = make_video("cover.png", "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1")
+    path = make_video(
+        "song.mp3", "-f", "lavfi", "-i", "sine=duration=3", "-i", str(cover),
+        "-map", "0:a", "-map", "1:v", "-c:a", "libmp3lame", "-c:v", "mjpeg",
+        "-disposition:v:0", "attached_pic", "-id3v2_version", "3",
+    )  # fmt: skip
+    info = probe(path, fingerprint="x")
+    assert info.video is None and info.has_audio
+    assert info.duration_ms == 3_000
+    # 记编码名（和 ffprobe 的 codec_name 一样），不记 FFmpeg 选来解它的解码器（mp3float）
+    assert info.audio[0].codec == "mp3"
+
+
+def test_a_file_with_neither_picture_nor_sound_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "lines.srt"
+    path.write_text("1\n00:00:01,000 --> 00:00:02,000\n只有字幕\n", encoding="utf-8")
+    with pytest.raises(UnsupportedInput, match="没有画面也没有音轨"):
         probe(path, fingerprint="x")
 
 
 def test_file_ffmpeg_cannot_decode_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "notes.mp4"
     path.write_text("这不是视频")
-    with pytest.raises(UnsupportedInput, match="解不出画面"):
+    with pytest.raises(UnsupportedInput, match="不是 FFmpeg 能读的视频或音频文件"):
         probe(path, fingerprint="x")
 
 

@@ -16,7 +16,7 @@ def run(workdir: Path, guide: Path) -> str:
     """guide：agent 的读法（skill 的 SKILL.md），地图只写事实，开头指过去。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     sheets = contract_io.read(workdir / grid_contract.FILE, grid_contract.Sheets)
-    v = source.video
+    v = source.picture()
     width, height = (v.height, v.width) if v.rotation % 180 else (v.width, v.height)
     picture = core.Picture(
         codec=v.codec,

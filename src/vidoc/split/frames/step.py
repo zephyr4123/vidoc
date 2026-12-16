@@ -19,8 +19,9 @@ log = logging.getLogger(__name__)
 
 def run(workdir: Path, budget: int) -> out.Frames:
     source = contract_io.read(workdir / probe.FILE, probe.Source)
-    rotation = source.video.rotation
-    width, height = source.video.width, source.video.height
+    picture = source.picture()
+    rotation = picture.rotation
+    width, height = picture.width, picture.height
     if rotation % 180:
         width, height = height, width
     aw, ah = impl.analysis_size(width, height)
@@ -29,7 +30,7 @@ def run(workdir: Path, budget: int) -> out.Frames:
     selector = Selector(budget)
     curve = out.Info(meter=impl.NAME, ms=[], info=[])
     started = time.perf_counter()
-    for frame in video.frames(Path(source.path), source.video.index):
+    for frame in video.frames(Path(source.path), picture.index):
         info = meter.measure(video.upright(frame.raw, rotation, aw, ah))
         selector.feed(FrameInfo(frame.index, frame.ms, info))
         curve.ms.append(frame.ms)

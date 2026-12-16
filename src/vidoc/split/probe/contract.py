@@ -1,4 +1,4 @@
-"""取材的输出：`.state/source.json`，记录原视频是什么、能不能处理。"""
+"""取材的输出：`.state/source.json`，记录原文件（视频或音频）是什么、能不能处理。"""
 
 from typing import Literal
 
@@ -63,7 +63,8 @@ class Source(BaseModel):
     duration_ms: int
     # 容器格式，FFmpeg 的全名（QuickTime / MOV、Matroska / WebM……）
     container: str
-    video: VideoStream
+    # 画面；音频文件（含带封面的 MP3、M4A）为空，时间轴跟着音轨走
+    video: VideoStream | None
     # 全部音轨，按流的顺序
     audio: list[AudioStream]
     # vidoc 用的那条音轨的流序号：有几条时用标了默认的那条，和播放器、ffmpeg 一样；没有音轨为空
@@ -73,3 +74,13 @@ class Source(BaseModel):
     @property
     def has_audio(self) -> bool:
         return self.sound_index is not None
+
+    @property
+    def has_picture(self) -> bool:
+        return self.video is not None
+
+    def picture(self) -> VideoStream:
+        """要画面的步骤用：音频文件在取材之后就被流程拦下，到不了这些步骤。"""
+        if self.video is None:
+            raise RuntimeError(f"{self.path} 没有画面：调用方应先看 source.has_picture")
+        return self.video

@@ -10,6 +10,7 @@ import math
 from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import Enum
 
 from vidoc.timeline.ids import Span, second_id, span_text, timestamp
 
@@ -213,11 +214,19 @@ def speech_status(
     return f"转写：{count}（{engine}，语言 {language}）"
 
 
-def picture_status(measured: bool) -> str:
-    """画面变化的状态一句话，表和命令输出同一种说法。"""
-    if measured:
-        return "画面变化：已叠进图表（每帧新增的信息，字节）"
-    return "画面变化：未取（先跑 vidoc prepare）"
+class Picture(Enum):
+    """画面变化叠没叠上；值是表和命令输出里同一句话。音频文件没有画面，不叫人先跑 prepare。"""
+
+    OVERLAID = "画面变化：已叠进图表（每帧新增的信息，字节）"
+    NOT_TAKEN = "画面变化：未取（先跑 vidoc prepare）"
+    ABSENT = "画面：没有（音频文件）"
+
+    @classmethod
+    def of(cls, has_picture: bool, measured: bool) -> "Picture":
+        """measured：取过帧，有逐帧的新增信息。"""
+        if not has_picture:
+            return cls.ABSENT
+        return cls.OVERLAID if measured else cls.NOT_TAKEN
 
 
 def tempo_notes(tempos: Sequence[Tempo] | None) -> tuple[str, str]:
@@ -245,11 +254,11 @@ def table(
     step_ms: int,
     peak: tuple[int, float],
     heard: Heard | None,
-    picture: bool,
+    picture: Picture,
     tempo_note: str | None,
 ) -> str:
-    """逐行表（Markdown）：和同名的图是同一份数据。只写这个视频的数，读法在 skill 的 audio.md。
-    picture：取过帧，多一列画面变化。tempo_note：每分钟的表写节拍候选（tempo_notes），放大的一段
+    """逐行表（Markdown）：和同名的图是同一份数据。只写这个文件的数，读法在 skill 的 audio.md。
+    picture：叠上了就多一列画面变化。tempo_note：每分钟的表写节拍候选（tempo_notes），放大的一段
     不写。"""
     said = overlapping(heard.sentences, window) if heard else []
     speech = (
@@ -259,11 +268,12 @@ def table(
     )
     info = (
         f"图：`{chart}`。每行 {step_ms / 1000:g} 秒。"
-        f"最响：{timestamp(peak[0])}，{round(peak[1])} dB。{speech}。{picture_status(picture)}。"
+        f"最响：{timestamp(peak[0])}，{round(peak[1])} dB。{speech}。{picture.value}。"
     )
     width = max(len(label(r.start_ms, step_ms)) for r in lines)
     # 一个汉字在终端里占两格；画面变化可到五位数，那一列宽些
-    head = "".join(f"{'':3}{c}" for c in COLUMNS) + (f"{'':5}{PICTURE_COLUMN}" if picture else "")
+    overlaid = picture is Picture.OVERLAID
+    head = "".join(f"{'':3}{c}" for c in COLUMNS) + (f"{'':5}{PICTURE_COLUMN}" if overlaid else "")
     body = ["时间".ljust(width - 2) + head]
     under: dict[int, list[Sentence]] = {}
     for s in said:
@@ -273,7 +283,7 @@ def table(
         values = (r.mean_db, r.peak_db, r.low_db, r.mid_db, r.high_db, r.rise_db)
         bar = "█" * max(0, round((r.mean_db - SHOWN_FROM_DB) / BAR_DB))
         cells = "".join(f"{round(v):>5}" for v in values)
-        if picture:
+        if overlaid:
             cells += f"{'-' if r.picture_bytes is None else r.picture_bytes:>7}"
         body.append(f"{label(r.start_ms, step_ms):<{width}}{cells}  {bar}".rstrip())
         for s in under.get(r.start_ms, []):

@@ -133,12 +133,12 @@ def _draw(source: probe_contract.Source, planned: list[_Planned], workdir: Path)
     queue = sorted(planned, key=lambda p: p.last_frame)
     thumbs: dict[_Thumb, np.ndarray] = {}
     drawn = 0
-    rotation = source.video.rotation
-    with closing(video.frames(Path(source.path), source.video.index)) as decoded:
+    picture = source.picture()
+    with closing(video.frames(Path(source.path), picture.index)) as decoded:
         for frame in decoded:
             for w, h in wanted.get(frame.index, ()):
                 thumbs[(frame.index, w, h)] = video.upright(
-                    frame.raw, rotation, w, h, draw.RESAMPLE
+                    frame.raw, picture.rotation, w, h, draw.RESAMPLE
                 )
             while drawn < len(queue) and queue[drawn].last_frame <= frame.index:
                 _render(queue[drawn], thumbs, workdir)

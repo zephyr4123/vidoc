@@ -8,12 +8,12 @@ from vidoc.watch.audio.core import (
     Frames,
     Heard,
     Levels,
+    Picture,
     Sentence,
     Tempo,
     label,
     loudest,
     minutes,
-    picture_status,
     row_step,
     rows,
     speech_status,
@@ -163,9 +163,14 @@ def test_tempo_notes_list_the_candidates_strongest_first() -> None:
     assert tempo_notes([]) == ("节拍候选：起音没有重复的周期。", "tempo: no repeating onset period")
 
 
-def test_picture_status_reads_the_same_in_tables_and_command_output() -> None:
-    assert picture_status(True) == "画面变化：已叠进图表（每帧新增的信息，字节）"
-    assert picture_status(False) == "画面变化：未取（先跑 vidoc prepare）"
+def test_the_picture_line_tells_overlaid_not_taken_and_no_picture_apart() -> None:
+    """表和命令输出同一种说法；音频文件不叫人先跑 prepare（它没有画面可拆）。"""
+    said = "画面变化：已叠进图表（每帧新增的信息，字节）"
+    assert Picture.of(has_picture=True, measured=True).value == said
+    assert (
+        Picture.of(has_picture=True, measured=False).value == "画面变化：未取（先跑 vidoc prepare）"
+    )
+    assert Picture.of(has_picture=False, measured=False).value == "画面：没有（音频文件）"
 
 
 def _minute_table(heard: Heard | None, frames: Frames | None = None) -> str:
@@ -179,7 +184,7 @@ def _minute_table(heard: Heard | None, frames: Frames | None = None) -> str:
         step_ms=1_000,
         peak=loudest(lv, window),
         heard=heard,
-        picture=frames is not None,
+        picture=Picture.of(has_picture=True, measured=frames is not None),
         tempo_note="节拍候选：不到 10 秒，不估。",
     )
 

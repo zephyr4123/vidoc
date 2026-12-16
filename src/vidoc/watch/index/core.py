@@ -155,14 +155,16 @@ def _tracks(tracks: tuple[Track, ...], used: int | None) -> str:
     if not tracks:
         return "音轨：无"
     if len(tracks) == 1:
-        return f"音轨：{_track(tracks[0])}"
+        return f"音轨：{track_text(tracks[0])}"
     listed = [
-        f"{'vidoc 用' if i == used else ''}第 {i + 1} 条，{_track(t)}" for i, t in enumerate(tracks)
+        f"{'vidoc 用' if i == used else ''}第 {i + 1} 条，{track_text(t)}"
+        for i, t in enumerate(tracks)
     ]
     return f"音轨 {len(tracks)} 条：" + "；".join(listed)
 
 
-def _track(t: Track) -> str:
+def track_text(t: Track) -> str:
+    """一条音轨的编码、采样率、声道、码率、语言；音频文件没有地图，vidoc audio 的输出也用它。"""
     if t.codec is None:
         return _UNDECODABLE
     parts = [_named(t.codec, t.profile)]

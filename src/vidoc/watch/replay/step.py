@@ -84,9 +84,10 @@ class Original:
     def __init__(
         self, source: probe_contract.Source, size: tuple[int, int], kept: set[int]
     ) -> None:
+        picture = source.picture()
         self._path = Path(source.path)
-        self._stream = source.video.index
-        self._rotation = source.video.rotation
+        self._stream = picture.index
+        self._rotation = picture.rotation
         self._size = size
         self._kept = kept
 
@@ -144,7 +145,7 @@ def run(workdir: Path) -> out.Report:
         return composer.compose([panel, kept_panel, ai_panel], headers), score
 
     scores: list[Score] = []
-    with impl.Writer(replay_dir / out.VIDEO, composer.size, source.video.avg_fps) as writer:
+    with impl.Writer(replay_dir / out.VIDEO, composer.size, source.picture().avg_fps) as writer:
         for frame, panel in original.frames(panels):
             image, score = render(frame, panel)
             writer.write(image, frame.ms)

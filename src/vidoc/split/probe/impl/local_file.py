@@ -1,13 +1,16 @@
-"""取材的当前实现：本地文件，FFmpeg 能从里面解出画面就收。
+"""取材的当前实现：本地文件，FFmpeg 能从里面解出画面或声音就收。
 
-不看容器、不看扩展名：MP4、MOV、MKV、WebM、AVI、GIF 都由 FFmpeg 读，不为某种格式单独适配，
-也不先转成 MP4（转码费时、掉画质，地图里记的原视频还会变成临时文件）。
+不看容器、不看扩展名：MP4、MOV、MKV、WebM、AVI、GIF，MP3、WAV、M4A、FLAC 都由 FFmpeg 读，
+不为某种格式单独适配，也不先转成 MP4（转码费时、掉画质，地图里记的原视频还会变成临时文件）。
+
+时间轴跟着画面走：0:00 是画面流的起点，片长按它量。音频文件没有画面，跟着音轨走。
 """
 
 from enum import IntEnum
 from pathlib import Path
 
 import av
+from av.stream import Disposition
 from av.video.reformatter import ColorPrimaries, ColorTrc
 
 from vidoc.split.probe.contract import (
@@ -27,43 +30,28 @@ _UNTAGGED = {0, 2, 3}
 
 def probe(path: Path, fingerprint: str) -> Source:
     if not path.is_file():
-        raise UnsupportedInput(f"找不到视频文件：{path}")
+        raise UnsupportedInput(f"找不到文件：{path}")
     try:
         container = av.open(str(path))
     except av.FFmpegError as e:
-        raise UnsupportedInput(f"{path} 解不出画面：不是 FFmpeg 能读的视频文件（{e}）") from e
+        raise UnsupportedInput(f"{path} 不是 FFmpeg 能读的视频或音频文件（{e}）") from e
     with container:
-        if not container.streams.video:
-            raise UnsupportedInput(f"{path} 里没有视频流（纯音频文件不在处理范围内）")
-        stream = container.streams.video[0]
-        ctx = stream.codec_context
-        if stream.average_rate is None or ctx.width <= 0 or ctx.height <= 0:
-            raise UnsupportedInput(f"{path} 的视频流缺少帧率或尺寸信息")
-        duration_ms = _duration_ms(container, stream)
-        first = _first_frame(container, stream)
+        # 封面（MP3、M4A 里常见）在 FFmpeg 里也是一条视频流，只有一张图，不算画面
+        picture = next(
+            (v for v in container.streams.video if not v.disposition & Disposition.attached_pic),
+            None,
+        )
         sound = container.streams.best("audio")
+        clock = picture if picture is not None else sound
+        if clock is None:
+            raise UnsupportedInput(f"{path} 没有画面也没有音轨")
         return Source(
             path=str(path.resolve()),
             fingerprint=fingerprint,
             size_bytes=path.stat().st_size,
-            duration_ms=duration_ms,
+            duration_ms=_duration_ms(container, clock),
             container=container.format.long_name or container.format.name,
-            video=VideoStream(
-                index=stream.index,
-                codec=ctx.codec.canonical_name,
-                profile=ctx.profile,
-                width=ctx.width,
-                height=ctx.height,
-                rotation=int(first.rotation) % 360,
-                avg_fps=float(stream.average_rate),
-                frame_count=stream.frames or None,
-                bit_rate=ctx.bit_rate or None,
-                pixel_format=first.format.name,
-                bit_depth=max(c.bits for c in first.format.components),
-                color_range=_RANGES.get(first.color_range),
-                primaries=_tag(ColorPrimaries, first.color_primaries),
-                transfer=_tag(ColorTrc, first.color_trc),
-            ),
+            video=_video(container, picture) if picture is not None else None,
             audio=[_audio(a) for a in container.streams.audio],
             sound_index=sound.index if sound is not None else None,
             subtitles=[
@@ -76,14 +64,37 @@ def probe(path: Path, fingerprint: str) -> Source:
         )
 
 
-def _duration_ms(container: av.container.InputContainer, stream: av.VideoStream) -> int:
-    """片长按画面的时钟算：0:00 是画面流的起点，声音比画面早开始的那一段不算进结尾。"""
+def _video(container: av.container.InputContainer, stream: av.VideoStream) -> VideoStream:
+    ctx = stream.codec_context
+    if stream.average_rate is None or ctx.width <= 0 or ctx.height <= 0:
+        raise UnsupportedInput(f"{container.name} 的视频流缺少帧率或尺寸信息")
+    first = _first_frame(container, stream)
+    return VideoStream(
+        index=stream.index,
+        codec=ctx.codec.canonical_name,
+        profile=ctx.profile,
+        width=ctx.width,
+        height=ctx.height,
+        rotation=int(first.rotation) % 360,
+        avg_fps=float(stream.average_rate),
+        frame_count=stream.frames or None,
+        bit_rate=ctx.bit_rate or None,
+        pixel_format=first.format.name,
+        bit_depth=max(c.bits for c in first.format.components),
+        color_range=_RANGES.get(first.color_range),
+        primaries=_tag(ColorPrimaries, first.color_primaries),
+        transfer=_tag(ColorTrc, first.color_trc),
+    )
+
+
+def _duration_ms(container: av.container.InputContainer, stream: av.stream.Stream) -> int:
+    """片长按时间轴跟的那条流（clock）算：0:00 是它的起点，别的流比它早开始的那一段不算进结尾。"""
     origin = float((stream.start_time or 0) * (stream.time_base or 0))
     if container.duration is not None:
         # 容器的起点和时长按最早的一条流算，单位是 AV_TIME_BASE（微秒）
         stop = ((container.start_time or 0) + container.duration) / 1_000_000
         return round((stop - origin) * 1000)
-    if stream.duration is not None:  # 画面流自己的长度，本来就从它的起点算
+    if stream.duration is not None:  # 这条流自己的长度，本来就从它的起点算
         return round(float(stream.duration * stream.time_base) * 1000)
     # 头部没写时长（浏览器录屏的 WebM 常见）：扫一遍数据包，取最后一帧结束的时刻；只解包、不解码
     end = None

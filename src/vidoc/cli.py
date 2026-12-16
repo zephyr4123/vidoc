@@ -20,7 +20,7 @@ from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.timeline.ids import Span, SpanError, check_within, parse_span, span_text, timestamp
-from vidoc.watch.audio.core import Tempo, picture_status, speech_status, tempo_notes
+from vidoc.watch.audio.core import Picture, Tempo, speech_status, tempo_notes
 from vidoc.watch.detail.core import (
     CROP_HELP,
     SHEET_HELP,
@@ -32,14 +32,16 @@ from vidoc.watch.detail.core import (
 )
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.index import contract as index_contract
+from vidoc.watch.index import core as index_core
 from vidoc.watch.replay import contract as replay_contract
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="vidoc",
-        description="把视频拆成按秒归属的缩略图和一份地图，给 AI agent 一套统一的看视频流程。"
-        "程序和产物都在 ~/.vidoc/ 里。AI agent 怎么用：运行命令 vidoc skill。",
+        description="把视频拆成按秒归属的缩略图和一份地图，给 AI agent 一套统一的看视频流程；"
+        "视频和音频文件的声音按需看。程序和产物都在 ~/.vidoc/ 里。"
+        "AI agent 怎么用：运行命令 vidoc skill。",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in [
@@ -48,7 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     ]:
         p = sub.add_parser(name, help=help_text)
         p.add_argument(
-            "video", type=Path, help="本地视频文件：MP4、MOV、MKV、WebM、GIF 等，能解出画面就行"
+            "video",
+            type=Path,
+            help="本地视频文件：MP4、MOV、MKV、WebM、GIF 等，能解出画面就行；"
+            "音频文件用 vidoc audio",
         )
         p.add_argument(
             "--budget", type=int, default=pipeline.DEFAULT_BUDGET,
@@ -70,9 +75,12 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     au = sub.add_parser(
         "audio",
-        help="按需看声音：对齐画面的音轨，每分钟一张声音图和一张逐秒表；可放大一段、加转写",
+        help="按需看声音：对齐时间轴的音轨，每分钟一张声音图和一张逐秒表；可放大一段、加转写",
     )
-    au.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；不必先 prepare")
+    au.add_argument(
+        "video", type=Path,
+        help="本地视频文件（不必先 prepare），或音频文件：MP3、WAV、M4A、FLAC 等，能解出声音就行",
+    )  # fmt: skip
     au.add_argument(
         "spans", nargs="*", metavar="起..止",
         help="把这一段放大成一张图和一张表，如 0:44..0:50、1:02.5..1:03；可以写多个",
@@ -206,9 +214,11 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
         sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
         said = workdir / speech_contract.FILE
         heard = contract_io.read(said, speech_contract.Speech) if said.exists() else None
-        picture = (workdir / frames_contract.INFO_FILE).exists()
+        picture = Picture.of(source.has_picture, (workdir / frames_contract.INFO_FILE).exists())
     track = workdir / sound.track
     length = timestamp(source.duration_ms)
+    if not source.has_picture:
+        print(_audio_file(source))
     print(f"音轨：{track}（{sound.rate} Hz 单声道，{length}）")
     print(f"整体响度（EBU R128）：{_loudness(sound.loudness)}")
     whole = (
@@ -226,10 +236,21 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
         print("转写：未做（要转写加 --speech）")
     else:
         print(speech_status(heard.engine, heard.language, [x.text for x in heard.sentences]))
-    print(picture_status(picture))
+    print(picture.value)
     for text, z in zip(texts, zoomed, strict=True):
         print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
     return 0
+
+
+def _audio_file(source: probe_contract.Source) -> str:
+    """音频文件没有地图：原文件的技术信息写在这里，和地图里的音轨同一种写法；大小和码率同一个
+    十进制口径。"""
+    used = next(a for a in source.audio if a.index == source.sound_index)
+    text = index_core.track_text(index_core.Track(**used.model_dump(exclude={"index"})))
+    text += f" · {source.size_bytes / 1_000_000:.1f} MB"
+    if len(source.audio) > 1:
+        text += f"（共 {len(source.audio)} 条音轨，用第 {source.audio.index(used) + 1} 条）"
+    return f"原文件：{text}"
 
 
 def _loudness(measured: sound_contract.Loudness | None) -> str:
@@ -252,7 +273,7 @@ def _logging(verbose: bool) -> None:
 def _open(root: Path, video: Path) -> tuple[Path, str, Path]:
     """认出视频：原视频的绝对路径、内容指纹、这个视频的产物目录。"""
     if not video.is_file():
-        raise _Stop(2, f"找不到视频文件：{video}")
+        raise _Stop(2, f"找不到文件：{video}")
     video = video.resolve()  # 地图里写原视频的绝对路径，换个目录也找得到
     fp = workspace.fingerprint(video)
     return video, fp, _video_dir(root, video, fp)
@@ -329,6 +350,12 @@ def _describe(video_dir: Path, size: int) -> list[str]:
     except contract_io.ContractError as e:
         return [f"原视频：{source.path}", f"{e}", redo]
     facts.append(f"占用 {_mb(size)}")
+    if not source.has_picture:
+        return [
+            f"原文件：{source.path}",
+            " · ".join(facts),
+            f"音频文件：看声音用 vidoc audio {source.path}",
+        ]
     readme = video_dir / index_contract.FILE
     status = f"地图：{readme}" if readme.exists() else f"未完成：重跑 vidoc prepare {source.path}"
     return [f"原视频：{source.path}", " · ".join(facts), status]

@@ -32,15 +32,16 @@ class Zoomed:
 
 @dataclass(frozen=True)
 class _Overlay:
-    """叠在声音上的：转写（转写过才有）和画面变化（取过帧才有）。"""
+    """叠在声音上的：转写（转写过才有）和画面变化（取过帧才有；音频文件没有画面）。"""
 
     heard: core.Heard | None
     frames: core.Frames | None
+    picture: core.Picture
 
 
 def run(workdir: Path) -> out.Audio:
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
-    track, overlay = _track(workdir), _overlay(workdir)
+    track, overlay = _track(workdir), _overlay(workdir, source)
     for old in (workdir / out.DIR).glob("[mr][0-9]*"):
         old.unlink()  # 上一次的图表（每分钟的、放大的）：这次整套重画，放大的可能写着旧的转写状态
     minutes: list[out.Minute] = []
@@ -76,7 +77,7 @@ def run(workdir: Path) -> out.Audio:
 def zoom(workdir: Path, spans: Sequence[Span]) -> list[Zoomed]:
     """把每一段放大成一张图和一张表。不记增量戳：同样的时间段再跑一次覆盖同一个文件。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
-    track, overlay = _track(workdir), _overlay(workdir)
+    track, overlay = _track(workdir), _overlay(workdir, source)
     done = []
     for span in spans:
         window, _ = core.zoom_window(span, source.duration_ms)
@@ -122,7 +123,7 @@ def _render(
         step_ms=every,
         peak=peak,
         heard=heard,
-        picture=frames is not None,
+        picture=overlay.picture,
         tempo_note=tempo_zh,
     )
     contract_io.write_text(workdir / table_file, text)
@@ -147,8 +148,11 @@ def _track(workdir: Path) -> Path:
     return workdir / sound.track
 
 
-def _overlay(workdir: Path) -> _Overlay:
-    return _Overlay(_heard(workdir), _frames(workdir))
+def _overlay(workdir: Path, source: probe_contract.Source) -> _Overlay:
+    frames = _frames(workdir)
+    return _Overlay(
+        _heard(workdir), frames, core.Picture.of(source.has_picture, frames is not None)
+    )
 
 
 def _frames(workdir: Path) -> core.Frames | None:

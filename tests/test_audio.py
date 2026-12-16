@@ -184,6 +184,59 @@ def test_spans_past_the_end_produce_nothing(
     assert not (only_video(vidoc_home) / "audio").exists()
 
 
+@pytest.fixture
+def song_mp3(make_video: MakeVideo) -> Path:
+    """3 秒的 MP3，带封面（FFmpeg 里是一条标着 attached_pic 的视频流），
+    1 秒处一下 10 毫秒的咔嗒。"""
+    cover = make_video("cover.png", "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1")
+    return make_video(
+        "song.mp3",
+        "-f", "lavfi", "-i", "aevalsrc=0.9*between(t\\,1\\,1.01)*sin(2*PI*1000*t):s=44100:d=3",
+        "-i", str(cover), "-map", "0:a", "-map", "1:v", "-c:a", "libmp3lame", "-b:a", "128k",
+        "-c:v", "mjpeg", "-disposition:v:0", "attached_pic", "-id3v2_version", "3",
+    )  # fmt: skip
+
+
+def test_an_audio_file_is_heard_on_its_own_clock(
+    song_mp3: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """配乐、音乐直接看声音：0:00 是音轨的起点（MP3 编码器垫在开头的那段不算），
+    1 秒的咔嗒落在 0:01.00。"""
+    assert main(["audio", str(song_mp3)]) == 0
+    work = only_video(vidoc_home)
+    out = capsys.readouterr().out
+    assert re.search(
+        r"^原文件：mp3 · 44\.1 kHz 单声道 · 128 kbps · 0\.\d MB$", out, re.MULTILINE
+    ), out
+    assert "（22050 Hz 单声道，0:03.00）" in out
+    assert re.search(r"^最响：0:01\.0[01]，", out, re.MULTILINE), out
+    assert "\n画面：没有（音频文件）\n" in out
+    table = (work / "audio" / "m0000.md").read_text(encoding="utf-8")
+    assert "画面：没有（音频文件）" in table and "画面变化" not in table
+    with wave.open(str(work / "audio" / "track.wav")) as w:
+        assert w.getnframes() == 3 * 22050
+
+
+def test_commands_that_need_a_picture_point_an_audio_file_to_vidoc_audio(
+    song_mp3: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """音频文件没有画面可拆：prepare、frame 停下（退出码 2），指向 vidoc audio，不留下产物目录。"""
+    for command in (["prepare", str(song_mp3)], ["frame", str(song_mp3), "0:01"]):
+        assert main(command) == 2
+        err = capsys.readouterr().err
+        assert "没有画面" in err and "vidoc audio" in err, err
+        assert not (vidoc_home / "videos").exists() or not any((vidoc_home / "videos").iterdir())
+    # 先看过声音的，取材的结果留着给 vidoc audio 用
+    assert main(["audio", str(song_mp3)]) == 0
+    assert main(["prepare", str(song_mp3)]) == 2
+    assert (only_video(vidoc_home) / "audio" / "track.wav").exists()
+    capsys.readouterr()
+    assert main(["list"]) == 0
+    out = capsys.readouterr().out
+    assert f"音频文件：看声音用 vidoc audio {song_mp3}" in out, out
+    assert "未完成" not in out
+
+
 def test_video_without_audio_says_so(
     silent_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

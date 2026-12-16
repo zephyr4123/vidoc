@@ -19,6 +19,7 @@ from vidoc.watch.audio.core import (
     RISE_SHOWN_TO_DB,
     TABLE_ROWS,
     TEMPO_FROM_MS,
+    Picture,
     zoom_window,
 )
 from vidoc.watch.audio.impl.tempo import HIGH_BPM, KEEP, LOW_BPM
@@ -65,9 +66,16 @@ def test_guide_leaves_token_costs_out() -> None:
 
 
 def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
-    assert "`vidoc audio <视频文件> [起..止]... [--speech]`" in GUIDE
+    assert "`vidoc audio <视频或音频文件> [起..止]... [--speech]`" in GUIDE
     assert "和本文件同一目录的 `audio.md`（不在视频目录里）" in GUIDE
     assert "退出码 4" in GUIDE
+
+
+def test_audio_files_are_named_where_the_client_decides_to_load_the_skill() -> None:
+    """客户端按描述决定要不要加载 skill：拿到配乐的 agent 要从描述里看出 vidoc 也看音频文件。"""
+    description = GUIDE.split("description:", 1)[1].split("\n", 1)[0]
+    assert "音频文件" in description and "MP3" in description
+    assert Picture.ABSENT.value in AUDIO  # 音频文件的表头怎么写，audio.md 照原样告诉它
 
 
 def test_audio_page_matches_the_files_and_numbers_the_code_uses() -> None:

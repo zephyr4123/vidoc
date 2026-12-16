@@ -75,7 +75,8 @@ def run(
     kept = {s.second: Kept(s.ms, tuple(b.ms for b in s.breaks)) for s in frames.seconds}
     # 全部核对完再动手：有一个不对，就一个都不取
     targets = [resolve(spec, kept, source.duration_ms) for spec in specs]
-    v = _Video(path, source.video.index, source.video.rotation, frames.width, frames.height)
+    picture = source.picture()
+    v = _Video(path, picture.index, picture.rotation, frames.width, frames.height)
     box = pixels(crop, v.width, v.height) if crop else None
     out_dir = workdir / DIR
     taken: list[Taken] = []
