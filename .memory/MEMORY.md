@@ -11,3 +11,4 @@
 - [一条时间轴](one-timeline.md) — 画面、声音、人声等产物共用一个原点、一种时间写法、一套分钟分区
 - [macOS awk 比较中文会误判](macos-awk-cjk-compare.md) — UTF-8 下不同中文字符串 == 为真，删除类筛选用 ASCII 标记或 Python
 - [不为十几秒加并行](no-concurrency-for-seconds.md) — 提速先去浪费，不加进程池、线程池；简单到几乎不会出错更重要
+- [定位与下一步](positioning-and-next-use.md) — 解决自己看视频、做视频的痛点；下一期视频制作中真用，按实际问题迭代
