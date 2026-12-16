@@ -208,6 +208,7 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
     track = workdir / sound.track
     length = timestamp(source.duration_ms)
     print(f"音轨：{track}（{sound.rate} Hz 单声道，{length}）")
+    print(f"整体响度（EBU R128）：{_loudness(sound.loudness)}")
     first = audio.minutes[0]
     print(
         f"声音图和逐秒表：{workdir / first.chart}、{Path(first.table).name} 起，"
@@ -222,6 +223,16 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
     for text, z in zip(texts, zoomed, strict=True):
         print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
     return 0
+
+
+def _loudness(measured: sound_contract.Loudness | None) -> str:
+    """原始音轨按 EBU R128 测的结果，和 ffmpeg 的 ebur128 是同一个数。"""
+    if measured is None:
+        return "音轨不到 0.4 秒，测不出"
+    peak = measured.true_peak_dbtp
+    return f"{measured.integrated_lufs} LUFS，响度范围 {measured.range_lu} LU，" + (
+        "没有真峰值（全是数字静音）" if peak is None else f"真峰值 {peak} dBTP"
+    )
 
 
 def _logging(verbose: bool) -> None:

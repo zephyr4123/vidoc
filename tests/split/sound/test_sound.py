@@ -123,3 +123,32 @@ def test_calling_it_on_a_video_without_audio_is_a_bug(silent_mp4: Path, tmp_path
     with pytest.raises(RuntimeError, match="没有音轨"):
         export_track(silent_mp4, tmp_path / "work")
     assert not (tmp_path / "work" / "audio").exists()
+
+
+TONE = "aevalsrc=0.1*sin(2*PI*1000*t)|0.1*sin(2*PI*1000*t):s=48000:d=4"
+
+
+def test_loudness_is_measured_on_the_original_channels(
+    make_video: MakeVideo, tmp_path: Path
+) -> None:
+    """EBU R128 测原始音轨的全部声道，不测导出的单声道：两声道各一个振幅 0.1 的 1 kHz 正弦是
+    -20 LUFS；拿单声道测会读成 -23。"""
+    video = make_video(
+        "tone.mov", "-f", "lavfi", "-i", PICTURE, "-f", "lavfi", "-i", TONE,
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
+    )  # fmt: skip
+    loudness = export_track(video, tmp_path / "work").loudness
+    assert loudness is not None
+    assert loudness.integrated_lufs == pytest.approx(-20.0, abs=0.2)
+    assert loudness.true_peak_dbtp == pytest.approx(-20.0, abs=0.3)
+    assert loudness.range_lu == pytest.approx(0.0, abs=0.5)
+
+
+def test_digital_silence_has_no_peak(make_video: MakeVideo, tmp_path: Path) -> None:
+    video = make_video(
+        "hush.mov", "-f", "lavfi", "-i", PICTURE, "-f", "lavfi", "-i", "anullsrc=d=4",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
+    )  # fmt: skip
+    loudness = export_track(video, tmp_path / "work").loudness
+    assert loudness is not None and loudness.true_peak_dbtp is None
+    assert loudness.integrated_lufs == pytest.approx(-70.0)  # 全被门限挡掉：R128 记作 -70

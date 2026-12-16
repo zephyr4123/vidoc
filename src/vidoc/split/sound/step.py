@@ -1,4 +1,4 @@
-"""声音这一步的外壳：把取材选定的那条音轨（默认的那条）导出成对齐画面的音轨，写 sound.json。"""
+"""声音这一步的外壳：把取材选定的那条音轨导出成对齐画面的音轨，测整体响度，写 sound.json。"""
 
 import logging
 from pathlib import Path
@@ -16,10 +16,10 @@ def run(workdir: Path, video: Path) -> out.Sound:
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     if source.sound is None:
         raise RuntimeError(f"{video.name} 没有音轨：调用方应先看 source.has_audio")
-    samples = pyav_wav.extract(
+    samples, loudness = pyav_wav.extract(
         video, source.video.index, source.sound, source.duration_ms, out.RATE, workdir / out.TRACK
     )
-    sound = out.Sound(track=out.TRACK, rate=out.RATE, samples=samples)
+    sound = out.Sound(track=out.TRACK, rate=out.RATE, samples=samples, loudness=loudness)
     contract_io.write(workdir / out.FILE, sound)
-    log.info("音轨已导出 samples=%d", samples)
+    log.info("音轨已导出 samples=%d loudness=%s", samples, loudness)
     return sound

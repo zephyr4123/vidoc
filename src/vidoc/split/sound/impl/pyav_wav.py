@@ -1,13 +1,16 @@
 """声音的当前实现：PyAV 解取材选定的那条音轨（默认的那条），经 FFmpeg 的滤镜对齐画面的 0:00，
-写成 22050 Hz 单声道 16 位的 WAV。
+写成 22050 Hz 单声道 16 位的 WAV；同一次解码顺带按 EBU R128 测整体响度。
 
 - 对齐按每一帧的时间戳：音轨的时间戳先减去画面流的起点，再交给 aresample 的时间戳补偿。晚开始的
   在前面补静音，早开始的裁掉开头，中途断档（录屏丢音、拼接）补静音，不到 10 毫秒的抖动不补；
   结尾补齐或裁到片长。一帧都解不出来时整条是静音。
 - 立体声取两声道平均；更多声道按 FFmpeg 默认的下混，低音炮（LFE）声道不计入。
+- 响度在分出的另一路上测，测的是原始的全部声道（FFmpeg 的 ebur128，按标准给各声道加权），
+  不是导出的单声道：单声道只到 11 kHz，两声道并成一路，响度和真峰值都会偏。
 - 边解边写，长视频也只占一小块内存。
 """
 
+import math
 import os
 import wave
 from itertools import pairwise
@@ -16,19 +19,22 @@ from pathlib import Path
 import av
 import av.filter
 
-NAME = "pyav aresample async=1 first_pts=0 s16 mono"
+from vidoc.split.sound.contract import Loudness
+
+NAME = "pyav aresample async=1 first_pts=0 s16 mono; ebur128 peak=true"
 
 
 def extract(
     video: Path, picture_index: int, audio_index: int, duration_ms: int, rate: int, dest: Path
-) -> int:
-    """把 video 的第 audio_index 条流（取材选定的音轨）写成 dest，返回采样数（等于片长）。
+) -> tuple[int, Loudness | None]:
+    """把 video 的第 audio_index 条流（取材选定的音轨）写成 dest，返回采样数（等于片长）和整体响度。
 
     先写同目录的临时文件，写完才改名，中断不留半截。
     """
     total = round(duration_ms * rate / 1000)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.{os.getpid()}.part")
+    meter = _Meter()
     try:
         with av.open(str(video)) as container, wave.open(str(tmp), "wb") as out:
             out.setnchannels(1)
@@ -40,25 +46,30 @@ def extract(
             picture = container.streams[picture_index]
             # 画面流的起点换到音轨的时间单位：减掉它，时间戳 0 就是画面的 0:00
             origin = round((picture.start_time or 0) * (picture.time_base or 0) / audio.time_base)
-            graph = _graph(audio, rate, total)
+            graph, track, loudness = _graph(audio, rate, total)
             for frame in container.decode(audio):
                 if frame.pts is not None:
                     frame.pts -= origin
                 graph.push(frame)
-                _drain(graph, out)
+                _drain(track, out, loudness, meter)
             graph.push(None)
-            _drain(graph, out)
+            _drain(track, out, loudness, meter)
         os.replace(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
-    return total
+    return total, meter.result()
 
 
-def _graph(audio: av.AudioStream, rate: int, total: int) -> av.filter.Graph:
+def _graph(
+    audio: av.AudioStream, rate: int, total: int
+) -> tuple[av.filter.Graph, av.filter.context.FilterContext, av.filter.context.FilterContext]:
+    """一进两出：一路对齐、重采样成音轨，一路原样进响度表。返回图和两路的出口。"""
     graph = av.filter.Graph()
-    chain = [
-        graph.add_abuffer(template=audio),
+    source = graph.add_abuffer(template=audio)
+    split = graph.add("asplit", "2")
+    source.link_to(split)
+    track = [
         # 按时间戳补静音、裁掉多出来的；first_pts=0：开头也按时间戳对齐到 0
         graph.add("aresample", f"{rate}:async=1:min_hard_comp=0.01:first_pts=0"),
         graph.add("aformat", "sample_fmts=s16:channel_layouts=mono"),
@@ -66,17 +77,62 @@ def _graph(audio: av.AudioStream, rate: int, total: int) -> av.filter.Graph:
         graph.add("atrim", f"end_sample={total}"),
         graph.add("abuffersink"),
     ]
-    for a, b in pairwise(chain):
+    meter = [graph.add("ebur128", "metadata=1:peak=true"), graph.add("abuffersink")]
+    split.link_to(track[0], 0)
+    split.link_to(meter[0], 1)
+    for a, b in [*pairwise(track), *pairwise(meter)]:
         a.link_to(b)
     graph.configure()
-    return graph
+    return graph, track[-1], meter[-1]
 
 
-def _drain(graph: av.filter.Graph, out: wave.Wave_write) -> None:
-    """把滤镜里已经做好的采样写进 out：要更多输入（BlockingIOError）或全部写完（EOFError）就停。"""
-    while True:
-        try:
-            frame = graph.pull()
-        except (BlockingIOError, EOFError):
-            return
-        out.writeframes(frame.to_ndarray().astype("<i2", copy=False).tobytes())
+class _Meter:
+    """收 ebur128 逐帧写的结果：整体响度和响度范围取最后一次的（越到后面算进的越多），真峰值
+    取各帧各声道的最大值。"""
+
+    def __init__(self) -> None:
+        self.integrated: float | None = None
+        self.range = 0.0
+        self.peak = 0.0
+
+    def take(self, frame: av.AudioFrame) -> None:
+        data = frame.metadata
+        if "lavfi.r128.I" in data:
+            self.integrated = float(data["lavfi.r128.I"])
+            self.range = float(data["lavfi.r128.LRA"])
+        for key, value in data.items():
+            if key.startswith("lavfi.r128.true_peaks_ch"):
+                self.peak = max(self.peak, float(value))
+
+    def result(self) -> Loudness | None:
+        """一个测量块（0.4 秒）都没攒够时测不出，为空；全是数字静音时没有真峰值。"""
+        if self.integrated is None:
+            return None
+        peak = round(20 * math.log10(self.peak), 1) if self.peak > 0 else None
+        return Loudness(
+            integrated_lufs=round(self.integrated, 1),
+            range_lu=round(self.range, 1),
+            true_peak_dbtp=peak,
+        )
+
+
+def _drain(
+    track: av.filter.context.FilterContext,
+    out: wave.Wave_write,
+    loudness: av.filter.context.FilterContext,
+    meter: _Meter,
+) -> None:
+    """把两路已经做好的帧取走：音轨写进 out，响度交给 meter。一路要更多输入（BlockingIOError）
+    或全部做完（EOFError）就换下一路；两路都要取空，否则分路的缓冲会一直涨。"""
+    for sink in (track, loudness):
+        while True:
+            try:
+                frame = sink.pull()
+            except (BlockingIOError, EOFError):
+                break
+            if not isinstance(frame, av.AudioFrame):
+                raise RuntimeError(f"滤镜吐出的不是音频帧：{type(frame).__name__}")
+            if sink is track:
+                out.writeframes(frame.to_ndarray().astype("<i2", copy=False).tobytes())
+            else:
+                meter.take(frame)

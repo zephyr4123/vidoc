@@ -49,6 +49,8 @@ def test_audio_charts_each_minute_without_making_the_map(
     assert f"音轨：{audio / 'track.wav'}（22050 Hz 单声道，0:03.00）" in out
     assert f"声音图和逐秒表：{audio / 'm0000.png'}、m0000.md 起，共 1 分钟" in out
     assert re.search(r"^最响：0:0\d\.\d\d，-?\d+ dB$", out, re.MULTILINE), out
+    loudness = r"^整体响度（EBU R128）：-\d+\.\d LUFS，响度范围 \d+\.\d LU，真峰值 -\d+\.\d dBTP$"
+    assert re.search(loudness, out, re.MULTILINE), out
     assert "人声：未转写" in out
     assert fake_whisper.models_asked == 0
     table = (audio / "m0000.md").read_text(encoding="utf-8")
