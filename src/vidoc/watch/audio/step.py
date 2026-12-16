@@ -44,6 +44,11 @@ def run(workdir: Path) -> out.Audio:
     track, overlay = _track(workdir), _overlay(workdir, source)
     for old in (workdir / out.DIR).glob("[mr][0-9]*"):
         old.unlink()  # 上一次的图表（每分钟的、放大的）：这次整套重画，放大的可能写着旧的转写状态
+    said = workdir / out.SPEECH
+    if overlay.heard is None:
+        said.unlink(missing_ok=True)
+    else:
+        said.write_text(core.transcript(overlay.heard), encoding="utf-8")
     minutes: list[out.Minute] = []
     # 每分钟的起音接起来就是全片的：每个窗口的第一格都和它前面那一格比
     rise: list[float] = []

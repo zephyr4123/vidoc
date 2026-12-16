@@ -118,10 +118,19 @@ def test_speech_is_optional_and_remembered_once_done(
 ) -> None:
     fake_whisper.language = "zh"
     fake_whisper.lines = [Line(200, 1_400, "第一句"), Line(1_500, 2_600, "第二句")]
+    assert main(["audio", str(plain_mp4)]) == 0
+    assert not (only_video(vidoc_home) / "audio" / "speech.md").exists()
+    capsys.readouterr()
     assert main(["audio", str(plain_mp4), "--speech"]) == 0
-    assert "转写：2 句（whisper.cpp ggml-small.bin，语言 zh）" in capsys.readouterr().out
-    table = (only_video(vidoc_home) / "audio" / "m0000.md").read_text(encoding="utf-8")
+    out = capsys.readouterr().out
+    assert "转写：2 句（whisper.cpp ggml-small.bin，语言 zh）" in out
+    audio = only_video(vidoc_home) / "audio"
+    table = (audio / "m0000.md").read_text(encoding="utf-8")
     assert "[1] 0:00.20..0:01.40 第一句" in table and "[2] 0:01.50..0:02.60 第二句" in table
+    # 只看人声时读纯转写，不用翻声音表
+    assert f"转写全文：{audio / 'speech.md'}\n" in out
+    said = (audio / "speech.md").read_text(encoding="utf-8")
+    assert "[1] 0:00.20..0:01.40 第一句\n[2] 0:01.50..0:02.60 第二句\n" in said
 
     assert main(["audio", str(plain_mp4)]) == 0  # 不加 --speech 也带着，不再识别一遍
     assert "转写：2 句" in capsys.readouterr().out

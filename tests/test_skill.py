@@ -9,7 +9,7 @@ import pytest
 from vidoc.cli import main
 from vidoc.split.sound.contract import RATE
 from vidoc.timeline.ids import parse_span, timestamp
-from vidoc.watch.audio.contract import minute_files, zoom_files
+from vidoc.watch.audio.contract import SPEECH, minute_files, zoom_files
 from vidoc.watch.audio.core import (
     COLUMNS,
     HIGH_HZ,
@@ -70,6 +70,14 @@ def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
     assert "`vidoc audio <视频或音频文件> [起..止]... [--grid BPM@时间] [--speech]`" in GUIDE
     assert "和本文件同一目录的 `audio.md`（不在视频目录里）" in GUIDE
     assert "退出码 4" in GUIDE
+
+
+def test_transcript_is_read_from_the_guide_alone() -> None:
+    """只看人声的会话不必读 audio.md：转写全文在哪、怎么读，SKILL.md 自己写全，audio.md 不再重复。"""
+    assert f"`{SPEECH}`" in GUIDE and "### 读转写" in GUIDE
+    for note in ("以画面为准", "没识别出不等于没声音", "带 ♪ 的是唱的"):
+        assert note in GUIDE, note
+    assert "以画面为准" not in AUDIO and "♪" not in AUDIO
 
 
 def test_audio_files_are_named_where_the_client_decides_to_load_the_skill() -> None:

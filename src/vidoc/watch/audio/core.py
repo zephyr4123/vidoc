@@ -398,12 +398,24 @@ def table(
             cells += f"{beat_cells[i]:>{beat_width + 2}}"
         body.append(f"{label(r.start_ms, step_ms):<{width}}{cells}  {bar}".rstrip())
         for s in under.get(r.start_ms, []):
-            sentence = span_text(Span(s.start_ms, s.end_ms))
-            body.append(f"{'':{width + 2}}[{s.n}] {sentence} {s.text}")
+            body.append(f"{'':{width + 2}}{_said(s)}")
     notes = "\n".join(
         [info, *([tempo_note] if tempo_note else []), *([grid_note(grid)[0]] if grid else [])]
     )
     return f"# {title}\n\n{notes}\n\n```text\n" + "\n".join(body) + "\n```\n"
+
+
+def transcript(heard: Heard) -> str:
+    """纯转写（audio/speech.md）：状态一句，下面全片一句一行，编号和写法和表里的一样。只看人声时
+    读它，不用翻声音表；只写事实，读法在 skill。"""
+    status = speech_status(heard.engine, heard.language, [s.text for s in heard.sentences])
+    lines = "\n".join(_said(s) for s in heard.sentences)
+    return f"# 转写\n\n{status}。\n" + (f"\n```text\n{lines}\n```\n" if lines else "")
+
+
+def _said(s: Sentence) -> str:
+    """一句话：编号、起止、文字。起止原样写回 vidoc audio 就放大这一句。"""
+    return f"[{s.n}] {span_text(Span(s.start_ms, s.end_ms))} {s.text}"
 
 
 def _pick(count: int, most: int, steps: Sequence[int]) -> int:

@@ -14,6 +14,8 @@ from vidoc.split.sound import contract as sound_contract
 FILE = ".state/audio.json"
 # 和音轨同一个目录
 DIR = sound_contract.DIR
+# 纯转写：转写过才有，全片一句一行
+SPEECH = f"{DIR}/speech.md"
 
 
 def minute_files(minute: int) -> tuple[str, str]:

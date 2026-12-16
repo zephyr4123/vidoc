@@ -29,6 +29,7 @@ from vidoc.watch.audio.core import (
     tempo_notes,
     ticks,
     titles,
+    transcript,
     zoom_window,
 )
 
@@ -243,6 +244,18 @@ def test_sentences_sit_under_the_row_where_they_start_in_this_table() -> None:
 def test_transcribed_but_nothing_heard_is_said_plainly() -> None:
     table = _minute_table(Heard("whisper.cpp ggml-small.bin", None, []))
     assert "转写：没有识别出（whisper.cpp ggml-small.bin）。" in table
+
+
+def test_the_transcript_alone_lists_every_sentence_as_the_tables_do() -> None:
+    """只看人声时读它：全片一句一行，编号和起止的写法和表里一样，原样写回就放大这一句。只写事实，
+    读法在 skill。"""
+    said = [Sentence(1, 3_200, 6_840, "第一句"), Sentence(2, 59_500, 61_200, "跨到下一分钟的")]
+    text = transcript(Heard("whisper.cpp ggml-small.bin", "zh", said))
+    assert text.startswith("# 转写\n\n转写：2 句（whisper.cpp ggml-small.bin，语言 zh）。\n")
+    body = text.split("```text\n")[1].split("```")[0].splitlines()
+    assert body == ["[1] 0:03.20..0:06.84 第一句", "[2] 0:59.50..1:01.20 跨到下一分钟的"]
+    nothing = transcript(Heard("whisper.cpp ggml-small.bin", None, []))
+    assert nothing == "# 转写\n\n转写：没有识别出（whisper.cpp ggml-small.bin）。\n"
 
 
 def test_titles_name_the_minute_or_the_span() -> None:

@@ -20,6 +20,7 @@ from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.timeline.ids import Span, SpanError, check_within, parse_span, span_text, timestamp
+from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio.core import (
     GridError,
     Picture,
@@ -258,6 +259,7 @@ def _audio(
         print("转写：未做（要转写加 --speech）")
     else:
         print(speech_status(heard.engine, heard.language, [x.text for x in heard.sentences]))
+        print(f"转写全文：{workdir / audio_contract.SPEECH}")
     print(picture.value)
     if grid is not None:
         print(grid_note(grid)[0])
