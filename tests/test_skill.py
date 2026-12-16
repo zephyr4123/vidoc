@@ -20,6 +20,7 @@ from vidoc.watch.audio.core import (
     TABLE_ROWS,
     TEMPO_FROM_MS,
     Picture,
+    parse_grid,
     zoom_window,
 )
 from vidoc.watch.audio.impl.tempo import HIGH_BPM, KEEP, LOW_BPM
@@ -66,7 +67,7 @@ def test_guide_leaves_token_costs_out() -> None:
 
 
 def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
-    assert "`vidoc audio <视频或音频文件> [起..止]... [--speech]`" in GUIDE
+    assert "`vidoc audio <视频或音频文件> [起..止]... [--grid BPM@时间] [--speech]`" in GUIDE
     assert "和本文件同一目录的 `audio.md`（不在视频目录里）" in GUIDE
     assert "退出码 4" in GUIDE
 
@@ -95,6 +96,15 @@ def test_audio_page_matches_the_files_and_numbers_the_code_uses() -> None:
     assert f"在 {LOW_BPM}–{HIGH_BPM} BPM 里找，每分钟最多 {KEEP} 个" in AUDIO
     assert f"不到 {TEMPO_FROM_MS // 1_000} 秒的分钟不估" in AUDIO
     assert "token" not in AUDIO.lower()
+
+
+def test_grid_examples_are_accepted_by_the_command() -> None:
+    """skill 里写的拍网格示例，命令收得下。"""
+    examples = re.findall(r"--grid (\S+?)`", GUIDE + AUDIO)
+    examples += re.findall(r"`(\d[\d.]*@[\d:.]+)`", GUIDE)
+    assert len(examples) >= 2
+    for text in examples:
+        parse_grid(text)
 
 
 def test_audio_page_examples_are_what_the_command_does() -> None:
