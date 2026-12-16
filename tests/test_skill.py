@@ -55,7 +55,7 @@ def test_guide_leaves_token_costs_out() -> None:
 
 def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
     assert "`vidoc audio <视频文件> [起..止]... [--speech]`" in GUIDE
-    assert "同目录的 `audio.md`" in GUIDE
+    assert "和本文件同一目录的 `audio.md`（不在视频目录里）" in GUIDE
     assert "退出码 4" in GUIDE
     assert "speech/" not in GUIDE  # 人声不再按分钟写成文件、挂在地图上
 
