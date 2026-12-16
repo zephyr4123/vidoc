@@ -86,7 +86,7 @@ def test_guide_starts_long_videos_from_the_whole_video_overview() -> None:
 def test_transcript_is_read_from_the_guide_alone() -> None:
     """只看人声的会话不必读 audio.md：转写全文在哪、怎么读，SKILL.md 写全，audio.md 不再重复。"""
     assert f"`{SPEECH}`" in GUIDE and "### 读转写" in GUIDE
-    for note in ("以画面为准", "没识别出不等于没声音", "带 ♪ 的是唱的"):
+    for note in ("以画面为准", "没转出来不等于没人说、没人唱", "带 ♪ 的是唱的"):
         assert note in GUIDE, note
     assert "以画面为准" not in AUDIO and "♪" not in AUDIO
 
