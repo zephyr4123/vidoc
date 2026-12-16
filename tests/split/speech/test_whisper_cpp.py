@@ -1,4 +1,4 @@
-"""转写的外部实现：读音轨、下模型。识别本身要真模型，见 test_whisper_real.py。
+"""转写的外部实现：读音轨、下模型、交给 whisper 时用的参数。识别本身要真模型，见 test_whisper_real.py。
 
 conftest 里把 ensure_model、recognize 换成了假的（测试不联网、不下模型）；
 这里在模块导入时就拿到了真函数，测的是它们本身。
@@ -14,7 +14,7 @@ import pytest
 from tests.conftest import write_track
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.impl import whisper_cpp
-from vidoc.split.speech.impl.whisper_cpp import download, ensure_model, load
+from vidoc.split.speech.impl.whisper_cpp import download, ensure_model, load, recognize
 
 SECONDS = 3
 
@@ -130,3 +130,42 @@ def test_leftovers_of_a_killed_download_are_cleared(
     (models / f"{whisper_cpp.MODEL_FILE}.4242.part").write_bytes(b"half")
     ensure_model(models)
     assert sorted(p.name for p in models.iterdir()) == [whisper_cpp.MODEL_FILE]
+
+
+class _Segment:
+    def __init__(self, t0: int, t1: int, text: str) -> None:
+        self.t0, self.t1, self.text = t0, t1, text
+
+
+class _Whisper:
+    """替代 pywhispercpp 的 Model：记下转写时传进来的参数，给出一句话。"""
+
+    asked: dict[str, object] = {}
+
+    def __init__(self, model: str, **options: object) -> None:
+        pass
+
+    def auto_detect_language(
+        self, samples: np.ndarray
+    ) -> tuple[tuple[str, float], dict[str, float]]:
+        return ("zh", 0.9), {}
+
+    def transcribe(self, samples: np.ndarray, **params: object) -> list[_Segment]:
+        _Whisper.asked = params
+        return [_Segment(150, 420, "第一句")]
+
+
+def test_text_from_one_window_is_not_carried_into_the_next(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """whisper 每 30 秒一个窗口：默认把前面识别出的字当提示带进下一个窗口，一句错了就一路复读、
+    时间跟着漂（第三轮实测 52 分钟的课同一句复读 49 遍、后半节偏 5 秒）。每个窗口只听它自己。"""
+    import pywhispercpp.model
+
+    monkeypatch.setattr(pywhispercpp.model, "Model", _Whisper)
+    language, lines = recognize(np.zeros(16_000, dtype=np.float32), tmp_path / "model.bin")
+    assert _Whisper.asked == {"language": "zh", "n_max_text_ctx": 0}
+    # whisper.cpp 的时间单位是 10 毫秒
+    assert language == "zh" and [(x.start_ms, x.end_ms, x.text) for x in lines] == [
+        (1_500, 4_200, "第一句")
+    ]

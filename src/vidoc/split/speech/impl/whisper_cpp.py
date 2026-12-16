@@ -2,6 +2,10 @@
 
 - 读声音这一步导出的音轨（第 0 个采样就是画面的 0:00），用 PyAV 换成 whisper 要的 16 kHz
   单声道浮点；识别出的时间就是画面时间，这里不再校正。
+- 每 30 秒一个窗口，只听它自己，不把前面识别出的字当提示带进来：默认带着，一句错了就一路复读、
+  时间跟着漂（第三轮实测 52 分钟的课同一句复读 49 遍，后半节句子凑成 2 秒一段、偏 5 秒）。
+  不开 whisper.cpp 自带的 VAD：它把人声段拼起来转写再把时间换算回去，静音前后的句子会被拉长、
+  跨过整段静音，唱的歌词也当成不是人声全部丢掉（见架构文档 8.2 第 9 条）。
 - 模型只在真要转写时才下载，放进 ~/.vidoc/models/。不用 pywhispercpp 自带的下载：它默认存到
   系统的应用数据目录，直接写正式文件名（中断会留下半截文件被当成模型），也不查 HTTP 状态。
 """
@@ -110,7 +114,7 @@ def recognize(samples: np.ndarray, model: Path) -> tuple[str | None, list[Line]]
 
     whisper = Model(str(model), redirect_whispercpp_logs_to=None, print_progress=False)
     (language, _), _ = whisper.auto_detect_language(samples)
-    segments = whisper.transcribe(samples, language=language)
+    segments = whisper.transcribe(samples, language=language, n_max_text_ctx=0)
     with redirect_stderr(to=None):
         del whisper
     # whisper.cpp 的时间单位是 10 毫秒
