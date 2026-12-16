@@ -1,5 +1,6 @@
 """节拍的周期候选：起音的自相关在常见拍速范围里取最强的几个，再细调周期和第一拍。"""
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +10,7 @@ from tests.conftest import write_track
 from vidoc.split.sound.contract import RATE
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio.impl.bands import measure
-from vidoc.watch.audio.impl.tempo import candidates
+from vidoc.watch.audio.impl.tempo import KEEP, candidates
 
 
 def _pulses(every_cells: float, first_cell: float, cells: int, seed: int = 3) -> list[float]:
@@ -23,7 +24,7 @@ def _pulses(every_cells: float, first_cell: float, cells: int, seed: int = 3) ->
 def test_the_beat_and_its_grid_are_among_the_candidates() -> None:
     """150 BPM 是每 40 格一拍；第一拍在这一段的第 7 格，即 60.07 秒。"""
     found = candidates(_pulses(40, 7, 6_000), start_ms=60_000)
-    assert 1 <= len(found) <= 3
+    assert 1 <= len(found) <= KEEP
     beat = min(found, key=lambda t: abs(t.bpm - 150))
     assert beat.bpm == pytest.approx(150, abs=0.05)
     assert beat.first_ms == pytest.approx(60_070, abs=2)
@@ -53,3 +54,26 @@ def test_a_click_track_through_the_bands(tmp_path: Path) -> None:
 
 def test_no_onsets_no_candidates() -> None:
     assert candidates([0.0] * 6_000, start_ms=0) == []
+
+
+def _sparse(cells: int, hits: dict[int, float]) -> list[float]:
+    rise = [0.0] * cells
+    for at, db in hits.items():
+        rise[at] = db
+    return rise
+
+
+def test_a_few_scattered_onsets_do_not_break_the_fit() -> None:
+    """录屏里零星的几下点击：拍点上只有一处有起音时，直线拟合定不出来，退回粗找的周期和第一拍，
+    不能报错。"""
+    rise = _sparse(1_807, {89: 46, 451: 9, 525: 9, 631: 24, 725: 11, 877: 23})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # 拟合退化时 numpy 会告警（RankWarning），也不允许
+        found = candidates(rise, start_ms=0)
+    assert all(t.strength > 0 for t in found)
+
+
+def test_two_peaks_settling_on_one_period_are_listed_once() -> None:
+    """两个自相关的峰细调后可能落到同一个周期：同一个拍速只列一次，不占两个候选位。"""
+    found = candidates(_sparse(1_131, {322: 21, 893: 13, 991: 12, 1_091: 20}), start_ms=0)
+    assert len({t.bpm for t in found}) == len(found)
