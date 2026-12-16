@@ -174,9 +174,9 @@ def _speech(ax: "Axes", plot: Plot, sentences: Sequence[Sentence]) -> None:
         ax.barh(lane, b - a, left=a, height=0.7, color=SPEECH, linewidth=0)
         ax.text(a, lane, f" [{s.n}]", color=INK, fontsize=9, va="center", ha="left")
     if not sentences:
-        ax.text(0.004, 0.5, "no speech here", transform=ax.transAxes, color=INK_2, fontsize=9,
-                va="center")  # fmt: skip
+        ax.text(0.004, 0.5, "nothing transcribed here", transform=ax.transAxes, color=INK_2,
+                fontsize=9, va="center")  # fmt: skip
     ax.set_ylim(-0.6, 1.6)
     ax.set_yticks([])
     ax.invert_yaxis()
-    _frame(ax, plot, "speech (approx.)")
+    _frame(ax, plot, "transcript (approx.)")

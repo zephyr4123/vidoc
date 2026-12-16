@@ -1,5 +1,5 @@
 """端到端：vidoc audio 按需看声音。prepare 不碰声音；音轨、每分钟的图和表、放大的一段、
-可选的人声转写，都在同一条时间轴上。
+可选的转写，都在同一条时间轴上。
 
 识别用 conftest 的 FakeWhisper（不联网、不下模型）；
 真模型的识别见 tests/split/speech/test_whisper_real.py。
@@ -51,7 +51,7 @@ def test_audio_charts_each_minute_without_making_the_map(
     assert re.search(r"^最响：0:0\d\.\d\d，-?\d+ dB$", out, re.MULTILINE), out
     loudness = r"^整体响度（EBU R128）：-\d+\.\d LUFS，响度范围 \d+\.\d LU，真峰值 -\d+\.\d dBTP$"
     assert re.search(loudness, out, re.MULTILINE), out
-    assert "人声：未转写" in out
+    assert "\n转写：未做（要转写加 --speech）\n" in out
     assert fake_whisper.models_asked == 0
     table = (audio / "m0000.md").read_text(encoding="utf-8")
     assert table.startswith("# 第 0 分钟的声音（0:00–0:02）\n")
@@ -112,12 +112,12 @@ def test_speech_is_optional_and_remembered_once_done(
     fake_whisper.language = "zh"
     fake_whisper.lines = [Line(200, 1_400, "第一句"), Line(1_500, 2_600, "第二句")]
     assert main(["audio", str(plain_mp4), "--speech"]) == 0
-    assert "人声：2 句（whisper.cpp ggml-small.bin，语言 zh）" in capsys.readouterr().out
+    assert "转写：2 句（whisper.cpp ggml-small.bin，语言 zh）" in capsys.readouterr().out
     table = (only_video(vidoc_home) / "audio" / "m0000.md").read_text(encoding="utf-8")
     assert "[1] 0:00.20..0:01.40 第一句" in table and "[2] 0:01.50..0:02.60 第二句" in table
 
     assert main(["audio", str(plain_mp4)]) == 0  # 不加 --speech 也带着，不再识别一遍
-    assert "人声：2 句" in capsys.readouterr().out
+    assert "转写：2 句" in capsys.readouterr().out
     assert fake_whisper.recognized == 1
 
 

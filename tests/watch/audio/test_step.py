@@ -1,4 +1,4 @@
-"""声音图表这一步：每分钟一张图和一张逐秒表，放大一段，转写过就叠上人声；只动自己的文件。"""
+"""声音图表这一步：每分钟一张图和一张逐秒表，放大一段，写上节拍候选，转写过就叠上转写；只动自己的文件。"""
 
 import re
 from pathlib import Path
@@ -47,7 +47,7 @@ def test_each_minute_gets_a_chart_and_a_table(work: Path) -> None:
     assert list(rows) == ["0:00", "0:01", "0:02"]
     peaks = {k: int(v[1]) for k, v in rows.items()}
     assert peaks["0:02"] > peaks["0:01"] > peaks["0:00"]
-    assert "人声：未转写。" in table
+    assert "转写：未做。" in table
     assert "节拍候选：这一段不到 10 秒，不估。" in table
     assert (work / minute.chart).stat().st_size > 0
     assert contract_io.read(work / out.FILE, out.Audio) == audio
@@ -92,7 +92,7 @@ def test_a_zoom_is_widened_to_whole_rows(work: Path) -> None:
 
 
 def test_rerun_redraws_every_chart_but_keeps_the_track(work: Path) -> None:
-    """重画时上一次的图表（每分钟的、放大的）都清掉：放大的可能写着旧的人声状态。"""
+    """重画时上一次的图表（每分钟的、放大的）都清掉：放大的可能写着旧的转写状态。"""
     audio_step.zoom(work, [Span(1_000, 2_000)])
     stale = work / "audio" / "m0007.md"
     stale.write_text("上次留下的", encoding="utf-8")

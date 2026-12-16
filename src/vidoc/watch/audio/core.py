@@ -1,4 +1,4 @@
-"""声音图表的纯逻辑：一张图、一张表覆盖哪段时间，行距和刻度怎么取，每行的分贝，人声挂在哪一行。
+"""声音图表的纯逻辑：一张图、一张表覆盖哪段时间，行距和刻度怎么取，每行的分贝，转写挂在哪一行。
 
 输入是每 10 毫秒一格的均方功率（线性，满幅正弦约 0.5），由 impl/bands.py 从音轨算出；
 这里只做加减、取对数和排版。时间写法全部来自 timeline，和画面同一条时间轴。
@@ -24,6 +24,8 @@ RISE_SHOWN_TO_DB = 60
 # 行距和刻度都从这组好读的步长里挑（毫秒）
 STEPS = (10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 300_000)
 TABLE_ROWS = 60
+# whisper 标在唱的词上的记号
+SUNG = ("♪", "♫")
 # 一段不到 10 秒不估节拍：拍数太少，自相关靠不住；放大的一段也不估
 TEMPO_FROM_MS = 10_000
 MAJOR_TICKS = 12
@@ -175,12 +177,18 @@ def overlapping(sentences: Sequence[Sentence], window: Span) -> list[Sentence]:
     return [s for s in sentences if s.start_ms < window.end_ms and s.end_ms > window.start_ms]
 
 
-def speech_status(engine: str, language: str | None, total: int, here: int | None = None) -> str:
-    """转写过的人声一句话，表和命令输出同一种说法；表里还写这一段有几句（here）。"""
-    if not total:
-        return f"人声：没有识别出（{engine}）"
-    count = f"{total} 句" if here is None else f"这一段 {here} 句，全片 {total} 句"
-    return f"人声：{count}（{engine}，语言 {language}）"
+def speech_status(
+    engine: str, language: str | None, texts: Sequence[str], here: int | None = None
+) -> str:
+    """转写的状态一句话，表和命令输出同一种说法；表里还写这一段有几句（here）。whisper 把唱的词
+    标上 ♪，带 ♪ 的句数单独写出来：转写的多半是歌词时，agent 一眼就能看出。"""
+    if not texts:
+        return f"转写：没有识别出（{engine}）"
+    count = f"{len(texts)} 句" if here is None else f"这一段 {here} 句，全片 {len(texts)} 句"
+    sung = sum(1 for t in texts if any(mark in t for mark in SUNG))
+    if sung:
+        count += f"，其中 {sung} 句带 ♪"
+    return f"转写：{count}（{engine}，语言 {language}）"
 
 
 def tempo_notes(tempos: Sequence[Tempo] | None) -> tuple[str, str]:
@@ -212,9 +220,9 @@ def table(
     tempo：每分钟的表写节拍候选（tempo_notes），放大的一段不写。"""
     said = overlapping(heard.sentences, window) if heard else []
     speech = (
-        speech_status(heard.engine, heard.language, len(heard.sentences), len(said))
+        speech_status(heard.engine, heard.language, [x.text for x in heard.sentences], len(said))
         if heard
-        else "人声：未转写"
+        else "转写：未做"
     )
     info = (
         f"图：`{chart}`。每行 {step_ms / 1000:g} 秒。"

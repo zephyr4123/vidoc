@@ -32,7 +32,7 @@ def run(workdir: Path) -> out.Audio:
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     track, heard = _track(workdir), _heard(workdir)
     for old in (workdir / out.DIR).glob("[mr][0-9]*"):
-        old.unlink()  # 上一次的图表（每分钟的、放大的）：这次整套重画，放大的可能写着旧的人声状态
+        old.unlink()  # 上一次的图表（每分钟的、放大的）：这次整套重画，放大的可能写着旧的转写状态
     minutes = []
     for minute, window in enumerate(core.minutes(source.duration_ms)):
         axis = Span(window.start_ms, window.start_ms + core.MINUTE_MS)

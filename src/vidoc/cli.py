@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     au = sub.add_parser(
         "audio",
-        help="按需看声音：对齐画面的音轨，每分钟一张声音图和一张逐秒表；可放大一段、加人声转写",
+        help="按需看声音：对齐画面的音轨，每分钟一张声音图和一张逐秒表；可放大一段、加转写",
     )
     au.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；不必先 prepare")
     au.add_argument(
@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     au.add_argument(
         "--speech", action="store_true",
-        help="加上人声转写（whisper.cpp small，第一次用时下载约 488 MB 的模型）；转写过就一直带着",
+        help="加上转写（whisper.cpp small，第一次用时下载约 488 MB 的模型）；转写过就一直带着",
     )  # fmt: skip
     au.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
@@ -217,9 +217,9 @@ def _audio(root: Path, video: Path, texts: list[str], speech: bool, verbose: boo
     top = max(audio.minutes, key=lambda m: (m.loudest_db, -m.loudest_ms))
     print(f"最响：{timestamp(top.loudest_ms)}，{round(top.loudest_db)} dB")
     if heard is None:
-        print("人声：未转写（要转写加 --speech）")
+        print("转写：未做（要转写加 --speech）")
     else:
-        print(speech_status(heard.engine, heard.language, len(heard.sentences)))
+        print(speech_status(heard.engine, heard.language, [x.text for x in heard.sentences]))
     for text, z in zip(texts, zoomed, strict=True):
         print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
     return 0

@@ -1,4 +1,4 @@
-"""声音图表的纯逻辑：分钟窗口、行距和刻度、逐行的分贝、最响的时刻、人声编号、逐秒表的排版。"""
+"""声音图表的纯逻辑：分钟窗口、行距和刻度、逐行的分贝、最响的时刻、转写编号、节拍候选、逐秒表的排版。"""
 
 import pytest
 
@@ -122,14 +122,21 @@ def test_levels_that_do_not_cover_the_window_are_a_bug() -> None:
 
 
 def test_speech_status_reads_the_same_in_tables_and_command_output() -> None:
-    assert speech_status("whisper.cpp ggml-small.bin", None, 0) == (
-        "人声：没有识别出（whisper.cpp ggml-small.bin）"
+    engine = "whisper.cpp ggml-small.bin"
+    assert speech_status(engine, None, []) == "转写：没有识别出（whisper.cpp ggml-small.bin）"
+    said = ["第一句", "第二句"] * 14
+    assert speech_status(engine, "zh", said) == "转写：28 句（whisper.cpp ggml-small.bin，语言 zh）"
+    assert speech_status(engine, "zh", said, here=3) == (
+        "转写：这一段 3 句，全片 28 句（whisper.cpp ggml-small.bin，语言 zh）"
     )
-    assert speech_status("whisper.cpp ggml-small.bin", "zh", 28) == (
-        "人声：28 句（whisper.cpp ggml-small.bin，语言 zh）"
-    )
-    assert speech_status("whisper.cpp ggml-small.bin", "zh", 28, here=3) == (
-        "人声：这一段 3 句，全片 28 句（whisper.cpp ggml-small.bin，语言 zh）"
+
+
+def test_speech_status_counts_the_lines_marked_as_sung() -> None:
+    """whisper 把唱的词标上 ♪：数出来写在状态里，agent 一眼看出转写的多半是歌词。"""
+    sung = ["♪ 我们走吧 ♪", "♫ la la", "旁白一句", "♪ 再来一遍"]
+    assert speech_status("e", "zh", sung) == "转写：4 句，其中 3 句带 ♪（e，语言 zh）"
+    assert speech_status("e", "zh", sung, here=1) == (
+        "转写：这一段 1 句，全片 4 句，其中 3 句带 ♪（e，语言 zh）"
     )
 
 
@@ -156,7 +163,7 @@ def _minute_table(heard: Heard | None) -> str:
 def test_table_has_one_row_a_second_and_a_bar_for_the_mean() -> None:
     text = _minute_table(None)
     assert text.startswith("# 第 0 分钟的声音（0:00–0:02）\n\n")
-    assert "图：`m0000.png`。每行 1 秒。最响：0:01.00，0 dB。人声：未转写。\n节拍候选：" in text
+    assert "图：`m0000.png`。每行 1 秒。最响：0:01.00，0 dB。转写：未做。\n节拍候选：" in text
     lines = text.split("```text\n")[1].split("```")[0].splitlines()
     assert lines[0].split() == ["时间", "均", "峰", "低", "中", "高", "起"]
     assert lines[1].split() == ["0:00", "-20", "-20", "-23", "-26", "-90", "0", "█" * 13]
@@ -171,7 +178,7 @@ def test_sentences_sit_under_the_row_where_they_start_in_this_table() -> None:
         Sentence(3, 5_000, 6_000, "不在这一段"),
     ]
     text = _minute_table(Heard("whisper.cpp ggml-small.bin", "zh", said))
-    assert "人声：这一段 2 句，全片 3 句（whisper.cpp ggml-small.bin，语言 zh）。" in text
+    assert "转写：这一段 2 句，全片 3 句（whisper.cpp ggml-small.bin，语言 zh）。" in text
     body = text.split("```text\n")[1].split("```")[0].splitlines()
     # 句子的起止照模型给的写，原样写回 vidoc audio 就能放大这一句
     assert body[2].strip() == "[1] 0:00.00..0:00.40 上一段说过来的"
@@ -181,7 +188,7 @@ def test_sentences_sit_under_the_row_where_they_start_in_this_table() -> None:
 
 def test_transcribed_but_nothing_heard_is_said_plainly() -> None:
     table = _minute_table(Heard("whisper.cpp ggml-small.bin", None, []))
-    assert "人声：没有识别出（whisper.cpp ggml-small.bin）。" in table
+    assert "转写：没有识别出（whisper.cpp ggml-small.bin）。" in table
 
 
 def test_titles_name_the_minute_or_the_span() -> None:
