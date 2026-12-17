@@ -13,7 +13,7 @@ from vidoc.split.speech import core as speech_core
 from vidoc.split.speech import step as speech_step
 from vidoc.split.speech.contract import Ask
 from vidoc.split.speech.impl import doubao, whisper_cpp
-from vidoc.timeline.ids import parse_span, timestamp
+from vidoc.timeline.ids import Span, parse_span, timestamp
 from vidoc.watch.audio.contract import TRANSCRIPTS, minute_files, transcript_file, zoom_files
 from vidoc.watch.audio.core import (
     COLUMNS,
@@ -36,6 +36,7 @@ SKILL = Path(__file__).parents[1] / "skill"
 GUIDE = (SKILL / "SKILL.md").read_text(encoding="utf-8")
 AUDIO = (SKILL / "audio.md").read_text(encoding="utf-8")
 SPEECH = (SKILL / "speech.md").read_text(encoding="utf-8")
+REMAKE = (SKILL / "remake.md").read_text(encoding="utf-8")
 
 
 def test_guide_opens_with_the_skill_header_every_client_reads() -> None:
@@ -69,7 +70,7 @@ def test_guide_carries_what_used_to_be_repeated_in_every_map() -> None:
 
 def test_guide_leaves_token_costs_out() -> None:
     """干活的 AI 不需要知道 token：各家模型算法不同，写进去它只会乱猜。"""
-    for page in (GUIDE, SPEECH):
+    for page in (GUIDE, SPEECH, REMAKE):
         assert "token" not in page.lower()
 
 
@@ -111,7 +112,7 @@ def test_guide_lays_out_tools_and_costs_without_a_route() -> None:
     也不用跟着改。"""
     for word in ("先跑", "默认用", "优先", "不要", "地图 → 全貌图"):
         assert word not in GUIDE, word
-    for page in (AUDIO, SPEECH):
+    for page in (AUDIO, SPEECH, REMAKE):
         assert "不要" not in page and "先跑" not in page
     for command in ("info", "frame", "browse", "audio", "speech"):
         assert f"| `vidoc {command} <" in GUIDE, command
@@ -175,11 +176,37 @@ def test_audio_page_matches_the_files_and_numbers_the_code_uses() -> None:
 
 def test_grid_examples_are_accepted_by_the_command() -> None:
     """skill 里写的拍网格示例，命令收得下。"""
-    examples = re.findall(r"--grid (\d\S*?)`", GUIDE + AUDIO)  # 写法说明里的 BPM@时间 不算
+    examples = re.findall(r"--grid (\d\S*?)`", GUIDE + AUDIO + REMAKE)  # 写法说明里的 BPM@时间 不算
     examples += re.findall(r"`(\d[\d.]*@[\d:.]+)`", GUIDE)
     assert len(examples) >= 2
     for text in examples:
         parse_grid(text)
+
+
+def test_the_remake_combo_is_read_from_its_own_page() -> None:
+    """学一支片子的手法再做一支（第一个套餐，《冰与熔》实测）单独一页，SKILL 只在描述和问题表里
+    指过去；页里写的命令、时间段和行距是命令真的会做的，指向 audio.md 的那一节在。量剪点、拍上的
+    画面这两种用法别的问题也用得上，写在 audio.md，这一页不重复。"""
+    description = GUIDE.split("description:", 1)[1].split("\n", 1)[0]
+    assert "剪法" in description
+    assert "和本文件同一目录的 `remake.md`（不在视频目录里）" in GUIDE
+    for command in set(re.findall(r"`vidoc ([a-z]+)", REMAKE)):
+        with pytest.raises(SystemExit) as e:
+            main([command, "--help"])
+        assert e.value.code == 0, f"vidoc {command} 不是现有的命令"
+    for text in re.findall(r"[ `](\d[\d:.]*\.\.\d[\d:.]*)", REMAKE):
+        parse_span(text)
+    for seconds, every in ((21.037, 0.5), (6, 0.1), (3, 0.05)):
+        assert zoom_window(Span(0, round(seconds * 1_000)), 3_600_000)[1] == every * 1_000
+    assert (
+        "整段放大每行 0.5 秒" in REMAKE and "不超过 6 秒是每行 0.1 秒，3 秒是每行 0.05 秒" in REMAKE
+    )
+    for section in re.findall(r"`audio\.md` 的\"(.+?)\"", REMAKE):
+        assert f"### {section}\n" in AUDIO, section
+    for method in ("两种情况会读偏", "60 ÷ BPM"):
+        assert method in AUDIO and method not in REMAKE, method
+    bpm, first = 97.06, 0.031  # audio.md 里第 8 拍的例子
+    assert f"第 8 拍在 {first + 8 * 60 / bpm:.3f} 秒" in AUDIO
 
 
 def test_audio_page_examples_are_what_the_command_does() -> None:
