@@ -1,6 +1,6 @@
 """本地引擎：whisper.cpp（经 pywhispercpp）加 small 模型，本机离线识别。
 
-- 听的是 16 kHz 单声道浮点（转写这一步从音轨换好、截好要听的一段）；时间从这一段的开头算。
+- whisper.cpp 只收 16 kHz 单声道浮点：从音轨换好、截出要听的一段再识别；时间从这一段的开头算。
 - 不给语言就先自己认：只听开头 30 秒认一种，整段按它转写（英文开场、韩语采访的片子会整片被当成
   英语）；给了就按它听。
 - 每 30 秒一个窗口，只听它自己，不把前面识别出的字当提示带进来：默认带着，一句错了就一路复读、
@@ -26,10 +26,13 @@ import numpy as np
 
 from vidoc.split.speech.contract import Key, SpeechUnavailable, Supplies
 from vidoc.split.speech.core import Line
+from vidoc.split.speech.impl import pyav_mono
+from vidoc.timeline.ids import Span
 
 log = logging.getLogger(__name__)
 
 MODEL_FILE = "ggml-small.bin"
+SAMPLE_RATE = 16_000
 NAME = f"whisper.cpp {MODEL_FILE}"
 # 本机离线，不要密钥
 KEY: Key | None = None
@@ -54,10 +57,12 @@ def languages() -> Collection[str]:
 
 
 def recognize(
-    samples: np.ndarray, language: str | None, supplies: Supplies
+    track: Path, heard: Span, language: str | None, supplies: Supplies
 ) -> tuple[str | None, list[Line]]:
-    """按什么语言听的和听到的句子，时间相对 samples 的开头。模型不在就先下载。"""
-    return transcribe(samples, language, ensure_model(supplies.models))
+    """按什么语言听的和听到的句子，时间相对 heard 的开头。模型不在就先下载。"""
+    model = ensure_model(supplies.models)
+    samples, _ = pyav_mono.load(track, heard, SAMPLE_RATE)
+    return transcribe(samples, language, model)
 
 
 def ensure_model(models: Path) -> Path:

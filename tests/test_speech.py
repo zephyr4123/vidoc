@@ -14,6 +14,7 @@ import pytest
 from tests.conftest import FakeDoubao, FakeWhisper, only_video, put_key
 from vidoc import pipeline
 from vidoc.cli import main
+from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.core import Line
 from vidoc.split.speech.impl import doubao, whisper_cpp
@@ -153,6 +154,16 @@ def test_speech_can_go_to_the_cloud_engine(
     assert "[1] 0:00.10..0:00.90 hello from the fake doubao" in said.read_text(encoding="utf-8")
     assert main(["audio", str(plain_mp4)]) == 0  # 看声音不再上传
     assert len(fake_doubao.submitted) == 1
+
+
+def test_the_cloud_engine_hears_the_track_at_its_own_sample_rate(
+    plain_mp4: Path, vidoc_home: Path, fake_doubao: FakeDoubao
+) -> None:
+    """豆包听的是音轨原样的采样率，不降到 whisper 要的 16 kHz：同一段 rap 降到 16 kHz 转出 0 句，
+    原样的 22.05 kHz 转出 7 句（实测见架构文档 8.2）。"""
+    put_key(vidoc_home / "keys")
+    assert main(["speech", str(plain_mp4), "0:01..0:02", "--engine", "doubao"]) == 0
+    assert fake_doubao.heard_rate() == sound_contract.RATE
 
 
 def test_a_local_engine_says_nothing_about_uploading(

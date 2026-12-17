@@ -12,8 +12,9 @@ import numpy as np
 import pytest
 
 from tests.conftest import MakeVideo, export_track
-from vidoc.split.speech.impl.pyav_16k import load
-from vidoc.split.speech.impl.whisper_cpp import transcribe
+from vidoc.split.speech.impl.pyav_mono import load
+from vidoc.split.speech.impl.whisper_cpp import SAMPLE_RATE, transcribe
+from vidoc.timeline.ids import Span
 
 MODEL = os.environ.get("VIDOC_TEST_WHISPER_MODEL")
 pytestmark = pytest.mark.skipif(
@@ -31,7 +32,9 @@ def _spoken(make_video: MakeVideo, tmp_path: Path, voice: str, text: str) -> np.
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
     )  # fmt: skip
     work = tmp_path / "work"
-    return load(work / export_track(video, work).track)
+    sound = export_track(video, work)
+    whole = Span(0, round(sound.samples * 1000 / sound.rate))
+    return load(work / sound.track, whole, SAMPLE_RATE)[0]
 
 
 def test_real_whisper_hears_mandarin(make_video: MakeVideo, tmp_path: Path) -> None:

@@ -6,9 +6,9 @@
 它们：识别结果主要取决于引擎和模型；vidoc 整理句子的写法变了也不重转，省下重新识别的时间和云端的
 费用。存档的格式变了才重转、覆盖。旧版 vidoc 只留下整片的 speech.json，按当时的请求收进存档。
 
-引擎一个文件一个，做的都是"16 kHz 单声道的人声 → 带时间的句子"：换成 16 kHz、截出要听的一段、
-时间加回全片、整理句子都在这里统一做，引擎只管识别和它自己的毛病。加一个引擎就在 impl/ 加一个
-文件、在 ENGINES 里登记一行。
+引擎一个文件一个，做的都是"音轨上要听的一段 → 带时间的句子"：音轨解成什么格式由引擎自己定
+（whisper 要 16 kHz，豆包听原样的采样率，共用 impl/pyav_mono.py），时间加回全片、整理句子在这里
+统一做，引擎只管识别和它自己的毛病。加一个引擎就在 impl/ 加一个文件、在 ENGINES 里登记一行。
 """
 
 import logging
@@ -17,14 +17,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-import numpy as np
-
 from vidoc import contract_io
 from vidoc.contract_io import ContractError
 from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as out
 from vidoc.split.speech import core
-from vidoc.split.speech.impl import doubao, pyav_16k, whisper_cpp
+from vidoc.split.speech.impl import doubao, whisper_cpp
 from vidoc.timeline.ids import Span
 
 log = logging.getLogger(__name__)
@@ -45,9 +43,10 @@ class Engine(Protocol):
         ...
 
     def recognize(
-        self, samples: np.ndarray, language: str | None, supplies: out.Supplies
+        self, track: Path, heard: Span, language: str | None, supplies: out.Supplies
     ) -> tuple[str | None, list[core.Line]]:
-        """按什么语言听的和听到的句子，时间相对 samples 的开头。用不了以 SpeechUnavailable 停下。"""
+        """音轨上 heard 这一段：按什么语言听的和听到的句子，时间相对 heard 的开头。用不了以
+        SpeechUnavailable 停下。"""
         ...
 
 
@@ -137,20 +136,18 @@ def use(workdir: Path, speech: out.Speech) -> None:
 
 
 def _speech(workdir: Path, supplies: out.Supplies, ask: out.Ask, window: Span | None) -> out.Speech:
-    """window 为 None 是整条音轨，句子裁进片长；给了就只听这一段，句子裁到段尾。要听的是空的就什么都
-    没有，不必准备模型、不必上传。"""
+    """window 为 None 是整条音轨，句子裁进片长；给了就只听这一段，句子裁到段尾。要听的是空的（音轨
+    没有声音，或这一段在音轨结束之后）就什么都没有，不必准备模型、不必上传。"""
     sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
-    samples = pyav_16k.load(workdir / sound.track)
-    start_ms, end_ms = 0, round(sound.samples * 1000 / sound.rate)
-    if window is not None:
-        start_ms, end_ms = window.start_ms, window.end_ms
-        rate = pyav_16k.SAMPLE_RATE
-        samples = samples[start_ms * rate // 1000 : end_ms * rate // 1000]
+    length_ms = round(sound.samples * 1000 / sound.rate)
+    heard = window or Span(0, length_ms)
     engine = ENGINES[ask.engine]
     language, found = (
-        (None, []) if samples.size == 0 else engine.recognize(samples, ask.language, supplies)
+        (None, [])
+        if heard.start_ms >= length_ms
+        else engine.recognize(workdir / sound.track, heard, ask.language, supplies)
     )
-    lines = core.tidy(found, start_ms, end_ms)
+    lines = core.tidy(found, heard.start_ms, heard.end_ms)
     return out.Speech(
         engine=engine.NAME,
         language=language if lines else None,

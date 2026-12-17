@@ -190,12 +190,21 @@ class FakeDoubao:
     queries: int = 0
 
     def heard_seconds(self) -> float:
-        """最近一次提交传上来的音频有多长：解开 base64 的 MP3 数采样。"""
+        """最近一次提交传上来的音频有多长。"""
+        samples, rate = self._heard()
+        return samples / rate
+
+    def heard_rate(self) -> int:
+        """最近一次提交传上来的音频的采样率。"""
+        return self._heard()[1]
+
+    def _heard(self) -> tuple[int, int]:
+        """解开最近一次提交里 base64 的 MP3：采样数和采样率。"""
         data = base64.b64decode(self.submitted[-1]["audio"]["data"])
         with av.open(io.BytesIO(data), mode="r") as container:
             stream = container.streams.audio[0]
             samples = sum(frame.samples for frame in container.decode(stream))
-            return samples / stream.codec_context.sample_rate
+            return samples, stream.codec_context.sample_rate
 
 
 @pytest.fixture

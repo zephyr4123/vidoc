@@ -1,9 +1,11 @@
 """云端引擎：豆包语音「录音文件识别 2.0」（火山引擎，资源 volc.seedasr.auc），按句给时间。
 
-- 要听的音频在内存里压成 16 kHz 单声道 48 kbps 的 MP3（40 分钟约 14.5 MB），base64 放进提交请求，
-  不落盘，也不经别的存储；先提交（submit），再隔几秒用同一个任务号问一次结果（query）。官方文档只写了
-  传音频链接，内联的 base64 是试用里实测能用的（最长测过 40 分钟），上限没写。MP3 的解码延迟让时间
-  晚约 0.03 秒（本机 FFmpeg 解码实测；服务端未验证），比句子起止的精度小，不校正。
+- 要听的一段按音轨原样的采样率（22.05 kHz）在内存里压成单声道 48 kbps 的 MP3（40 分钟约 14.5 MB），
+  base64 放进提交请求，不落盘，也不经别的存储。不降到 whisper 要的 16 kHz：同一段 rap 降到 16 kHz
+  转出 0 句，原样转出 7 句（实测见架构文档第 5 节）。先提交（submit），再隔几秒用同一个任务号
+  问一次结果（query）。官方文档只写了传音频链接，内联的 base64 是试用里实测能用的（最长测过
+  40 分钟），上限没写。MP3 的解码延迟让时间晚约 0.03 秒（本机 FFmpeg 解码实测；服务端未验证），
+  比句子起止的精度小，不校正。
 - 请求的开关照试用里实测过的那一组：数字规整、标点、按句给时间、分说话人。只取每句的起止和文字，
   说话人、每词时间不进契约；分说话人的开关留着，关掉它会不会改变分句没测过。
 - 不给语言时豆包只认中英文和几种方言，别的语言会被编成中英文而且不报错；给了就按它听（ko 写成
@@ -24,6 +26,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Collection
+from pathlib import Path
 from typing import Any
 
 import av
@@ -31,7 +34,8 @@ import numpy as np
 
 from vidoc.split.speech.contract import Key, SpeechUnavailable, Supplies
 from vidoc.split.speech.core import Line
-from vidoc.split.speech.impl.pyav_16k import SAMPLE_RATE
+from vidoc.split.speech.impl import pyav_mono
+from vidoc.timeline.ids import Span
 
 log = logging.getLogger(__name__)
 
@@ -66,13 +70,15 @@ def languages() -> Collection[str]:
 
 
 def recognize(
-    samples: np.ndarray, language: str | None, supplies: Supplies
+    track: Path, heard: Span, language: str | None, supplies: Supplies
 ) -> tuple[str | None, list[Line]]:
-    """按什么语言听的（给了才有）和听到的句子，时间相对 samples 的开头。"""
+    """按什么语言听的（给了才有）和听到的句子，时间相对 heard 的开头。"""
     key = supplies.key
     if key is None:
         raise RuntimeError("豆包语音要密钥：调用方应先从设置层取来，放进 supplies.key")
-    audio: dict[str, str] = {"data": base64.b64encode(_encode(samples)).decode(), "format": "mp3"}
+    samples, rate = pyav_mono.load(track, heard)
+    data = base64.b64encode(_encode(samples, rate)).decode()
+    audio: dict[str, str] = {"data": data, "format": "mp3"}
     if language is not None:
         audio["language"] = LANGUAGES[language]
     task = str(uuid.uuid4())
@@ -85,8 +91,8 @@ def recognize(
         },
     }  # fmt: skip
     log.info(
-        "上传到豆包语音 task=%s seconds=%.1f bytes=%d language=%s",
-        task, samples.size / SAMPLE_RATE, len(audio["data"]), audio.get("language"),
+        "上传到豆包语音 task=%s seconds=%.1f rate=%d bytes=%d language=%s",
+        task, samples.size / rate, rate, len(audio["data"]), audio.get("language"),
     )  # fmt: skip
     code, message, _ = _post("submit", key, task, body)
     if code != _DONE:
@@ -111,20 +117,20 @@ def recognize(
         time.sleep(POLL_SECONDS)
 
 
-def _encode(samples: np.ndarray) -> bytes:
-    """16 kHz 单声道浮点在内存里压成 MP3。"""
+def _encode(samples: np.ndarray, rate: int) -> bytes:
+    """单声道浮点按它的采样率在内存里压成 MP3。"""
     buffer = io.BytesIO()
     with av.open(buffer, mode="w", format="mp3") as container:
-        stream = container.add_stream("libmp3lame", rate=SAMPLE_RATE, layout="mono")
+        stream = container.add_stream("libmp3lame", rate=rate, layout="mono")
         stream.codec_context.bit_rate = BIT_RATE
-        block = SAMPLE_RATE * 10
+        block = rate * 10
         for start in range(0, samples.size, block):
             frame = av.AudioFrame.from_ndarray(
                 np.ascontiguousarray(samples[None, start : start + block]),
                 format="flt",
                 layout="mono",
             )
-            frame.sample_rate = SAMPLE_RATE
+            frame.sample_rate = rate
             container.mux(stream.encode(frame))
         container.mux(stream.encode(None))
     return buffer.getvalue()
