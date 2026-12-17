@@ -215,12 +215,12 @@ def _adopt(workdir: Path) -> None:
     按戳里记的请求存一份、写出全文，同样的请求沿用，不再识别（豆包也就不再上传、计费）。戳的
     实现一栏写着要求的语言（`language=ko`，没要求是"引擎自定"）；更早的版本还没有 --language，
     只写模型，是引擎自己定的。没有戳、读不了，就不知道当时按什么语言听的：不动它，地图照实写是
-    旧版留下的，同样的请求重新识别。收进存档后旧戳删掉。"""
+    旧版留下的，同样的请求重新识别。收进存档后旧戳删掉；同时跑的另一条命令可能已经收完、删了。"""
     stamp = workdir / STAMP_DIR / "speech.json"
-    if not stamp.exists():
-        return
     try:
         impl = json.loads(stamp.read_text(encoding="utf-8"))["impl"]
+    except FileNotFoundError:
+        return
     except (json.JSONDecodeError, KeyError, TypeError) as e:
         log.warning("旧版转写的增量戳读不了，不知道当时的请求，整片转写不收进存档：%s", e)
         return
@@ -228,7 +228,7 @@ def _adopt(workdir: Path) -> None:
     language = None if not said or asked == "引擎自定" else asked
     if (x := speech_step.adopt(workdir, language)) is not None:
         audio_step.transcript(workdir, x.key, x.speech, None)
-        stamp.unlink()
+        stamp.unlink(missing_ok=True)
 
 
 def check_speech(ask: speech_contract.Ask) -> None:
