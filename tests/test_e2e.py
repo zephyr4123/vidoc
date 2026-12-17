@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 
 from tests.conftest import MakeVideo, only_video
-from vidoc import pipeline
+from vidoc import cli, pipeline
 from vidoc.cli import main
 from vidoc.watch.grid.contract import extra_file
 from vidoc.watch.replay.core import claude_tokens
@@ -266,9 +266,26 @@ def test_info_reads_only_the_file_and_matches_the_map(
     assert [line for line in out[1:-3] if line not in readme] == []
 
 
-def test_the_old_name_prepare_still_browses_and_says_it_was_renamed(
+def test_the_old_name_prepare_is_gone(
     flash_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["prepare", str(flash_mp4)]) == 0
-    assert "提醒：prepare 已改名 browse，旧名以后去掉" in capsys.readouterr().out
-    assert (only_video(vidoc_home) / "README.md").is_file()
+    """旧名 prepare 弃用过一个版本后去掉：帮助里没有它，写了按不认识的命令停下，什么都不做。各客户端
+    的 skill 都链到 ~/.vidoc/skill，vidoc update 时跟着换成新的，agent 读到的已经是 browse。"""
+    with pytest.raises(SystemExit) as stop:
+        main(["--help"])
+    assert stop.value.code == 0 and "prepare" not in capsys.readouterr().out
+    with pytest.raises(SystemExit) as stop:
+        main(["prepare", str(flash_mp4)])
+    assert stop.value.code == 2 and not (vidoc_home / "videos").exists()
+
+
+@pytest.mark.parametrize(
+    "argv", [["-v", "info", "{video}"], ["info", "{video}", "-v"], ["info", "{video}"]]
+)
+def test_verbose_goes_before_or_after_the_command(
+    flash_mp4: Path, vidoc_home: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    seen: list[bool] = []
+    monkeypatch.setattr(cli, "_logging", seen.append)
+    assert main([a.format(video=flash_mp4) for a in argv]) == 0
+    assert seen == ["-v" in argv]

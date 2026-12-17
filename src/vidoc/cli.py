@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from vidoc import config, contract_io, installer, pipeline, workspace
 from vidoc.split.probe import contract as probe_contract
@@ -45,6 +46,8 @@ from vidoc.watch.index import core as index_core
 from vidoc.watch.index.layers import megabytes
 from vidoc.watch.replay import contract as replay_contract
 
+_VERBOSE = "打印每一步的日志；写在命令前后都行"
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
@@ -53,21 +56,29 @@ def main(argv: list[str] | None = None) -> int:
         "声音图表、转写，按问题组合，彼此没有先后依赖；同一个视频的结果放在一个目录，配一份地图。"
         "程序和产物都在 ~/.vidoc/ 里。AI agent 怎么用：运行命令 vidoc skill。",
     )
+    parser.add_argument("-v", "--verbose", action="store_true", help=_VERBOSE)
+    # 每条命令也认 -v：写在命令前后都行。命令这一层不给默认值，免得盖掉写在前面的
+    verbose = argparse.ArgumentParser(add_help=False)
+    verbose.add_argument(
+        "-v", "--verbose", action="store_true", default=argparse.SUPPRESS, help=_VERBOSE
+    )
     sub = parser.add_subparsers(dest="command", required=True)
-    inf = sub.add_parser(
+
+    def command(name: str, **kwargs: Any) -> argparse.ArgumentParser:
+        return sub.add_parser(name, parents=[verbose], **kwargs)
+
+    inf = command(
         "info", help="文件的基本信息：时长、画面、编码、全部音轨、内嵌字幕；只读文件头，不解码"
     )
     inf.add_argument("video", type=Path, help="本地视频文件或音频文件")
-    inf.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
-    for name, aliases, help_text in [
+    for name, help_text in [
         (
             "browse",
-            ["prepare"],  # 旧名，留一个周期
             "逐秒浏览一个视频：每秒一格的主线图、一秒里有变化的另出补充图，地图最后多一张逐秒表",
         ),
-        ("replay", [], "在 browse 之上，把 AI 看到的格子拼回视频，和原视频并排对比（验证用）"),
+        ("replay", "在 browse 之上，把 AI 看到的格子拼回视频，和原视频并排对比（验证用）"),
     ]:
-        p = sub.add_parser(name, aliases=aliases, help=help_text)
+        p = command(name, help=help_text)
         p.add_argument(
             "video",
             type=Path,
@@ -78,8 +89,7 @@ def main(argv: list[str] | None = None) -> int:
             "--budget", type=int, default=pipeline.DEFAULT_BUDGET,
             help=f"两张保留帧之间允许没被看到的新增信息量（字节），默认 {pipeline.DEFAULT_BUDGET}",
         )  # fmt: skip
-        p.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
-    fr = sub.add_parser(
+    fr = command(
         "frame",
         help="从原视频取出画面看细节：某一格、某一刻的原尺寸画面，或一段时间的连续帧",
         # 写法逐行列出、不折行：自动折行会把 0:05-2 从短横线处断开
@@ -91,8 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("what", nargs="+", metavar="WHAT", help="取什么，写法见下")
     fr.add_argument("--crop", metavar="左,上,右,下", help=CROP_HELP)
     fr.add_argument("--sheet", action="store_true", help=SHEET_HELP)
-    fr.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
-    au = sub.add_parser(
+    au = command(
         "audio",
         help="按需看声音：对齐时间轴的音轨，每分钟一张声音图和一张逐秒表；可放大一段、标拍网格",
     )
@@ -112,8 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     # 转写拆成了 vidoc speech；旧写法留一个周期，不列在帮助里
     au.add_argument("--speech", action="store_true", help=argparse.SUPPRESS)
     _speech_options(au, shown=False)
-    au.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
-    sp = sub.add_parser(
+    sp = command(
         "speech",
         help="转写人声：时间对齐的句子，一句一行；声音图表里叠的是整片的转写",
     )
@@ -123,47 +131,43 @@ def main(argv: list[str] | None = None) -> int:
         help="只转写这几段，各自从写的那一刻开始听，如 1:29..1:54；可以写多个；不写是整片",
     )  # fmt: skip
     _speech_options(sp, shown=True)
-    sp.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
-    sub.add_parser("list", help="列出处理过的视频：原视频、时长、已有的、占用、地图在哪")
-    rm = sub.add_parser("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
+    command("list", help="列出处理过的视频：原视频、时长、已有的、占用、地图在哪")
+    rm = command("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
     rm.add_argument("names", nargs="+", metavar="NAME")
-    clean = sub.add_parser("clean", help="删掉全部视频的产物；不加 --yes 只列出会删什么")
+    clean = command("clean", help="删掉全部视频的产物；不加 --yes 只列出会删什么")
     clean.add_argument("--yes", action="store_true", help="确认删除")
-    inst = sub.add_parser("install", help="把 vidoc 装进 ~/.vidoc/；通常由安装命令 install.sh 调用")
+    inst = command("install", help="把 vidoc 装进 ~/.vidoc/；通常由安装命令 install.sh 调用")
     inst.add_argument("--from", dest="source", type=Path, required=True, help="vidoc 源码目录")
-    sub.add_parser("update", help="从安装时的源码重装 vidoc")
-    sk = sub.add_parser(
-        "skill", help="AI agent 的读法在哪；给一个目录，就把它装成那个客户端的全局 skill"
-    )
+    command("update", help="从安装时的源码重装 vidoc")
+    sk = command("skill", help="AI agent 的读法在哪；给一个目录，就把它装成那个客户端的全局 skill")
     sk.add_argument(
         "dir", nargs="?", type=Path,
         help="你所在客户端的全局 skill 目录；在里面建一个叫 vidoc 的软链，卸载时一并删掉",
     )  # fmt: skip
-    un = sub.add_parser(
-        "uninstall", help="删掉整个 ~/.vidoc/（程序、全部产物、设置和密钥），去掉 PATH"
-    )
+    un = command("uninstall", help="删掉整个 ~/.vidoc/（程序、全部产物、设置和密钥），去掉 PATH")
     un.add_argument("--yes", action="store_true", help="确认卸载")
     args = parser.parse_args(argv)
 
+    _logging(args.verbose)
     root = workspace.home()
     try:
         match args.command:
             case "info":
-                return _info(root, args.video, args.verbose)
-            case "browse" | "prepare" | "replay":
-                return _process(root, args.video, args.budget, args.command, args.verbose)
+                return _info(root, args.video)
+            case "browse" | "replay":
+                return _process(root, args.video, args.budget, args.command)
             case "frame":
-                return _frame(root, args.video, args.what, args.crop, args.sheet, args.verbose)
+                return _frame(root, args.video, args.what, args.crop, args.sheet)
             case "speech":
                 ask = _speech_ask(root, args.engine, args.language)
-                return _speech(root, args.video, args.spans, ask, args.verbose)
+                return _speech(root, args.video, args.spans, ask)
             case "audio":
                 legacy = None
                 if args.speech:  # 旧写法：先转写，再看声音
                     legacy = _speech_ask(root, args.engine, args.language)
                 elif args.engine is not None or args.language is not None:
                     raise _Stop(2, "--engine、--language 是转写用的：vidoc speech")
-                return _audio(root, args.video, args.spans, args.grid, legacy, args.verbose)
+                return _audio(root, args.video, args.spans, args.grid, legacy)
             case "list":
                 return _list(root)
             case "rm":
@@ -197,8 +201,7 @@ class _Stop(Exception):
         self.code = code
 
 
-def _info(root: Path, video: Path, verbose: bool) -> int:
-    _logging(verbose)
+def _info(root: Path, video: Path) -> int:
     video, fp, workdir = _open(root, video)
     with _products(workdir):
         with _checked(workdir):
@@ -210,8 +213,7 @@ def _info(root: Path, video: Path, verbose: bool) -> int:
     return 0
 
 
-def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) -> int:
-    _logging(verbose)
+def _process(root: Path, video: Path, budget: int, command: str) -> int:
     until = "replay" if command == "replay" else "grid"
     with _opened(root, video, "browse", picture=True) as o:
         pipeline.run(o.video, o.fp, o.workdir, budget, until)
@@ -219,8 +221,6 @@ def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) 
             print(f"地图：{o.workdir / index_contract.FILE}")
         if until == "replay":
             _summarize(o.workdir)
-        if command == "prepare":
-            o.reminders.append("prepare 已改名 browse，旧名以后去掉")
     return 0
 
 
@@ -267,10 +267,7 @@ def _took(seconds: float) -> str:
     return f"{minutes} 分 {rest} 秒"
 
 
-def _frame(
-    root: Path, video: Path, texts: list[str], crop: str | None, sheet: bool, verbose: bool
-) -> int:
-    _logging(verbose)
+def _frame(root: Path, video: Path, texts: list[str], crop: str | None, sheet: bool) -> int:
     # 写法先全部核对：写错了不必先处理一遍视频
     specs = [parse(text) for text in texts]
     region = parse_crop(crop) if crop is not None else None
@@ -343,8 +340,7 @@ def _supplies(root: Path, ask: Ask) -> Supplies:
     return Supplies(models=workspace.models(root), key=secret)
 
 
-def _speech(root: Path, video: Path, texts: list[str], ask: Ask, verbose: bool) -> int:
-    _logging(verbose)
+def _speech(root: Path, video: Path, texts: list[str], ask: Ask) -> int:
     # 写法先全部核对：写错了不必先导出音轨
     spans = [parse_span(text) for text in texts]
     with _opened(root, video, "speech", picture=False) as o:
@@ -382,10 +378,8 @@ def _audio(
     texts: list[str],
     grid_text: str | None,
     legacy: Ask | None,
-    verbose: bool,
 ) -> int:
     """legacy：旧写法 audio --speech，先转写写了的几段（没写就是整片），再看声音。"""
-    _logging(verbose)
     # 写法先全部核对：写错了不必先处理一遍视频，也不必先转写
     spans = [parse_span(text) for text in texts]
     grid = parse_grid(grid_text) if grid_text is not None else None
