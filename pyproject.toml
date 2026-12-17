@@ -35,9 +35,22 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "TID251"]
 # 中文注释与字符串里的全角标点是有意为之
 ignore = ["RUF001", "RUF002", "RUF003"]
+
+# 设置和密钥只从 ~/.vidoc/ 这一层取（决策 18）：别处读环境变量就过不了检查
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "设置、密钥只从 ~/.vidoc/ 取（vidoc.config，决策 18），不读环境变量"
+"os.getenv".msg = "设置、密钥只从 ~/.vidoc/ 取（vidoc.config，决策 18），不读环境变量"
+
+[tool.ruff.lint.per-file-ignores]
+# 决策 18 列出的几个不是设置的：VIDOC_HOME（测试隔离）、安装时的 SHELL、ZDOTDIR、VIDOC_UV，
+# 和 vidoc 写给 matplotlib 的字体缓存位置（MPLCONFIGDIR）；测试要隔离、要选真模型
+"src/vidoc/workspace.py" = ["TID251"]
+"src/vidoc/installer.py" = ["TID251"]
+"src/vidoc/cli.py" = ["TID251"]
+"tests/**" = ["TID251"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -85,6 +98,21 @@ forbidden_modules = [
     "av", "numpy", "PIL", "pydantic", "matplotlib", "pywhispercpp",
     "os", "io", "pathlib", "shutil", "subprocess", "wave", "urllib", "http", "socket", "ssl",
 ]
+
+[[tool.importlinter.contracts]]
+name = "契约是步骤之间交接的叶子：只写格式和路径，不引任何一步的逻辑"
+type = "forbidden"
+source_modules = ["vidoc.*.*.contract"]
+forbidden_modules = ["vidoc.*.*.core", "vidoc.*.*.step", "vidoc.*.*.impl"]
+
+[[tool.importlinter.contracts]]
+name = "设置和密钥只由命令入口从设置层取来交给要用的（决策 18）：处理视频的代码不读"
+type = "forbidden"
+source_modules = [
+    "vidoc.pipeline", "vidoc.views", "vidoc.contract_io",
+    "vidoc.watch", "vidoc.split", "vidoc.timeline", "vidoc.video", "vidoc.sheet",
+]
+forbidden_modules = ["vidoc.config", "vidoc.installer"]
 
 [[tool.importlinter.contracts]]
 name = "只有 pipeline 调各步的外壳：命令入口不直接编排步骤"
