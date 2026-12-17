@@ -13,7 +13,7 @@ from vidoc.split.speech import step as speech_step
 from vidoc.split.speech.contract import Ask
 from vidoc.split.speech.impl import doubao
 from vidoc.timeline.ids import parse_span, timestamp
-from vidoc.watch.audio.contract import SPEECH, minute_files, zoom_files
+from vidoc.watch.audio.contract import TRANSCRIPTS, minute_files, zoom_files
 from vidoc.watch.audio.core import (
     COLUMNS,
     HIGH_HZ,
@@ -44,7 +44,7 @@ def test_guide_opens_with_the_skill_header_every_client_reads() -> None:
 
 def test_every_command_the_guide_names_exists() -> None:
     named = set(re.findall(r"`vidoc ([a-z]+)", GUIDE))
-    assert {"browse", "frame", "audio", "list", "rm", "clean"} <= named
+    assert {"browse", "frame", "audio", "speech", "list", "rm", "clean"} <= named
     for command in named:
         with pytest.raises(SystemExit) as e:
             main([command, "--help"])
@@ -71,9 +71,10 @@ def test_guide_leaves_token_costs_out() -> None:
 
 
 def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
+    assert "`vidoc audio <视频或音频文件> [起..止]... [--grid BPM@时间]`" in GUIDE
     assert (
-        "`vidoc audio <视频或音频文件> [起..止]... [--grid BPM@时间] "
-        "[--speech [--engine whisper|doubao] [--language 代码]]`" in GUIDE
+        "`vidoc speech <视频或音频文件> [起..止]... [--engine whisper|doubao] [--language 代码]`"
+        in GUIDE
     )
     assert "和本文件同一目录的 `audio.md`（不在视频目录里）" in GUIDE
     assert "退出码 4" in GUIDE
@@ -103,7 +104,7 @@ def test_guide_starts_long_videos_from_the_whole_video_overview() -> None:
 
 def test_transcript_is_read_from_the_guide_alone() -> None:
     """只看人声的会话不必读 audio.md：转写全文在哪、怎么读，SKILL.md 写全，audio.md 不再重复。"""
-    assert f"`{SPEECH}`" in GUIDE and "### 读转写" in GUIDE
+    assert f"`{TRANSCRIPTS}/`" in GUIDE and "### 读转写" in GUIDE
     for note in ("以画面为准", "没转出来不等于没人说、没人唱", "带 ♪ 的是唱的"):
         assert note in GUIDE, note
     assert "以画面为准" not in AUDIO and "♪" not in AUDIO
@@ -137,7 +138,7 @@ def test_audio_page_matches_the_files_and_numbers_the_code_uses() -> None:
 
 def test_grid_examples_are_accepted_by_the_command() -> None:
     """skill 里写的拍网格示例，命令收得下。"""
-    examples = re.findall(r"--grid (\S+?)`", GUIDE + AUDIO)
+    examples = re.findall(r"--grid (\d\S*?)`", GUIDE + AUDIO)  # 写法说明里的 BPM@时间 不算
     examples += re.findall(r"`(\d[\d.]*@[\d:.]+)`", GUIDE)
     assert len(examples) >= 2
     for text in examples:

@@ -42,6 +42,8 @@ KEY: Key | None = Key(
     variable="VOLC_SPEECH_API_KEY",
     source="在豆包语音控制台建一个 API Key（火山方舟的 ARK Key 用不了）",
 )
+# 把要听的音频传到这里识别
+CLOUD: str | None = "豆包语音（火山引擎）"
 BIT_RATE = 48_000
 POLL_SECONDS = 3.0
 # 40 分钟的片子实测 191–225 秒（含排队）；等这么久还没转完就停下，重跑同一条命令会重新提交

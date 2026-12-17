@@ -33,6 +33,8 @@ MODEL_FILE = "ggml-small.bin"
 NAME = f"whisper.cpp {MODEL_FILE}"
 # 本机离线，不要密钥
 KEY: Key | None = None
+# 在本机识别，音频不离开这台电脑
+CLOUD: str | None = None
 # whisper.cpp 官方转换好的模型；大小和 SHA-256 取自 Hugging Face 上这个文件的记录，下载完逐一核对
 MODEL_URL = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{MODEL_FILE}"
 MODEL_SIZE = 487_601_967

@@ -20,7 +20,6 @@ from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech.contract import Ask, LanguageUnknown, SpeechUnavailable, Supplies
 from vidoc.timeline.ids import Span, SpanError, check_within, parse_span, span_text, timestamp
-from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio.core import (
     GridError,
     Picture,
@@ -93,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     au = sub.add_parser(
         "audio",
-        help="按需看声音：对齐时间轴的音轨，每分钟一张声音图和一张逐秒表；可放大一段、加转写",
+        help="按需看声音：对齐时间轴的音轨，每分钟一张声音图和一张逐秒表；可放大一段、标拍网格",
     )
     au.add_argument(
         "video", type=Path,
@@ -108,24 +107,21 @@ def main(argv: list[str] | None = None) -> int:
         help="在放大的每一段上标出你选定的拍网格：表里多一列\"拍\"、图上画拍线；写法和节拍候选"
         "打印的 BPM、第 0 拍一样，如 112.81@0:00.401",
     )  # fmt: skip
-    au.add_argument(
-        "--speech", action="store_true",
-        help="转写人声：不写时间段是转写整片，转写过就一直带着；写了时间段只把那几段各自单独转写"
-        "一遍，从写的那一刻开始听，结果在名字带 _s 的放大图表里，不留存",
-    )  # fmt: skip
-    au.add_argument(
-        "--engine", choices=pipeline.SPEECH_ENGINES,
-        help="转写用哪个引擎；不写用 ~/.vidoc/config.toml 里 [speech] 的 engine，没设是 "
-        f"{pipeline.DEFAULT_SPEECH_ENGINE}。whisper 在本机离线识别，第一次用时下载约 488 MB 的"
-        "模型；doubao 把要听的音频传到豆包语音（火山引擎）识别，按时长计费，密钥放在 "
-        "~/.vidoc/keys/doubao.env",
-    )  # fmt: skip
-    au.add_argument(
-        "--language", metavar="代码",
-        help="转写按什么语言听，ISO 639 代码，如 zh、en、ko、ja；不写用 config.toml 里 [speech] "
-        "的 language，没设由引擎自己定：whisper 听开头 30 秒认一种，doubao 按中英文和几种方言听",
-    )  # fmt: skip
+    # 转写拆成了 vidoc speech；旧写法留一个周期，不列在帮助里
+    au.add_argument("--speech", action="store_true", help=argparse.SUPPRESS)
+    _speech_options(au, shown=False)
     au.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
+    sp = sub.add_parser(
+        "speech",
+        help="转写人声：时间对齐的句子，一句一行；声音图表里叠的是整片的转写",
+    )
+    sp.add_argument("video", type=Path, help="本地视频文件或音频文件（不必先 browse）")
+    sp.add_argument(
+        "spans", nargs="*", metavar="起..止",
+        help="只转写这几段，各自从写的那一刻开始听，如 1:29..1:54；可以写多个；不写是整片",
+    )  # fmt: skip
+    _speech_options(sp, shown=True)
+    sp.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
     rm = sub.add_parser("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
     rm.add_argument("names", nargs="+", metavar="NAME")
@@ -156,9 +152,20 @@ def main(argv: list[str] | None = None) -> int:
                 return _process(root, args.video, args.budget, args.command, args.verbose)
             case "frame":
                 return _frame(root, args.video, args.what, args.crop, args.sheet, args.verbose)
+            case "speech":
+                ask = _speech_ask(root, args.engine, args.language)
+                return _speech(root, args.video, args.spans, ask, args.verbose)
             case "audio":
-                speech = _speech_ask(root, args.speech, args.engine, args.language)
-                return _audio(root, args.video, args.spans, args.grid, speech, args.verbose)
+                if not args.speech:
+                    if args.engine is not None or args.language is not None:
+                        raise _Stop(2, "--engine、--language 是转写用的：vidoc speech")
+                    return _audio(root, args.video, args.spans, args.grid, args.verbose)
+                # 旧写法：先转写，再看声音
+                ask = _speech_ask(root, args.engine, args.language)
+                said = _speech(root, args.video, args.spans, ask, args.verbose)
+                done = _audio(root, args.video, args.spans, args.grid, args.verbose)
+                print("提醒：转写拆成了 vidoc speech，audio --speech 以后去掉")
+                return said or done
             case "list":
                 return _list(root)
             case "rm":
@@ -251,14 +258,26 @@ def _frame(
     return 0
 
 
-def _speech_ask(root: Path, speech: bool, engine: str | None, language: str | None) -> Ask | None:
-    """要不要转写、用哪个引擎、按什么语言听：命令里写了的为准，没写的用设置层的默认值，再没有就是
-    内置的引擎、由引擎自己认语言。引擎和语言只跟着 --speech 用；引擎认不认这个语言，动手之前核对。
-    """
-    if not speech:
-        if engine is not None or language is not None:
-            raise _Stop(2, "--engine、--language 是转写用的，要和 --speech 一起写")
-        return None
+def _speech_options(parser: argparse.ArgumentParser, *, shown: bool) -> None:
+    """转写的引擎和语言。shown：列在帮助里（audio 上的旧写法不列）。"""
+    parser.add_argument(
+        "--engine", choices=pipeline.SPEECH_ENGINES,
+        help="用哪个引擎；不写用 ~/.vidoc/config.toml 里 [speech] 的 engine，没设是 "
+        f"{pipeline.DEFAULT_SPEECH_ENGINE}。whisper 在本机离线识别，第一次用时下载约 488 MB 的"
+        "模型；doubao 把要听的音频传到豆包语音（火山引擎）识别，按时长计费，密钥放在 "
+        "~/.vidoc/keys/doubao.env" if shown else argparse.SUPPRESS,
+    )  # fmt: skip
+    parser.add_argument(
+        "--language", metavar="代码",
+        help="按什么语言听，ISO 639 代码，如 zh、en、ko、ja；不写用 config.toml 里 [speech] "
+        "的 language，没设由引擎自己定：whisper 听开头 30 秒认一种，doubao 按中英文和几种方言听"
+        if shown else argparse.SUPPRESS,
+    )  # fmt: skip
+
+
+def _speech_ask(root: Path, engine: str | None, language: str | None) -> Ask:
+    """用哪个引擎、按什么语言听：命令里写了的为准，没写的用设置层的默认值，再没有就是内置的引擎、
+    由引擎自己认语言。引擎认不认这个语言，动手之前核对。"""
     defaults = config.load(root).speech
     chosen = engine or defaults.engine or pipeline.DEFAULT_SPEECH_ENGINE
     if chosen not in pipeline.SPEECH_ENGINES:
@@ -276,30 +295,49 @@ def _speech_ask(root: Path, speech: bool, engine: str | None, language: str | No
     return ask
 
 
-def _supplies(root: Path, ask: Ask | None) -> Supplies:
+def _supplies(root: Path, ask: Ask) -> Supplies:
     """引擎要用的：模型放在哪；云端引擎的密钥在动手之前从设置层取，没放好就停下（退出码 4）。"""
-    need = None if ask is None else pipeline.speech_key(ask.engine)
-    if ask is None or need is None:
-        return Supplies(models=workspace.models(root), key=None)
-    secret = config.key(root, ask.engine, need.variable, need.source)
+    need = pipeline.speech_key(ask.engine)
+    secret = None if need is None else config.key(root, ask.engine, need.variable, need.source)
     return Supplies(models=workspace.models(root), key=secret)
 
 
-def _audio(
-    root: Path,
-    video: Path,
-    texts: list[str],
-    grid_text: str | None,
-    speech: Ask | None,
-    verbose: bool,
-) -> int:
+def _speech(root: Path, video: Path, texts: list[str], ask: Ask, verbose: bool) -> int:
+    _logging(verbose)
+    # 写法先全部核对、密钥先取：写错了、密钥没放好，不必先导出音轨
+    spans = [parse_span(text) for text in texts]
+    supplies = _supplies(root, ask)
+    video, fp, workdir = _open(root, video)
+    with _products(workdir):
+        with _checked(workdir):
+            source = pipeline.probe(video, fp, workdir, picture=False)
+        for span in spans:
+            check_within(span, source.duration_ms)
+        if not source.has_audio:
+            print(f"这个视频没有音轨：{video}")
+            return 0
+        try:
+            done = pipeline.transcribe(video, fp, workdir, supplies, ask, spans)
+        except SpeechUnavailable as e:
+            # 导出的音轨留着：重跑同一条命令时跳过，只补转写
+            raise _Stop(4, str(e)) from e
+    for text, t in zip(texts or ["整片"], done, strict=True):
+        status = speech_status(
+            t.speech.engine, t.speech.language, [x.text for x in t.speech.sentences]
+        )
+        print(f"{text} → {status}  {t.file}")
+    if (cloud := pipeline.speech_cloud(ask.engine)) is not None:
+        print(f"提醒：已把要听的音频传到{cloud}识别")
+    return 0
+
+
+def _audio(root: Path, video: Path, texts: list[str], grid_text: str | None, verbose: bool) -> int:
     _logging(verbose)
     # 写法先全部核对：写错了不必先处理一遍视频
     spans = [parse_span(text) for text in texts]
     grid = parse_grid(grid_text) if grid_text is not None else None
     if grid is not None and not spans:
         raise GridError("--grid 标在放大的一段上：写上要放大的时间段，整分钟就写 0:00..1:00")
-    supplies = _supplies(root, speech)
     # matplotlib 默认把字体缓存写进 ~/.matplotlib/：放进 ~/.vidoc/，随环境一起删
     os.environ["MPLCONFIGDIR"] = str(workspace.chart_cache(root))
     video, fp, workdir = _open(root, video)
@@ -312,13 +350,8 @@ def _audio(
         if not source.has_audio:
             print(f"这个视频没有音轨：{video}")
             return 0
-        try:
-            # 写了时间段，--speech 只单独转写这几段，不转整片
-            audio = pipeline.listen(video, fp, workdir, supplies, None if spans else speech)
-            zoomed = pipeline.zoom(workdir, spans, grid, supplies, speech)
-        except SpeechUnavailable as e:
-            # 导出的音轨留着：重跑同一条命令时跳过，只补转写和图表
-            raise _Stop(4, str(e)) from e
+        audio = pipeline.listen(video, fp, workdir)
+        zoomed = pipeline.zoom(workdir, spans, grid)
         sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
         said = workdir / speech_contract.FILE
         heard = contract_io.read(said, speech_contract.Speech) if said.exists() else None
@@ -341,21 +374,14 @@ def _audio(
     top = max(audio.minutes, key=lambda m: (m.loudest_db, -m.loudest_ms))
     print(f"最响：{timestamp(top.loudest_ms)}，{round(top.loudest_db)} dB")
     if heard is None:
-        print("转写：未做（要转写整片，加 --speech、不写时间段）")
+        print("转写：没有（vidoc speech 转写整片后，句子叠进图表）")
     else:
         print(speech_status(heard.engine, heard.language, [x.text for x in heard.sentences]))
-        print(f"转写全文：{workdir / audio_contract.SPEECH}")
     print(picture.value)
     if grid is not None:
         print(grid_note(grid)[0])
     for text, z in zip(texts, zoomed, strict=True):
         print(f"{text} → {span_text(z.window)}，每行 {z.step_ms / 1000:g} 秒  {z.chart}  {z.table}")
-        if (own := z.alone) is not None:
-            said_here = [s.text for s in own.sentences]
-            status = speech_status(
-                own.engine, own.language, said_here, alone_from_ms=own.alone_from_ms
-            )
-            print(f"  {status}")
     return 0
 
 

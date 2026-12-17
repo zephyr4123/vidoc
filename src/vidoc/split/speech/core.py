@@ -7,12 +7,23 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from vidoc.timeline.ids import Span
+
 
 @dataclass(frozen=True)
 class Line:
     start_ms: int
     end_ms: int
     text: str
+
+
+def key(engine: str, language: str | None, span: Span | None) -> str:
+    """一次转写的名字：引擎、按什么语言听（没给不写）、只听一段时那一段的起止毫秒。同样的请求同一个
+    名字，0:14..0:16 和 0:14.0..0:16.00 也是同一个。"""
+    parts = [engine, *([language] if language else [])]
+    if span is not None:
+        parts.append(f"r{span.start_ms:08d}-{span.end_ms:08d}")
+    return "-".join(parts)
 
 
 def tidy(lines: Iterable[Line], start_ms: int, end_ms: int) -> list[Line]:

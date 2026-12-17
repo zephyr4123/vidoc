@@ -1,6 +1,5 @@
-"""转写这一步的外壳：读声音这一步导出的音轨，交给选定的引擎转写人声，写 speech.json。只在 vidoc
-audio --speech 时跑：转写过的视频之后不加 --speech 不再识别，图表照旧叠着这份结果。按需单独转写一段
-（alone）不写文件，结果只叠在那一段放大的图表上。
+"""转写这一步的外壳：读声音这一步导出的音轨，交给选定的引擎转写人声。只在 vidoc speech 时跑：
+转写整片的另写一份 speech.json，声音图表叠的是它，之后看声音不再识别；只听一段的不叠。
 
 引擎一个文件一个，做的都是"16 kHz 单声道的人声 → 带时间的句子"：换成 16 kHz、截出要听的一段、
 时间加回全片、整理句子都在这里统一做，引擎只管识别和它自己的毛病。加一个引擎就在 impl/ 加一个
@@ -9,6 +8,7 @@ audio --speech 时跑：转写过的视频之后不加 --speech 不再识别，�
 
 import logging
 from collections.abc import Collection
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -31,6 +31,8 @@ class Engine(Protocol):
     NAME: str
     # 要的密钥（云端引擎）；本地引擎为空
     KEY: out.Key | None
+    # 把要听的音频传到哪里识别；在本机识别的为空
+    CLOUD: str | None
 
     def languages(self) -> Collection[str]:
         """认的语言代码（ISO 639）。"""
@@ -59,31 +61,25 @@ def check(ask: out.Ask) -> None:
         )
 
 
-def impl(ask: out.Ask) -> str:
-    """进增量戳的实现：引擎和语言，换了哪个都重转写。"""
-    return f"{ENGINES[ask.engine].NAME} language={ask.language or '引擎自定'}"
+@dataclass(frozen=True)
+class Transcribed:
+    # 这次转写的名字：同样的请求（引擎、语言、时间段）同一个
+    key: str
+    speech: out.Speech
 
 
-def run(workdir: Path, supplies: out.Supplies, ask: out.Ask) -> out.Speech:
-    """转写整条音轨，写 speech.json。"""
-    speech = _speech(workdir, supplies, ask, window=None)
-    contract_io.write(workdir / out.FILE, speech)
-    log.info(
-        "转写完成 engine=%s language=%s sentences=%d",
-        ask.engine, speech.language, len(speech.sentences),
-    )  # fmt: skip
-    return speech
-
-
-def alone(workdir: Path, supplies: out.Supplies, ask: out.Ask, span: Span) -> out.Speech:
-    """单独转写一段：从 span 的起点开始听，到终点为止，时间仍是全片的。whisper 从哪开始听，结果
-    就可能不一样（唱段尤其如此），起点由 agent 看过图表再挑；整片转写不受影响。"""
+def run(workdir: Path, supplies: out.Supplies, ask: out.Ask, span: Span | None) -> Transcribed:
+    """转写整条音轨（span 为空），或只听一段：从 span 的起点开始听，到终点为止，时间仍是全片的。
+    整片的另写一份 speech.json。whisper 从哪开始听，结果就可能不一样（唱段尤其如此），起点由
+    agent 看过图表再挑；整片转写不受影响。"""
     speech = _speech(workdir, supplies, ask, window=span)
+    if span is None:
+        contract_io.write(workdir / out.FILE, speech)
     log.info(
-        "单独转写完成 span=%s engine=%s language=%s sentences=%d",
+        "转写完成 span=%s engine=%s language=%s sentences=%d",
         span, ask.engine, speech.language, len(speech.sentences),
     )  # fmt: skip
-    return speech
+    return Transcribed(core.key(ask.engine, ask.language, span), speech)
 
 
 def _speech(workdir: Path, supplies: out.Supplies, ask: out.Ask, window: Span | None) -> out.Speech:

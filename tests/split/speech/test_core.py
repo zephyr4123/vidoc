@@ -1,4 +1,5 @@
-from vidoc.split.speech.core import Line, tidy
+from vidoc.split.speech.core import Line, key, tidy
+from vidoc.timeline.ids import Span
 
 
 def test_tidy_strips_text_and_drops_empty_lines() -> None:
@@ -27,3 +28,10 @@ def test_tidy_puts_a_piece_heard_on_its_own_back_on_the_film_clock() -> None:
         Line(60_000, 60_400, "开口"),
         Line(60_800, 61_000, "跨过段尾"),
     ]
+
+
+def test_a_transcription_is_named_by_what_was_asked() -> None:
+    """同样的请求同一个名字：引擎、语言（没给不写）、只听一段时那一段的起止毫秒。"""
+    assert key("whisper", None, None) == "whisper"
+    assert key("doubao", "ko", None) == "doubao-ko"
+    assert key("whisper", "en", Span(89_000, 114_000)) == "whisper-en-r00089000-00114000"

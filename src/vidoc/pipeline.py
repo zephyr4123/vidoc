@@ -118,43 +118,16 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Pat
     _advance(workdir, fp, steps[: names.index(until) + 1])
 
 
-def listen(
-    video: Path,
-    fp: str,
-    workdir: Path,
-    supplies: speech_contract.Supplies,
-    ask: speech_contract.Ask | None,
-) -> audio_contract.Audio:
+def listen(video: Path, fp: str, workdir: Path) -> audio_contract.Audio:
     """vidoc audio：导出对齐时间轴的音轨，每分钟画声音图、排逐秒表。调用方先确认有音轨。
 
-    转写只在给了 ask 时跑，用它选的引擎和语言（supplies 是引擎要用的模型、密钥在哪）；转写过的
-    就记下，之后不加 --speech 也叠在图表上，不重新识别，模型、密钥不在也照常出图。换了引擎或语言
-    就重转写。取过帧（vidoc browse）就把画面变化也叠上；不为它先拆画面。"""
-    with_speech = ask is not None or (workdir / speech_contract.FILE).exists()
+    转写过整片（vidoc speech）就把转写叠上，取过帧（vidoc browse）就把画面变化也叠上；不为它们
+    先转写、先拆画面。"""
+    with_speech = (workdir / speech_contract.FILE).exists()
     with_picture = (workdir / frames_contract.INFO_FILE).exists()
     steps = [
         _probe(video, fp, workdir),
-        Step(
-            "sound",
-            # 做完的标志是音轨本身：audio/ 被删了就重新导出
-            sound_contract.TRACK,
-            (probe_contract.FILE,),
-            pyav_wav.NAME,
-            lambda: sound_step.run(workdir, video),
-        ),
-    ]
-    if ask is not None:
-        # 转写排在音轨之后：引擎用不了（如断网、没有密钥）时，导出的音轨留着，重跑时跳过
-        steps.append(
-            Step(
-                "speech",
-                speech_contract.FILE,
-                (sound_contract.FILE,),
-                speech_step.impl(ask),
-                lambda: speech_step.run(workdir, supplies, ask),
-            )
-        )
-    steps.append(
+        _sound(video, workdir),
         Step(
             "audio",
             # 做完的标志是第一分钟的表：audio/ 被删了，音轨重新导出后图表也重画
@@ -167,24 +140,45 @@ def listen(
             ),
             f"{bands.NAME} {tempo.NAME} {chart.NAME}",
             lambda: audio_step.run(workdir),
-        )
-    )
+        ),
+    ]
     _advance(workdir, fp, steps)
     return contract_io.read(workdir / audio_contract.FILE, audio_contract.Audio)
 
 
-def zoom(
+def zoom(workdir: Path, spans: list[Span], grid: Grid | None) -> list[audio_step.Zoomed]:
+    """把一段声音放大，写了拍网格就标上拍：在 listen 之后。不记增量戳，同样的时间段再跑一次覆盖
+    同一个文件。"""
+    return audio_step.zoom(workdir, spans, grid)
+
+
+@dataclass(frozen=True)
+class Transcript:
+    """vidoc speech 的一份结果：转写出的句子，和给 agent 读的全文在哪。"""
+
+    speech: speech_contract.Speech
+    file: Path
+
+
+def transcribe(
+    video: Path,
+    fp: str,
     workdir: Path,
-    spans: list[Span],
-    grid: Grid | None,
     supplies: speech_contract.Supplies,
-    ask: speech_contract.Ask | None,
-) -> list[audio_step.Zoomed]:
-    """把一段声音放大，写了拍网格就标上拍：在 listen 之后。给了 ask（--speech）就用它选的引擎把
-    每一段单独转写一遍，从写的那一刻开始听，叠在这一段上。不记增量戳，同样的时间段再跑一次覆盖同一个
-    文件。"""
-    alone = None if ask is None else [speech_step.alone(workdir, supplies, ask, s) for s in spans]
-    return audio_step.zoom(workdir, spans, grid, alone)
+    ask: speech_contract.Ask,
+    spans: list[Span],
+) -> list[Transcript]:
+    """vidoc speech：转写整片（spans 为空），或只听这几段、各自从写的起点开始听。调用方先确认
+    有音轨。用 ask 选的引擎和语言（supplies 是引擎要用的模型、密钥）；转写从导出的音轨来，引擎
+    用不了（如断网、没有密钥）时，导出的音轨留着，重跑时跳过。"""
+    _advance(workdir, fp, [_probe(video, fp, workdir), _sound(video, workdir)])
+    done = []
+    asked: list[Span | None] = [*spans] or [None]
+    for span in asked:
+        heard = speech_step.run(workdir, supplies, ask, span)
+        file = audio_step.transcript(workdir, heard.key, heard.speech, span)
+        done.append(Transcript(heard.speech, file))
+    return done
 
 
 def check_speech(ask: speech_contract.Ask) -> None:
@@ -197,6 +191,11 @@ def speech_key(engine: str) -> speech_contract.Key | None:
     return speech_step.ENGINES[engine].KEY
 
 
+def speech_cloud(engine: str) -> str | None:
+    """这个引擎把要听的音频传到哪里识别；在本机识别的为空。"""
+    return speech_step.ENGINES[engine].CLOUD
+
+
 def _probe(video: Path, fp: str, workdir: Path) -> Step:
     """取材这一步：每条命令都从它出发。"""
     return Step(
@@ -205,6 +204,18 @@ def _probe(video: Path, fp: str, workdir: Path) -> Step:
         (),
         local_file.NAME,
         lambda: probe_step.run(video, fp, workdir),
+    )
+
+
+def _sound(video: Path, workdir: Path) -> Step:
+    """导出对齐时间轴的音轨：声音图表和转写都从它出发。"""
+    return Step(
+        "sound",
+        # 做完的标志是音轨本身：audio/ 被删了就重新导出
+        sound_contract.TRACK,
+        (probe_contract.FILE,),
+        pyav_wav.NAME,
+        lambda: sound_step.run(workdir, video),
     )
 
 

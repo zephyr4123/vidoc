@@ -90,7 +90,7 @@ class Frames:
 
 @dataclass(frozen=True)
 class Sentence:
-    # 按出现顺序从 1 编号，图上的横条和表里用同一个号：整片转写是全片的号，单独转写一段是这一段的号
+    # 按出现顺序从 1 编号，图上的横条和表里用同一个号；只听一段的转写，是这一段里的号
     n: int
     start_ms: int
     end_ms: int
@@ -99,14 +99,11 @@ class Sentence:
 
 @dataclass(frozen=True)
 class Heard:
-    """转写过：用的引擎、识别出的语言、句子（可能为空）。没转写过就不给这个。
-
-    alone_from_ms：单独转写一段时从哪开始听，句子只是这一段的；整片转写的是 None。"""
+    """转写过：用的引擎、识别出的语言、句子（可能为空）。没转写过就不给这个。"""
 
     engine: str
     language: str | None
     sentences: list[Sentence]
-    alone_from_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -259,28 +256,19 @@ def overlapping(sentences: Sequence[Sentence], window: Span) -> list[Sentence]:
 
 
 def speech_status(
-    engine: str,
-    language: str | None,
-    texts: Sequence[str],
-    *,
-    here: int | None = None,
-    alone_from_ms: int | None = None,
+    engine: str, language: str | None, texts: Sequence[str], *, here: int | None = None
 ) -> str:
-    """转写的状态一句话，表和命令输出同一种说法；表里还写这一段有几句（here）。单独转写一段的
-    （alone_from_ms）写明从哪开始听，句子都是这一段的，不再分这一段和全片。引擎把唱的词标上 ♪
-    （whisper 会标），带 ♪ 的句数单独写出来：转写的多半是歌词时，agent 一眼就能看出。引擎不定一种
-    语言（language 为空）就不写语言。"""
-    scope = ""
-    if alone_from_ms is not None:
-        scope, here = f"这一段从 {timestamp(alone_from_ms)} 起单独转写，", None
+    """转写的状态一句话，表、转写全文和命令输出同一种说法；表里还写这一段有几句（here）。引擎把
+    唱的词标上 ♪（whisper 会标），带 ♪ 的句数单独写出来：转写的多半是歌词时，agent 一眼就能看出。
+    引擎不定一种语言（language 为空）就不写语言。"""
     if not texts:
-        return f"转写：{scope}没有识别出（{engine}）"
+        return f"转写：没有识别出（{engine}）"
     count = f"{len(texts)} 句" if here is None else f"这一段 {here} 句，全片 {len(texts)} 句"
     sung = sum(1 for t in texts if any(mark in t for mark in SUNG))
     if sung:
         count += f"，其中 {sung} 句带 ♪"
     said_in = "" if language is None else f"，语言 {language}"
-    return f"转写：{scope}{count}（{engine}{said_in}）"
+    return f"转写：{count}（{engine}{said_in}）"
 
 
 class Picture(Enum):
@@ -382,11 +370,7 @@ def table(
     said = overlapping(heard.sentences, window) if heard else []
     speech = (
         speech_status(
-            heard.engine,
-            heard.language,
-            [x.text for x in heard.sentences],
-            here=len(said),
-            alone_from_ms=heard.alone_from_ms,
+            heard.engine, heard.language, [x.text for x in heard.sentences], here=len(said)
         )
         if heard
         else "转写：未做"
@@ -425,12 +409,15 @@ def table(
     return f"# {title}\n\n{notes}\n\n```text\n" + "\n".join(body) + "\n```\n"
 
 
-def transcript(heard: Heard) -> str:
-    """纯转写（audio/speech.md）：状态一句，下面全片一句一行，编号和写法和表里的一样。只看人声时
-    读它，不用翻声音表；只写事实，读法在 skill。"""
+def transcript(heard: Heard, span: Span | None) -> str:
+    """转写全文（speech/<名字>.md）：状态一句，下面一句一行，编号和写法和表里的一样。只看人声时
+    读它，不用翻声音表；只写事实，读法在 skill。span：只听了这一段，从它的起点开始听。"""
     status = speech_status(heard.engine, heard.language, [s.text for s in heard.sentences])
+    title = "# 转写"
+    if span is not None:
+        title += f" {span_text(span)}（从 {timestamp(span.start_ms)} 起听）"
     lines = "\n".join(_said(s) for s in heard.sentences)
-    return f"# 转写\n\n{status}。\n" + (f"\n```text\n{lines}\n```\n" if lines else "")
+    return f"{title}\n\n{status}。\n" + (f"\n```text\n{lines}\n```\n" if lines else "")
 
 
 def _said(s: Sentence) -> str:

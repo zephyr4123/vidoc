@@ -60,10 +60,10 @@ vidoc frame 视频.mp4 0:36..0:39 --crop 0.2,0.37,0.91,0.85
                            # 只取画面的一块：左上、右下按画面比例写，裁的是原画面
 vidoc audio 视频.mp4 0:44..0:50
                            # 看声音：整体响度，每分钟一张声音图和逐秒表，放大 0:44..0:50 这一段
-vidoc audio 视频.mp4 --speech
-                           # 加上整片的转写（默认 whisper 本机离线，第一次下载约 488 MB 的模型）；
-                           # 写了时间段就只把那几段各自单独转写一遍（整片可能漏掉的唱段）
-vidoc audio 视频.mp4 --speech --engine doubao --language ko
+vidoc speech 视频.mp4
+                           # 转写整片（默认 whisper 本机离线，第一次下载约 488 MB 的模型），之后声音图表叠着它；
+                           # 写了时间段就只把那几段各自单独转写一遍（整片可能漏掉的唱段），另存一份
+vidoc speech 视频.mp4 --engine doubao --language ko
                            # 换成云端的豆包语音转写、按韩语听：音频传到火山引擎，按时长计费；
                            # 密钥放在 ~/.vidoc/keys/doubao.env（一行 VOLC_SPEECH_API_KEY=…，权限 600）；
                            # 默认引擎、默认语言可以写进 ~/.vidoc/config.toml 的 [speech]（engine、language）；
