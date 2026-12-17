@@ -1,8 +1,8 @@
 """取帧的规则：把"取什么"的写法换成原视频上的时刻，只做文字和数学。
 
 四种写法，前两种就是图上格子标的编号，看到哪一格照抄就能取到它：
-  0:05         主线格：这一秒的最后一帧
-  0:05-2       补充格：这一秒的第 2 个断点
+  0:05         主线格：这一秒的最后一帧，视频本身就有，不必先逐秒浏览
+  0:05-2       补充格：这一秒的第 2 个断点，逐秒浏览量出来的
   0:17.5       精确时间：那一刻屏幕上显示的帧
   0:14..0:16   一段时间 [起, 止)：里面的连续帧拼成一张，两端都按时间算
 
@@ -34,8 +34,8 @@ MAX_CELLS = 30
 
 # 四种写法：例子、名字、取什么。报错里的提示和命令帮助都从这里生成
 WAYS = (
-    ("0:05", "主线格", "这一秒的最后一帧，就是主线图上那一格"),
-    ("0:05-2", "补充格", "这一秒的第 2 个断点，就是补充图上那一格"),
+    ("0:05", "主线格", "这一秒的最后一帧，逐秒浏览过的就是主线图上那一格"),
+    ("0:05-2", "补充格", "这一秒的第 2 个断点，补充图上那一格，逐秒浏览过才有"),
     ("0:17.5", "精确时间", "那一刻屏幕上显示的帧"),
     (
         "0:14..0:16",
@@ -97,14 +97,6 @@ class Box:
     @property
     def size(self) -> tuple[int, int]:
         return self.right - self.left, self.bottom - self.top
-
-
-@dataclass(frozen=True)
-class Kept:
-    """一秒里留下的帧的时间：断点按先后排，主线帧是这一秒的最后一帧。"""
-
-    main_ms: int
-    break_ms: tuple[int, ...]
 
 
 class SpecError(ValueError):
@@ -170,32 +162,38 @@ def pixels(crop: Crop, width: int, height: int) -> Box:
     return Box(left, top, right, bottom)
 
 
-def resolve(spec: Spec, kept: Mapping[int, Kept] | None, duration_ms: int) -> Instant | Span:
-    """换成原视频上的时刻，并核对都在视频里。格子换成那一格那一帧的时间，取那一刻显示的就是它。
-    kept：逐秒浏览留下的帧，没跑过为空，格子编号就无从换算。"""
+def resolve(
+    spec: Spec, breaks: Mapping[int, Sequence[int]] | None, duration_ms: int
+) -> Instant | Span:
+    """换成原视频上的时刻，并核对都在视频里；取那一刻屏幕上的那一帧，就是要的那一格。
+    主线格换成这一秒结束前的最后一刻：那一刻屏幕上的就是这一秒的最后一帧，和逐秒浏览按同一份帧时间
+    留下的主线格是同一帧。补充格换成那个断点的时间。breaks：逐秒浏览量出的每一秒的断点，按先后排；
+    没跑过为空，补充格就无从换算。"""
     match spec:
+        case Cell(second, 0):
+            if second * 1000 >= duration_ms:
+                last = second_id(max(duration_ms - 1, 0) // 1000)
+                raise SpecError(f"{name(spec)}：视频里没有这一秒，只有 0:00 到 {last}")
+            return Instant(min((second + 1) * 1000, duration_ms) - 1)
         case Cell(second, n):
-            if kept is None:
+            if breaks is None:
                 whole = f"{second_id(second)}..{second_id(second + 1)}"
                 raise SpecError(
-                    f"{name(spec)}：格子编号（主线格、补充格）是逐秒浏览 vidoc browse 的产物，"
-                    f"这个视频还没有。这一秒的连续画面写 {whole}，某一刻写精确时间，"
-                    f"如 {timestamp(second * 1000)}"
+                    f"{name(spec)}：补充格的断点是逐秒浏览 vidoc browse 量出来的，这个视频还没有。"
+                    f"这一秒的连续画面写 {whole}"
                 )
-            if second not in kept:
-                last = second_id(max(kept))
+            if second not in breaks:
+                last = second_id(max(breaks))
                 raise SpecError(f"{name(spec)}：视频里没有这一秒，只有 0:00 到 {last}")
-            breaks = kept[second].break_ms
-            if n == 0:
-                return Instant(kept[second].main_ms)
-            if not breaks:
+            here = breaks[second]
+            if not here:
                 raise SpecError(f"{name(spec)}：这一秒没有断点，补充格只在画面变过的秒才有")
-            if n > len(breaks):
+            if n > len(here):
                 have = break_id(second, 1)
-                if len(breaks) > 1:
-                    have += f" 到 {break_id(second, len(breaks))}"
-                raise SpecError(f"{name(spec)}：这一秒只有 {len(breaks)} 个断点（{have}）")
-            return Instant(breaks[n - 1])
+                if len(here) > 1:
+                    have += f" 到 {break_id(second, len(here))}"
+                raise SpecError(f"{name(spec)}：这一秒只有 {len(here)} 个断点（{have}）")
+            return Instant(here[n - 1])
         case Instant(ms):
             if ms > duration_ms:
                 raise SpecError(f"{timestamp(ms)}：超过视频时长 {timestamp(duration_ms)}")

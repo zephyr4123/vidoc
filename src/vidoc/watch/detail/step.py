@@ -5,8 +5,9 @@
 只拆那一段的包（不解码），两者是同一个数。文件名由取到的帧决定（单帧是那一帧的时间，一段时间是
 首尾两帧的时间，--sheet 是这几帧按顺序的时间），裁过的带上像素框：写法不同、取到的帧一样，就是
 同一个文件；名字和版本都一致就直接返回，不再解码（views）。要画的才经 video.shown_at 跳着解，
-解出的帧和算好的时间核对。只取一块时先转正、再裁、再缩。格子编号（0:05、0:05-2）是逐秒浏览的
-产物，跑过它（有 frames.json）才认。它和主线图、补充图一样是缓存，删了再取就回来了。
+解出的帧和算好的时间核对。只取一块时先转正、再裁、再缩。主线格（0:05）是这一秒的最后一帧，不必先
+逐秒浏览，和浏览后主线图上那一格是同一帧、同一个文件；补充格（0:05-2）的断点是逐秒浏览量出来的，
+跑过它（有 frames.json）才认。取出的图和主线图、补充图一样是缓存，删了再取就回来了。
 """
 
 import hashlib
@@ -31,7 +32,6 @@ from vidoc.watch.detail.core import (
     Box,
     Cell,
     Crop,
-    Kept,
     Spec,
     name,
     pixels,
@@ -91,8 +91,8 @@ def run(
     crop：只取画面的这一块，作用于全部写法。sheet：单帧拼成一张，放在最后。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     # 全部核对完再动手：有一个不对，就一个都不取
-    kept = _kept(workdir) if any(isinstance(spec, Cell) for spec in specs) else None
-    targets = [resolve(spec, kept, source.duration_ms) for spec in specs]
+    breaks = _breaks(workdir) if any(isinstance(s, Cell) and s.n for s in specs) else None
+    targets = [resolve(spec, breaks, source.duration_ms) for spec in specs]
     picture = source.picture()
     v = _Video(path, picture.index, picture.rotation, *picture.upright)
     box = pixels(crop, v.width, v.height) if crop else None
@@ -144,13 +144,13 @@ class _Times:
         return video.frame_times(self._v.path, self._v.stream, start_ms, end_ms)
 
 
-def _kept(workdir: Path) -> dict[int, Kept] | None:
-    """逐秒浏览留下的帧，按秒：格子编号换成时间要它。没跑过逐秒浏览为空。"""
+def _breaks(workdir: Path) -> dict[int, tuple[int, ...]] | None:
+    """逐秒浏览量出的每一秒的断点：补充格换成时间要它。没跑过逐秒浏览为空。"""
     path = workdir / frames_contract.FILE
     if not path.exists():
         return None
     frames = contract_io.read(path, frames_contract.Frames)
-    return {s.second: Kept(s.ms, tuple(b.ms for b in s.breaks)) for s in frames.seconds}
+    return {s.second: tuple(b.ms for b in s.breaks) for s in frames.seconds}
 
 
 def _recorded(workdir: Path) -> list[int] | None:

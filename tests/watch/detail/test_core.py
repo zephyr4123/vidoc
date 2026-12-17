@@ -10,7 +10,6 @@ from vidoc.watch.detail.core import (
     Cell,
     Crop,
     Instant,
-    Kept,
     SpecError,
     check_sheet,
     name,
@@ -71,20 +70,36 @@ def test_a_span_is_read_by_the_shared_timeline(text: str, says: str) -> None:
 
 
 # 3 秒的视频：第 0 秒两个断点，第 1 秒没有，第 2 秒一个
-KEPT = {0: Kept(966, (300, 600)), 1: Kept(1_966, ()), 2: Kept(2_966, (2_100,))}
+BREAKS: dict[int, tuple[int, ...]] = {0: (300, 600), 1: (), 2: (2_100,)}
 DURATION = 3_000
 
 
 def test_cells_become_the_time_of_their_frame() -> None:
-    assert resolve(Cell(0, 0), KEPT, DURATION) == Instant(966)
-    assert resolve(Cell(0, 2), KEPT, DURATION) == Instant(600)
-    assert resolve(Cell(2, 1), KEPT, DURATION) == Instant(2_100)
+    assert resolve(Cell(0, 2), BREAKS, DURATION) == Instant(600)
+    assert resolve(Cell(2, 1), BREAKS, DURATION) == Instant(2_100)
+
+
+@pytest.mark.parametrize("breaks", [BREAKS, None])
+def test_a_whole_second_is_the_last_moment_of_that_second(
+    breaks: dict[int, tuple[int, ...]] | None,
+) -> None:
+    """主线格是这一秒的最后一帧：取这一秒结束前最后一刻屏幕上的那一帧，就是逐秒浏览留下的那一帧，
+    浏览没浏览都一样。"""
+    assert resolve(Cell(0, 0), breaks, DURATION) == Instant(999)
+    assert resolve(Cell(2, 0), breaks, 2_500) == Instant(2_499)  # 最后一秒不满，取到片尾
+    with pytest.raises(SpecError, match="0:03：视频里没有这一秒，只有 0:00 到 0:02"):
+        resolve(Cell(3, 0), breaks, DURATION)
+
+
+def test_break_cells_need_the_browse() -> None:
+    with pytest.raises(SpecError, match=r"0:00-1：补充格.*vidoc browse.*0:00\.\.0:01"):
+        resolve(Cell(0, 1), None, DURATION)
 
 
 def test_times_inside_the_video_pass_through() -> None:
-    assert resolve(Instant(0), KEPT, DURATION) == Instant(0)
-    assert resolve(Instant(3_000), KEPT, DURATION) == Instant(3_000)
-    assert resolve(Span(2_500, 3_000), KEPT, DURATION) == Span(2_500, 3_000)
+    assert resolve(Instant(0), BREAKS, DURATION) == Instant(0)
+    assert resolve(Instant(3_000), BREAKS, DURATION) == Instant(3_000)
+    assert resolve(Span(2_500, 3_000), BREAKS, DURATION) == Span(2_500, 3_000)
 
 
 @pytest.mark.parametrize(
@@ -100,7 +115,7 @@ def test_times_inside_the_video_pass_through() -> None:
 )
 def test_specs_outside_the_video_say_what_exists(spec: Cell | Instant | Span, reason: str) -> None:
     with pytest.raises(ValueError) as e:
-        resolve(spec, KEPT, DURATION)
+        resolve(spec, BREAKS, DURATION)
     assert str(e.value).startswith(reason)
 
 

@@ -290,7 +290,7 @@ def _advance(workdir: Path, fp: str, steps: list[Step]) -> None:
 def take(
     video: Path, workdir: Path, specs: list[Spec], crop: Crop | None, sheet: bool
 ) -> list[Taken]:
-    """vidoc frame：从原视频取细节，只要取材。格子编号用现有的逐秒浏览结果，不按默认设置重算，
+    """vidoc frame：从原视频取细节，只要取材。补充格用现有的逐秒浏览结果，不按默认设置重算，
     才和 agent 读过的地图对得上（哪怕当时换过 --budget）。取到的帧一样就是同一个文件，vidoc 没变
     就直接返回；画法只看源码，和其他产物无关。"""
     return detail_step.run(workdir, video, specs, crop, sheet, Views(workdir, code_fingerprint()))

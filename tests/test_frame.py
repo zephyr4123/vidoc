@@ -57,21 +57,38 @@ def test_frame_takes_full_size_frames_without_the_per_second_browse(
     assert not (work / ".state" / "frames.json").exists()
 
 
-def test_cells_are_taken_once_the_video_is_browsed(
+def test_a_whole_second_is_its_last_frame_with_or_without_the_browse(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """格子编号是逐秒浏览的产物：没跑过就停下（退出码 2），说清它从哪来、不经过它怎么取这一秒。"""
-    assert main(["frame", str(plain_mp4), "0:01", "0:01.5"]) == 2
-    err = capsys.readouterr().err
-    assert "0:01：格子编号" in err and "0:01..0:02" in err and "0:01.00" in err
-    assert not (only_video(vidoc_home) / "detail").exists()  # 有一个不对，就一个都不取
+    """0:01 是第 1 秒的最后一帧，视频本身就有，不必先逐秒浏览；浏览过后它就是主线图上那一格，
+    同一帧、同一个文件，直接返回不再解码。"""
+    assert main(["frame", str(plain_mp4), "0:01"]) == 0
+    _, before = _taken(capsys.readouterr().out)["0:01"]
+    drawn = before.stat().st_mtime_ns
+    work = only_video(vidoc_home)
+    assert not (work / ".state" / "frames.json").exists()
 
     assert main(["browse", str(plain_mp4)]) == 0
     assert main(["frame", str(plain_mp4), "0:01"]) == 0
-    work = only_video(vidoc_home)
+    _, after = _taken(capsys.readouterr().out)["0:01"]
+    assert after == before and after.stat().st_mtime_ns == drawn
     second = json.loads((work / ".state/frames.json").read_text(encoding="utf-8"))["seconds"][1]
-    _, path = _taken(capsys.readouterr().out)["0:01"]  # 主线格：第 1 秒的最后一帧
-    assert np.abs(_pixels(path) - _decoded(plain_mp4, second["frame"])).mean() < 4
+    assert after.name == f"t{second['ms']:08d}.jpg"
+    assert np.abs(_pixels(after) - _decoded(plain_mp4, second["frame"])).mean() < 4
+
+
+def test_break_cells_are_taken_once_the_video_is_browsed(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """补充格的断点是逐秒浏览量出来的：没跑过就停下（退出码 2），说清它从哪来、这一秒的连续画面
+    怎么取。"""
+    assert main(["frame", str(plain_mp4), "0:00-1", "0:01.5"]) == 2
+    err = capsys.readouterr().err
+    assert "0:00-1：补充格" in err and "vidoc browse" in err and "0:00..0:01" in err
+    assert not (only_video(vidoc_home) / "detail").exists()  # 有一个不对，就一个都不取
+
+    assert main(["browse", str(plain_mp4)]) == 0
+    assert main(["frame", str(plain_mp4), "0:00-1"]) == 0
 
 
 def test_a_printed_time_written_back_takes_the_same_frame(
@@ -250,12 +267,16 @@ def test_specs_outside_the_video_take_nothing(
     assert not (only_video(vidoc_home) / "detail").exists()  # 有一个不对，就一个都不取
 
 
-def test_frame_keeps_products_made_with_another_budget(plain_mp4: Path, vidoc_home: Path) -> None:
-    """格子编号要和 agent 读过的地图一致：处理过的视频不按默认设置重算。"""
+def test_frame_keeps_products_made_with_another_budget(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """补充格要和 agent 读过的地图一致：处理过的视频不按默认设置重算。预算放大到没有断点，补充格就
+    没有（按默认预算重算就会有）。"""
     assert main(["browse", str(plain_mp4), "--budget", "50000"]) == 0
     state = only_video(vidoc_home) / ".state"
     before = {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
-    assert main(["frame", str(plain_mp4), "0:01"]) == 0
+    assert main(["frame", str(plain_mp4), "0:00-1"]) == 2
+    assert "这一秒没有断点" in capsys.readouterr().err
     after = {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
     assert {p: b for p, b in after.items() if "views" not in p.parts} == before
 
