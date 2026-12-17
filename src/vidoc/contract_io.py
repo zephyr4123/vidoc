@@ -17,7 +17,7 @@ def write[M: BaseModel](path: Path, model: M) -> None:
 
 
 def write_text(path: Path, text: str) -> None:
-    # 先写临时文件再改名，中断时不会留下半截文件被下游误读；临时文件名带进程号：prepare 和
+    # 先写临时文件再改名，中断时不会留下半截文件被下游误读；临时文件名带进程号：browse 和
     # audio 同时跑时都会写取材结果，共用一个临时文件会互相截断、改名时找不到文件
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")

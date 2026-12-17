@@ -52,7 +52,8 @@ vidoc uninstall --yes      # 卸载：删掉整个 ~/.vidoc/（连同密钥）�
 ## 使用
 
 ```bash
-vidoc prepare 视频.mp4     # 处理视频，打印给 AI 的地图 README.md 的路径
+vidoc info 视频.mp4        # 基本信息：时长、画面、编码、音轨、字幕
+vidoc browse 视频.mp4      # 逐秒浏览：主线图、补充图，打印给 AI 的地图 README.md 的路径
 vidoc frame 视频.mp4 0:05 0:05-2 0:17.5 0:14..0:16
                            # 取原画面：主线格、补充格、精确时间、一段时间的连续帧（最多 30 帧拼一张）
 vidoc frame 视频.mp4 0:36..0:39 --crop 0.2,0.37,0.91,0.85
@@ -76,11 +77,11 @@ vidoc rm <名字>            # 删掉一个视频的产物（名字见 vidoc lis
 vidoc clean --yes          # 删掉全部视频的产物
 ```
 
-- 交给 AI 时，让它先读 `vidoc prepare` 打印出的 `README.md`；没装 skill 的 agent 也能顺着地图开头那一行找到读法。
+- 交给 AI 时，让它先读 `vidoc browse` 打印出的 `README.md`；没装 skill 的 agent 也能顺着地图开头那一行找到读法。
 - `--budget` 调断点预算，默认 3000；越小留的帧越多、越贵。
 - 同一个视频（按内容认，改名也认得）再跑一次时，输入、参数和代码都没变的步骤会跳过。
 
-接受本地视频文件，FFmpeg 能解出画面就行：MP4、MOV、MKV、WebM、AVI、GIF 等，不用转格式。音频文件（MP3、WAV、M4A、FLAC 等）没有画面，用 `vidoc audio` 看声音，不跑 prepare。网络视频请先自己下载。
+接受本地视频文件，FFmpeg 能解出画面就行：MP4、MOV、MKV、WebM、AVI、GIF 等，不用转格式。音频文件（MP3、WAV、M4A、FLAC 等）没有画面，用 `vidoc audio` 看声音，不跑 browse。网络视频请先自己下载。
 
 ## 开发
 

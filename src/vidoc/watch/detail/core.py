@@ -178,7 +178,7 @@ def resolve(spec: Spec, kept: Mapping[int, Kept] | None, duration_ms: int) -> In
             if kept is None:
                 whole = f"{second_id(second)}..{second_id(second + 1)}"
                 raise SpecError(
-                    f"{name(spec)}：格子编号（主线格、补充格）是逐秒浏览 vidoc prepare 的产物，"
+                    f"{name(spec)}：格子编号（主线格、补充格）是逐秒浏览 vidoc browse 的产物，"
                     f"这个视频还没有。这一秒的连续画面写 {whole}，某一刻写精确时间，"
                     f"如 {timestamp(second * 1000)}"
                 )

@@ -52,7 +52,7 @@ def test_each_minute_gets_a_chart_and_a_table(work: Path) -> None:
     assert list(rows) == ["0:00", "0:01", "0:02"]
     peaks = {k: int(v[1]) for k, v in rows.items()}
     assert peaks["0:02"] > peaks["0:01"] > peaks["0:00"]
-    assert "转写：未做。画面变化：未取（先跑 vidoc prepare）。" in table
+    assert "转写：未做。画面变化：未取（先跑 vidoc browse）。" in table
     assert "节拍候选：不到 10 秒，不估。" in table
     assert audio.tempo is None  # 全片也不到 10 秒
     assert (work / minute.chart).stat().st_size > 0

@@ -1,6 +1,16 @@
 from dataclasses import replace
 
-from vidoc.watch.index.core import ExtraSheet, MainSheet, Picture, Subtitle, Track, Video, render
+from vidoc.watch.index.core import (
+    ExtraSheet,
+    MainSheet,
+    Picture,
+    Screen,
+    Subtitle,
+    Track,
+    Video,
+    facts,
+    render,
+)
 
 H264 = Picture(
     codec="h264",
@@ -25,12 +35,9 @@ VIDEO = Video(
     name="demo.mp4",
     path="/videos/demo.mp4",
     duration_ms=75_400,
-    width=1080,
-    height=1920,
-    fps=60.0,
     size_bytes=44_040_192,
     container="MP4",
-    picture=H264,
+    screen=Screen(1080, 1920, 60.0, H264),
     tracks=(AAC,),
     used=0,
     subtitles=(),
@@ -95,7 +102,7 @@ def test_map_header_states_the_video_and_sheet_counts() -> None:
 
 
 def test_orientation_and_silence_are_named_plainly() -> None:
-    wide = replace(VIDEO, width=1920, height=1080, fps=29.97, tracks=(), used=None)
+    wide = replace(VIDEO, screen=Screen(1920, 1080, 29.97, H264), tracks=(), used=None)
     text = render(wide, [MainSheet("main/m0000-p1.jpg", ("0:00",))], [], BASE, GUIDE)
     assert "1920×1080 横屏 · 29.97 帧/秒" in text
     assert "音轨：无" in text.splitlines()
@@ -115,18 +122,22 @@ def test_a_rate_that_rounds_to_1000_kbps_is_written_in_mbps() -> None:
     """取三位有效数字后到了 1000 kbps，就写成 1 Mbps，不写成科学计数法。"""
     for rate, shown in [(999_499, "999 kbps"), (999_600, "1 Mbps")]:
         text = render(
-            replace(VIDEO, picture=replace(H264, bit_rate=rate)), MAINS, EXTRAS, BASE, GUIDE
+            replace(VIDEO, screen=Screen(1080, 1920, 60.0, replace(H264, bit_rate=rate))),
+            MAINS,
+            EXTRAS,
+            BASE,
+            GUIDE,
         )
         assert f"（8 位，全范围） · {shown}" in text
 
 
 def test_hdr_is_named_by_its_transfer() -> None:
     hlg = Picture("hevc", "Main 10", "yuv420p10le", 10, "limited", "BT2020", "ARIB_STD_B67", None)
-    text = render(replace(VIDEO, picture=hlg), MAINS, EXTRAS, BASE, GUIDE)
+    text = render(replace(VIDEO, screen=Screen(1080, 1920, 60.0, hlg)), MAINS, EXTRAS, BASE, GUIDE)
     assert "画面：hevc Main 10 · yuv420p10le（10 位，有限范围） · 色域 BT2020 · HDR（HLG）" in text
     pq = replace(hlg, transfer="SMPTE2084", color_range=None)
     assert "yuv420p10le（10 位） · 色域 BT2020 · HDR（PQ）" in render(
-        replace(VIDEO, picture=pq), MAINS, EXTRAS, BASE, GUIDE
+        replace(VIDEO, screen=Screen(1080, 1920, 60.0, pq)), MAINS, EXTRAS, BASE, GUIDE
     )
 
 
@@ -185,12 +196,9 @@ def test_map_holds_only_facts_of_its_own_video() -> None:
             name="talk.mkv",
             path="/elsewhere/talk.mkv",
             duration_ms=9_000,
-            width=1280,
-            height=720,
-            fps=25.0,
             size_bytes=1_048_576,
             container="Matroska / WebM",
-            picture=VP9,
+            screen=Screen(1280, 720, 25.0, VP9),
             tracks=(),
             used=None,
             subtitles=(),
@@ -203,3 +211,12 @@ def test_map_holds_only_facts_of_its_own_video() -> None:
     scaffold = {"", "| 主线图 | 覆盖 | 有补充图的秒 |", "|---|---|---|"}
     shared = set(render(VIDEO, MAINS, EXTRAS, BASE, GUIDE).splitlines()) & set(other.splitlines())
     assert shared - scaffold == {f"这是 vidoc 生成的视频地图，读法见 `{GUIDE}`。"}
+
+
+def test_an_audio_file_has_the_same_facts_without_a_picture() -> None:
+    """音频文件没有画面：时长后面写明，其余（文件、音轨）照样写。"""
+    lines = facts(replace(VIDEO, name="song.mp3", container="MP3", screen=None))
+    assert lines[0] == "1:15.40 · 没有画面（音频文件）"
+    assert lines[1].startswith("文件：MP3 · 44.0 MB")
+    assert not any(line.startswith("画面：") for line in lines)
+    assert "音轨：aac LC · 48 kHz 立体声 · 317 kbps" in lines

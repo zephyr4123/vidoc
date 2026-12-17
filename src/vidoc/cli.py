@@ -53,11 +53,20 @@ def main(argv: list[str] | None = None) -> int:
         "AI agent 怎么用：运行命令 vidoc skill。",
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, help_text in [
-        ("prepare", "处理一个视频：产出主线图、补充图和给 AI 的地图 README.md"),
-        ("replay", "在 prepare 之上，把 AI 看到的格子拼回视频，和原视频并排对比（验证用）"),
+    inf = sub.add_parser(
+        "info", help="文件的基本信息：时长、画面、编码、全部音轨、内嵌字幕；只读文件头，不解码"
+    )
+    inf.add_argument("video", type=Path, help="本地视频文件或音频文件")
+    inf.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
+    for name, aliases, help_text in [
+        (
+            "browse",
+            ["prepare"],  # 旧名，留一个周期
+            "逐秒浏览一个视频：每秒一格的主线图、一秒里有变化的另出补充图，加一份地图 README.md",
+        ),
+        ("replay", [], "在 browse 之上，把 AI 看到的格子拼回视频，和原视频并排对比（验证用）"),
     ]:
-        p = sub.add_parser(name, help=help_text)
+        p = sub.add_parser(name, aliases=aliases, help=help_text)
         p.add_argument(
             "video",
             type=Path,
@@ -77,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         epilog="WHAT 的写法（可以写多个）：\n"
         + "\n".join(f"  {example:<12}{name}：{what}" for example, name, what in WAYS),
     )
-    fr.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；不必先 prepare")
+    fr.add_argument("video", type=Path, help="本地视频文件；不必先 browse")
     fr.add_argument("what", nargs="+", metavar="WHAT", help="取什么，写法见下")
     fr.add_argument("--crop", metavar="左,上,右,下", help=CROP_HELP)
     fr.add_argument("--sheet", action="store_true", help=SHEET_HELP)
@@ -88,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     au.add_argument(
         "video", type=Path,
-        help="本地视频文件（不必先 prepare），或音频文件：MP3、WAV、M4A、FLAC 等，能解出声音就行",
+        help="本地视频文件（不必先 browse），或音频文件：MP3、WAV、M4A、FLAC 等，能解出声音就行",
     )  # fmt: skip
     au.add_argument(
         "spans", nargs="*", metavar="起..止",
@@ -141,7 +150,9 @@ def main(argv: list[str] | None = None) -> int:
     root = workspace.home()
     try:
         match args.command:
-            case "prepare" | "replay":
+            case "info":
+                return _info(root, args.video, args.verbose)
+            case "browse" | "prepare" | "replay":
                 return _process(root, args.video, args.budget, args.command, args.verbose)
             case "frame":
                 return _frame(root, args.video, args.what, args.crop, args.sheet, args.verbose)
@@ -181,10 +192,23 @@ class _Stop(Exception):
         self.code = code
 
 
+def _info(root: Path, video: Path, verbose: bool) -> int:
+    _logging(verbose)
+    video, fp, workdir = _open(root, video)
+    with _products(workdir):
+        with _checked(workdir):
+            pipeline.probe(video, fp, workdir, picture=False)
+        facts = pipeline.facts(workdir)
+    print(video)
+    for line in facts:
+        print(line)
+    return 0
+
+
 def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) -> int:
     _logging(verbose)
     video, fp, workdir = _open(root, video)
-    until = "index" if command == "prepare" else "replay"
+    until = "replay" if command == "replay" else "index"
     with _products(workdir):
         with _checked(workdir):
             pipeline.run(video, fp, workdir, budget, until, workspace.guide(root))
@@ -192,6 +216,8 @@ def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) 
         print(f"给 AI 的入口：{workdir / index_contract.FILE}")
         if until == "replay":
             _summarize(workdir)
+    if command == "prepare":
+        print("提醒：prepare 已改名 browse，旧名以后去掉")
     return 0
 
 
@@ -449,7 +475,7 @@ def _describe(video_dir: Path, size: int) -> list[str]:
             f"音频文件：看声音用 vidoc audio {source.path}",
         ]
     readme = video_dir / index_contract.FILE
-    status = f"地图：{readme}" if readme.exists() else f"未完成：重跑 vidoc prepare {source.path}"
+    status = f"地图：{readme}" if readme.exists() else f"未完成：重跑 vidoc browse {source.path}"
     return [f"原视频：{source.path}", " · ".join(facts), status]
 
 

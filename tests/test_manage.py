@@ -9,14 +9,14 @@ from tests.conftest import only_video, put_key
 from vidoc.cli import main
 
 
-def test_prepare_puts_everything_under_vidoc_home_and_nothing_in_cwd(
+def test_browse_puts_everything_under_vidoc_home_and_nothing_in_cwd(
     plain_mp4: Path, vidoc_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:  # fmt: skip
     cwd = tmp_path / "some-project"
     cwd.mkdir()
     monkeypatch.chdir(cwd)
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     assert list(cwd.iterdir()) == []
     assert sorted(p.name for p in vidoc_home.iterdir()) == ["videos"]
     work = only_video(vidoc_home)
@@ -25,17 +25,17 @@ def test_prepare_puts_everything_under_vidoc_home_and_nothing_in_cwd(
 
 
 def test_renamed_copy_reuses_the_same_video_dir(plain_mp4: Path, vidoc_home: Path) -> None:
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
     copy = shutil.copy(plain_mp4, plain_mp4.with_name("改名了.mp4"))
-    assert main(["prepare", str(copy)]) == 0
+    assert main(["browse", str(copy)]) == 0
     assert only_video(vidoc_home) == work
 
 
 def test_list_shows_each_video_with_its_map(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
     capsys.readouterr()
     assert main(["list"]) == 0
@@ -58,7 +58,7 @@ def test_list_on_empty_home_says_so_and_creates_nothing(
 def test_rm_removes_named_video_and_refuses_unknown_names(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
     assert main(["rm", "没有这个", work.name]) == 1
     assert work.exists(), "有一个名字不对就一个都不删"
@@ -71,7 +71,7 @@ def test_rm_removes_named_video_and_refuses_unknown_names(
 def test_clean_needs_yes(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
     capsys.readouterr()
     assert main(["clean"]) == 1
@@ -84,9 +84,9 @@ def test_clean_needs_yes(
 def test_clearing_products_never_touches_the_keys(plain_mp4: Path, vidoc_home: Path) -> None:
     """密钥和产物都在 ~/.vidoc/ 里：清产物（rm、clean）不能把密钥一起删了。"""
     key = put_key(vidoc_home / "keys")
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     assert main(["rm", only_video(vidoc_home).name]) == 0
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     assert main(["clean", "--yes"]) == 0
     assert key.read_text(encoding="utf-8") == "VOLC_SPEECH_API_KEY=test-key-123\n"
     assert key.stat().st_mode & 0o777 == 0o600
@@ -97,8 +97,8 @@ def test_bad_input_leaves_no_video_dir(
 ) -> None:
     bad = tmp_path / "x.mp4"
     bad.write_text("不是视频")
-    assert main(["prepare", str(bad)]) == 2
+    assert main(["browse", str(bad)]) == 2
     assert "不是 FFmpeg 能读的视频或音频文件" in capsys.readouterr().err
     assert list((vidoc_home / "videos").iterdir()) == []
-    assert main(["prepare", str(tmp_path / "没有这个文件.mp4")]) == 2
+    assert main(["browse", str(tmp_path / "没有这个文件.mp4")]) == 2
     assert "找不到" in capsys.readouterr().err

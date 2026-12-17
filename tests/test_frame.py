@@ -65,7 +65,7 @@ def test_cells_are_taken_once_the_video_is_browsed(
     assert "0:01：格子编号" in err and "0:01..0:02" in err and "0:01.00" in err
     assert not (only_video(vidoc_home) / "detail").exists()  # 有一个不对，就一个都不取
 
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     assert main(["frame", str(plain_mp4), "0:01"]) == 0
     work = only_video(vidoc_home)
     second = json.loads((work / ".state/frames.json").read_text(encoding="utf-8"))["seconds"][1]
@@ -77,7 +77,7 @@ def test_a_printed_time_written_back_takes_the_same_frame(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """打印出的时间原样写回，取到的是同一帧：30 帧/秒的帧不落在 10 毫秒上，不能截掉。"""
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     assert main(["frame", str(plain_mp4), "0:00"]) == 0
     desc, path = _taken(capsys.readouterr().out)["0:00"]
     assert desc == "0:00.967"  # 第 0 秒的最后一帧：第 29 帧，29/30 秒
@@ -177,7 +177,7 @@ def test_sheet_puts_the_single_frames_into_one_image(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """散在各处的几个时刻一次看完：按写的顺序拼成一张；一段时间照旧各成一张。"""
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     args = ["frame", str(plain_mp4), "0:00.5", "0:01", "0:02.25", "0:00..0:01", "--sheet"]
     for _ in range(2):  # 同样一组时刻再取一次，覆盖同一个文件
         assert main(args) == 0
@@ -200,7 +200,7 @@ def test_sheet_puts_the_single_frames_into_one_image(
 def test_a_cropped_sheet_keeps_cells_at_the_cropped_size(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     args = ["frame", str(plain_mp4), "0:00.5", "0:01", "--sheet", "--crop", "0.25,0.5,0.75,1"]
     assert main(args) == 0
     desc, path = _taken(capsys.readouterr().out)["0:00.5 0:01"]
@@ -243,7 +243,7 @@ def test_unreadable_specs_fail_before_any_work(
 def test_specs_outside_the_video_take_nothing(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str], spec: str, reason: str
 ) -> None:
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     assert main(["frame", str(plain_mp4), "0:01", spec]) == 2
     assert reason in capsys.readouterr().err
     assert not (only_video(vidoc_home) / "detail").exists()  # 有一个不对，就一个都不取
@@ -251,7 +251,7 @@ def test_specs_outside_the_video_take_nothing(
 
 def test_frame_keeps_products_made_with_another_budget(plain_mp4: Path, vidoc_home: Path) -> None:
     """格子编号要和 agent 读过的地图一致：处理过的视频不按默认设置重算。"""
-    assert main(["prepare", str(plain_mp4), "--budget", "50000"]) == 0
+    assert main(["browse", str(plain_mp4), "--budget", "50000"]) == 0
     state = only_video(vidoc_home) / ".state"
     before = {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
     assert main(["frame", str(plain_mp4), "0:01"]) == 0
@@ -268,7 +268,7 @@ def test_spans_are_the_same_with_or_without_the_recorded_frame_times(
     work = only_video(vidoc_home)
     unbrowsed = _taken(capsys.readouterr().out)["0:00.4..0:02.6"]
     first = unbrowsed[1].read_bytes()
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     assert main(args) == 0
     browsed = _taken(capsys.readouterr().out)["0:00.4..0:02.6"]
     assert browsed == unbrowsed and browsed[1].read_bytes() == first
@@ -278,7 +278,7 @@ def test_spans_are_the_same_with_or_without_the_recorded_frame_times(
 
 
 def test_taking_the_same_thing_again_does_not_pile_up(plain_mp4: Path, vidoc_home: Path) -> None:
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     for _ in range(2):
         assert main(["frame", str(plain_mp4), "0:01", "0:01.0", "0:00..0:01"]) == 0
     detail = only_video(vidoc_home) / "detail"
@@ -296,7 +296,7 @@ def test_map_names_the_original_video_and_points_to_the_guide(
     path = make_video(
         "my clip.mp4", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=10:duration=1"
     )
-    assert main(["prepare", str(path)]) == 0
+    assert main(["browse", str(path)]) == 0
     readme = (only_video(vidoc_home) / "README.md").read_text(encoding="utf-8")
     assert f"原视频：`{path.resolve()}`" in readme
     assert f"读法见 `{vidoc_home / 'skill' / 'SKILL.md'}`" in readme

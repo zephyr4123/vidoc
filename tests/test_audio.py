@@ -1,4 +1,4 @@
-"""端到端：vidoc audio 按需看声音。prepare 不碰声音；音轨、每分钟的图和表、放大的一段、
+"""端到端：vidoc audio 按需看声音。browse 不碰声音；音轨、每分钟的图和表、放大的一段、
 可选的转写，都在同一条时间轴上。
 
 识别用 conftest 的 FakeWhisper（不联网、不下模型）和 FakeDoubao（本机的假服务，不连真服务）；
@@ -22,10 +22,10 @@ from vidoc.split.speech.core import Line
 from vidoc.split.speech.impl import doubao
 
 
-def test_prepare_leaves_sound_alone(
+def test_browse_leaves_sound_alone(
     plain_mp4: Path, vidoc_home: Path, fake_whisper: FakeWhisper
 ) -> None:
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
     assert not (work / "audio").exists()
     assert fake_whisper.models_asked == 0
@@ -40,7 +40,7 @@ def test_audio_charts_each_minute_without_making_the_map(
     fake_whisper: FakeWhisper,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """只看声音不必先拆画面：取材之后直接导出音轨、画图。之后再 prepare，取材的结果共用。"""
+    """只看声音不必先拆画面：取材之后直接导出音轨、画图。之后再 browse，取材的结果共用。"""
     assert main(["audio", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
     assert not (work / "README.md").exists() and not (work / "main").exists()
@@ -54,11 +54,11 @@ def test_audio_charts_each_minute_without_making_the_map(
     assert re.search(loudness, out, re.MULTILINE), out
     assert "\n转写：未做（要转写整片，加 --speech、不写时间段）\n" in out
     assert "\n全片节拍候选：不到 10 秒，不估。\n" in out
-    assert "\n画面变化：未取（先跑 vidoc prepare）\n" in out
+    assert "\n画面变化：未取（先跑 vidoc browse）\n" in out
     assert fake_whisper.models_asked == 0
     table = (audio / "m0000.md").read_text(encoding="utf-8")
     assert table.startswith("# 第 0 分钟的声音（0:00–0:02）\n")
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     assert (work / "README.md").exists() and (audio / "m0000.md").exists()
     # 取过帧，再看声音时画面变化叠进图表：取帧的结果是声音图表的输入，变了就重画
     capsys.readouterr()
@@ -100,7 +100,7 @@ def test_a_moved_video_is_heard_from_where_it_is_now(
     tone = "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=30:duration=2"
     video = make_video("a.mp4", *tone, "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac")  # fmt: skip
-    assert main(["prepare", str(video)]) == 0
+    assert main(["browse", str(video)]) == 0
     moved = tmp_path / "moved.mp4"
     video.rename(moved)
     make_video("a.mp4", *tone, "-f", "lavfi", "-i", "anullsrc=d=2",
@@ -339,18 +339,28 @@ def test_an_audio_file_is_heard_on_its_own_clock(
         assert w.getnframes() == 3 * 22050
 
 
+def test_info_on_an_audio_file_says_it_has_no_picture(
+    song_mp3: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["info", str(song_mp3)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert re.fullmatch(r"0:03\.\d+ · 没有画面（音频文件）", lines[1]), lines
+    assert lines[2].startswith("文件：MP2/3 (MPEG audio layer 2/3) · ")
+    assert not any(line.startswith("画面：") for line in lines)
+
+
 def test_commands_that_need_a_picture_point_an_audio_file_to_vidoc_audio(
     song_mp3: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """音频文件没有画面可拆：prepare、frame 停下（退出码 2），指向 vidoc audio，不留下产物目录。"""
-    for command in (["prepare", str(song_mp3)], ["frame", str(song_mp3), "0:01"]):
+    """音频文件没有画面可拆：browse、frame 停下（退出码 2），指向 vidoc audio，不留下产物目录。"""
+    for command in (["browse", str(song_mp3)], ["frame", str(song_mp3), "0:01"]):
         assert main(command) == 2
         err = capsys.readouterr().err
         assert "没有画面" in err and "vidoc audio" in err, err
         assert not (vidoc_home / "videos").exists() or not any((vidoc_home / "videos").iterdir())
     # 先看过声音的，取材的结果留着给 vidoc audio 用
     assert main(["audio", str(song_mp3)]) == 0
-    assert main(["prepare", str(song_mp3)]) == 2
+    assert main(["browse", str(song_mp3)]) == 2
     assert (only_video(vidoc_home) / "audio" / "track.wav").exists()
     capsys.readouterr()
     assert main(["list"]) == 0

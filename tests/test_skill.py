@@ -44,7 +44,7 @@ def test_guide_opens_with_the_skill_header_every_client_reads() -> None:
 
 def test_every_command_the_guide_names_exists() -> None:
     named = set(re.findall(r"`vidoc ([a-z]+)", GUIDE))
-    assert {"prepare", "frame", "audio", "list", "rm", "clean"} <= named
+    assert {"browse", "frame", "audio", "list", "rm", "clean"} <= named
     for command in named:
         with pytest.raises(SystemExit) as e:
             main([command, "--help"])

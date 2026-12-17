@@ -83,7 +83,7 @@ def test_flash_becomes_a_break_of_its_second_and_replays(flash_mp4: Path, vidoc_
 
 def test_every_frame_s_new_information_is_kept(flash_mp4: Path, vidoc_home: Path) -> None:
     """取帧逐帧量的新增信息存下来（声音图表拿它画画面变化）：画面开始变的那一帧冒尖。"""
-    assert main(["prepare", str(flash_mp4)]) == 0
+    assert main(["browse", str(flash_mp4)]) == 0
     work = only_video(vidoc_home)
     curve = _internal(work, "info.json")
     assert len(curve["ms"]) == len(curve["info"]) == _internal(work, "frames.json")["frame_count"]
@@ -98,7 +98,7 @@ def test_video_dir_holds_only_the_map_the_sheets_and_internals(
     flash_mp4: Path, vidoc_home: Path
 ) -> None:
     """最上层只有给 AI 的东西：地图、主线图、补充图；程序自用的都在 .state/，不存帧原图。"""
-    assert main(["prepare", str(flash_mp4)]) == 0
+    assert main(["browse", str(flash_mp4)]) == 0
     work = only_video(vidoc_home)
     assert sorted(p.name for p in work.iterdir()) == [".state", "README.md", "extra", "main"]
     internal = sorted(p.name for p in (work / ".state").iterdir())
@@ -137,7 +137,7 @@ def test_portrait_minute_spreads_over_pages_of_200px_cells(
         "tall.mp4", "-f", "lavfi", "-i", "testsrc2=size=180x320:rate=5:duration=20",
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
     )  # fmt: skip
-    assert main(["prepare", str(video)]) == 0
+    assert main(["browse", str(video)]) == 0
     work = only_video(vidoc_home)
     sheets = _internal(work, "sheets.json")
     mains = sheets["main"]
@@ -159,7 +159,7 @@ def test_cells_show_their_frames_and_labels_do_not_cover_them(
 
     只比亮度：彩色测试图的色度在 JPEG 下误差本来就大，白字黑底的标签主要体现在亮度上。
     """
-    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["browse", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
     sheets = _internal(work, "sheets.json")
     for sheet in sheets["main"] + sheets["extra"]:
@@ -174,15 +174,15 @@ def test_cells_show_their_frames_and_labels_do_not_cover_them(
 def test_rerun_skips_unchanged_steps_and_budget_reruns_frames(
     flash_mp4: Path, vidoc_home: Path
 ) -> None:
-    assert main(["prepare", str(flash_mp4)]) == 0
+    assert main(["browse", str(flash_mp4)]) == 0
     work = only_video(vidoc_home)
     outputs = (".state/source.json", ".state/frames.json", ".state/sheets.json", "README.md")
     mtimes = {f: (work / f).stat().st_mtime_ns for f in outputs}
 
-    assert main(["prepare", str(flash_mp4)]) == 0
+    assert main(["browse", str(flash_mp4)]) == 0
     assert {f: (work / f).stat().st_mtime_ns for f in outputs} == mtimes
 
-    assert main(["prepare", str(flash_mp4), "--budget", "999999"]) == 0
+    assert main(["browse", str(flash_mp4), "--budget", "999999"]) == 0
     after = {f: (work / f).stat().st_mtime_ns for f in outputs}
     assert after[".state/source.json"] == mtimes[".state/source.json"]
     assert all(after[f] != mtimes[f] for f in outputs[1:])
@@ -196,12 +196,12 @@ def test_code_change_reruns_every_step(
     flash_mp4: Path, vidoc_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """实现名没变、代码变了，也必须重跑：否则改完代码看到的还是旧产物。"""
-    assert main(["prepare", str(flash_mp4)]) == 0
+    assert main(["browse", str(flash_mp4)]) == 0
     work = only_video(vidoc_home)
     outputs = (".state/source.json", ".state/frames.json", ".state/sheets.json", "README.md")
     mtimes = {f: (work / f).stat().st_mtime_ns for f in outputs}
     monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "改过的代码")
-    assert main(["prepare", str(flash_mp4)]) == 0
+    assert main(["browse", str(flash_mp4)]) == 0
     assert all((work / f).stat().st_mtime_ns != mtimes[f] for f in outputs)
 
 
@@ -219,7 +219,7 @@ def test_rotated_video_is_turned_upright(
          str(expected_png)],
         check=True,
     )  # fmt: skip
-    assert main(["prepare", str(rotated)]) == 0
+    assert main(["browse", str(rotated)]) == 0
     work = only_video(vidoc_home)
     frames = _internal(work, "frames.json")
     assert (frames["width"], frames["height"]) == (180, 320)
@@ -233,12 +233,35 @@ def test_rotated_video_is_turned_upright(
 
 
 @pytest.mark.parametrize("name", ["clip.mov", "clip.gif"])
-def test_prepare_takes_any_decodable_local_file(
+def test_browse_takes_any_decodable_local_file(
     make_video: MakeVideo, vidoc_home: Path, name: str
 ) -> None:
     """iPhone 默认录 MOV、网上常见 GIF：不转格式，直接跑完全流程。"""
     path = make_video(name, "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=15:duration=2")
-    assert main(["prepare", str(path)]) == 0
+    assert main(["browse", str(path)]) == 0
     work = only_video(vidoc_home)
     assert (work / "main" / "m0000-p1.jpg").is_file()
     assert str(path.resolve()) in (work / "README.md").read_text(encoding="utf-8")
+
+
+def test_info_reads_only_the_file_and_matches_the_map(
+    flash_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """基本信息只要取材：不拆画面、不出地图；和之后 browse 出的地图开头是同一份。"""
+    assert main(["info", str(flash_mp4)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    work = only_video(vidoc_home)
+    assert out[0] == str(flash_mp4.resolve())
+    assert out[1] == "0:04.00 · 320×240 横屏 · 30 帧/秒"
+    assert sorted(p.name for p in work.iterdir()) == [".state"]
+    assert main(["browse", str(flash_mp4)]) == 0
+    readme = (work / "README.md").read_text(encoding="utf-8").splitlines()
+    assert [line for line in out[1:] if line not in readme] == []
+
+
+def test_the_old_name_prepare_still_browses_and_says_it_was_renamed(
+    flash_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["prepare", str(flash_mp4)]) == 0
+    assert "提醒：prepare 已改名 browse，旧名以后去掉" in capsys.readouterr().out
+    assert (only_video(vidoc_home) / "README.md").is_file()

@@ -1,7 +1,8 @@
 """步骤顺序（写死）与增量判断：输入指纹、参数、实现、代码都没变的步骤直接跳过。
 
-每条命令都从取材出发。两条链：prepare 是画面到地图；声音（vidoc audio）按需跑，不进地图。音频文件
-只走声音这条。看细节（vidoc frame）和放大一段声音不在链里：agent 按需取，只要取材，也经这里调用。
+每条命令都从取材出发。两条链：逐秒浏览（vidoc browse）是画面到地图；声音（vidoc audio）按需跑，
+不进地图。音频文件只走声音这条。看细节（vidoc frame）和放大一段声音不在链里：agent 按需取，
+只要取材，也经这里调用。
 """
 
 import functools
@@ -71,6 +72,11 @@ def probe(video: Path, fp: str, workdir: Path, *, picture: bool) -> probe_contra
     return source
 
 
+def facts(workdir: Path) -> list[str]:
+    """基本信息（vidoc info）：和地图开头同一份，只要取材。"""
+    return index_step.facts(workdir)
+
+
 def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path) -> None:
     """把 video 的画面处理到 until 这一步，产物写进 workdir；guide 是 agent 的读法（skill），地图
     开头指向它。音频文件没有画面可拆，取材之后停下。"""
@@ -123,7 +129,7 @@ def listen(
 
     转写只在给了 ask 时跑，用它选的引擎和语言（supplies 是引擎要用的模型、密钥在哪）；转写过的
     就记下，之后不加 --speech 也叠在图表上，不重新识别，模型、密钥不在也照常出图。换了引擎或语言
-    就重转写。取过帧（vidoc prepare）就把画面变化也叠上；不为它先拆画面。"""
+    就重转写。取过帧（vidoc browse）就把画面变化也叠上；不为它先拆画面。"""
     with_speech = ask is not None or (workdir / speech_contract.FILE).exists()
     with_picture = (workdir / frames_contract.INFO_FILE).exists()
     steps = [

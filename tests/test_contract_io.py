@@ -9,7 +9,7 @@ from vidoc import contract_io
 def test_two_processes_writing_the_same_file_do_not_trip_each_other(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """prepare 和 audio 同时跑，两个进程都会写取材结果。一个写好临时文件、还没改名时，另一个
+    """browse 和 audio 同时跑，两个进程都会写取材结果。一个写好临时文件、还没改名时，另一个
     完整写了一遍：两边都不能出错，也不能让读的人读到写了一半的文件，临时文件不留下。"""
     path = tmp_path / "source.json"
     real_replace = os.replace

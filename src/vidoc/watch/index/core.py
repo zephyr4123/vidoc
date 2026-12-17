@@ -51,16 +51,24 @@ class Subtitle:
 
 
 @dataclass(frozen=True)
+class Screen:
+    """画面：转正后的宽高、平均帧率和编码。"""
+
+    width: int
+    height: int
+    fps: float
+    picture: Picture
+
+
+@dataclass(frozen=True)
 class Video:
     name: str
     path: str
     duration_ms: int
-    width: int
-    height: int
-    fps: float
     size_bytes: int
     container: str
-    picture: Picture
+    # 音频文件没有画面
+    screen: Screen | None
     tracks: tuple[Track, ...]
     # vidoc 用的是 tracks 里的第几条（从 0 数）；没有音轨为空
     used: int | None
@@ -96,14 +104,7 @@ def render(
         "",
         f"原视频：`{video.path}`",
         "",
-        f"{timestamp(video.duration_ms)} · {video.width}×{video.height} {_orientation(video)}"
-        f" · {video.fps:g} 帧/秒",
-        # 大小和码率同一个十进制口径，拿这一行的数验算对得上
-        f"文件：{video.container} · {video.size_bytes / 1_000_000:.1f} MB"
-        f" · 平均 {_bits(video.size_bytes * 8_000 // video.duration_ms)}",
-        f"画面：{_picture(video.picture)}",
-        _tracks(video.tracks, video.used),
-        *_subtitles(video.subtitles),
+        *facts(video),
         "",
         f"主线图 {len(mains)} 张；补充图 {len(extras)} 张",
         "",
@@ -117,6 +118,26 @@ def render(
             f"{' · '.join(_runs(page.seconds, extra_by_second)) or '—'} |"
         )
     return "\n".join(lines) + "\n"
+
+
+def facts(video: Video) -> list[str]:
+    """基本信息，一样一行：时长和画面、文件、编码、全部音轨、内嵌字幕。
+    地图开头和 vidoc info 用同一份。"""
+    shape = video.screen
+    overview = timestamp(video.duration_ms) + (
+        " · 没有画面（音频文件）"
+        if shape is None
+        else f" · {shape.width}×{shape.height} {_orientation(shape)} · {shape.fps:g} 帧/秒"
+    )
+    return [
+        overview,
+        # 大小和码率同一个十进制口径，拿这一行的数验算对得上
+        f"文件：{video.container} · {video.size_bytes / 1_000_000:.1f} MB"
+        f" · 平均 {_bits(video.size_bytes * 8_000 // video.duration_ms)}",
+        *([f"画面：{_picture(shape.picture)}"] if shape else []),
+        _tracks(video.tracks, video.used),
+        *_subtitles(video.subtitles),
+    ]
 
 
 def _runs(seconds: tuple[str, ...], extra_by_second: Mapping[str, ExtraSheet]) -> list[str]:
@@ -199,7 +220,7 @@ def _bits(per_second: int) -> str:
     return f"{per_second / 1_000:.3g} kbps"
 
 
-def _orientation(video: Video) -> str:
-    if video.width == video.height:
+def _orientation(shape: Screen) -> str:
+    if shape.width == shape.height:
         return "方形"
-    return "竖屏" if video.height > video.width else "横屏"
+    return "竖屏" if shape.height > shape.width else "横屏"
