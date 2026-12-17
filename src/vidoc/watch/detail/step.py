@@ -25,7 +25,7 @@ from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.timeline.ids import Span, timestamp
 from vidoc.views import Views
-from vidoc.watch.detail.contract import DIR, Taken
+from vidoc.watch.detail.contract import DIR
 from vidoc.watch.detail.core import (
     MAX_CELLS,
     Box,
@@ -42,6 +42,21 @@ from vidoc.watch.detail.core import (
 )
 
 log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Taken:
+    """取出的一张图，命令按它打印。"""
+
+    file: Path
+    # 对应命令里的第几个写法：单帧、一段时间各一个；--sheet 拼成的一张是这次全部的单帧
+    specs: tuple[int, ...]
+    # 图上每一格的时间（毫秒），按图上的顺序；原尺寸的单帧就一格
+    shown: tuple[int, ...]
+    # 一段时间里一共几帧（多于格数就是均匀取的）；其余的等于格数
+    total: int
+    # 只取了一块时，裁的是转正后原画面上的这一块
+    box: Box | None
 
 
 @dataclass(frozen=True)
@@ -157,10 +172,11 @@ def _span_plan(workdir: Path, index: int, span: Span, times: list[int], box: Box
 
 
 def _sheet_plan(workdir: Path, cells: list[tuple[int, str, int]], box: Box | None) -> _Plan:
-    """cells：第几个写法、它写回的文字、哪一帧。同样一组帧是同一个文件：名字由这几帧按顺序的时间
-    决定。"""
+    """cells：第几个写法、它写回的文字、哪一帧。名字由这几格按顺序的写法和时间决定：格子上标着写法，
+    帧一样、写法不同（如重新浏览后编号变了）就是另一张图。"""
     shown = tuple(ms for _, _, ms in cells)
-    digest = hashlib.sha256(",".join(map(str, shown)).encode()).hexdigest()[:8]
+    marks = ",".join(f"{label}@{ms}" for _, label, ms in cells)
+    digest = hashlib.sha256(marks.encode()).hexdigest()[:8]
     file = workdir / DIR / f"g{min(shown):08d}-{max(shown):08d}-{digest}{_suffix(box)}.jpg"
     taken = Taken(file, tuple(i for i, _, _ in cells), shown, len(shown), box)
     return _Plan("sheet", taken, tuple(label for _, label, _ in cells))

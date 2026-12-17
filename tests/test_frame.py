@@ -297,8 +297,8 @@ def test_the_same_frames_are_returned_without_decoding_until_vidoc_changes(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """名字是取到的帧：写法不同、取到的帧一样就是同一个文件，直接返回、不再解码；vidoc 变了（画法
-    可能变了）就原地重画。"""
+    """名字是取到的帧：写法不同、取到的帧一样就是同一个文件，直接返回、不再解码；拼成一张的格子上
+    标着写法，标的不同就是另一张。vidoc 变了（画法可能变了）就原地重画。"""
     decoded: list[list[int]] = []
     shown_at = video.shown_at
 
@@ -310,19 +310,24 @@ def test_the_same_frames_are_returned_without_decoding_until_vidoc_changes(
     assert main(["frame", str(plain_mp4), "0:00.5..0:00.99", "0:00.9", "0:01.0", "--sheet"]) == 0
     first = _taken(capsys.readouterr().out)
     assert len(decoded) == 2
-    assert main(["frame", str(plain_mp4), "0:00.51..0:01.00", "0:00.91", "0:01.01", "--sheet"]) == 0
+    assert main(["frame", str(plain_mp4), "0:00.51..0:01.00", "0:00.90", "0:01.00", "--sheet"]) == 0
     again = _taken(capsys.readouterr().out)
-    assert len(decoded) == 2, "取到的帧都一样，不再解码"
+    assert len(decoded) == 2, "取到的帧、格子上标的都一样，不再解码"
     assert again["0:00.51..0:01.00"] == first["0:00.5..0:00.99"]
-    assert again["0:00.91 0:01.01"] == first["0:00.9 0:01.0"]
+    assert again["0:00.90 0:01.00"] == first["0:00.9 0:01.0"]
     assert first["0:00.5..0:00.99"][1].name == "r00000500-00000967.jpg"
+    assert main(["frame", str(plain_mp4), "0:00.91", "0:01.01", "--sheet"]) == 0
+    relabeled = _taken(capsys.readouterr().out)["0:00.91 0:01.01"]
+    assert relabeled[0] == first["0:00.9 0:01.0"][0], "取到的是同样的帧"
+    assert relabeled[1] != first["0:00.9 0:01.0"][1], "格子上标的写法不同，是另一张图"
+    assert len(decoded) == 3
 
     monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "vidoc 更新过")
     assert main(["frame", str(plain_mp4), "0:00.5..0:00.99"]) == 0
-    assert len(decoded) == 3
+    assert len(decoded) == 4
     (only_video(vidoc_home) / "detail" / "r00000500-00000967.jpg").unlink()
     assert main(["frame", str(plain_mp4), "0:00.5..0:00.99"]) == 0
-    assert len(decoded) == 4, "删了就重画"
+    assert len(decoded) == 5, "删了就重画"
 
 
 def test_map_names_the_original_video_and_points_to_the_guide(

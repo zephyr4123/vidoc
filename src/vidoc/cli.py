@@ -32,7 +32,6 @@ from vidoc.watch.audio.core import (
     speech_status,
     tempo_notes,
 )
-from vidoc.watch.detail.contract import Taken
 from vidoc.watch.detail.core import (
     CROP_HELP,
     SHEET_HELP,
@@ -279,7 +278,7 @@ def _frame(
     return 0
 
 
-def _taken(texts: list[str], specs: list[Spec], sheet: bool, taken: list[Taken]) -> None:
+def _taken(texts: list[str], specs: list[Spec], sheet: bool, taken: list[pipeline.Taken]) -> None:
     """每取一张图一行：写法、精确时间（一段时间写首尾和取了几帧）、裁的框、图的路径。"""
     for t in taken:
         times = [timestamp(ms) for ms in t.shown]

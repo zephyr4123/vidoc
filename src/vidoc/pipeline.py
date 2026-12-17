@@ -3,7 +3,8 @@
 每条命令都从取材出发。几条链各自按需跑：逐秒浏览（vidoc browse）是画面到主线图、补充图；声音
 （vidoc audio）是音轨到声音图表；转写（vidoc speech）是音轨到句子。音频文件没有画面这条。看细节
 （vidoc frame）和放大一段声音不在链里：agent 按需取，只要取材，也经这里调用。每条命令结束时按
-视频目录里实际有的重写地图（index），命令输出末尾的状态也从它来。
+视频目录里实际有的重写地图（index），命令输出末尾的状态也从它来。各步交出的结果（取出的图、
+放大的一段）经这里交给命令入口打印：入口不直接碰步骤的外壳。
 """
 
 import functools
@@ -33,9 +34,10 @@ from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio import step as audio_step
 from vidoc.watch.audio.core import Grid
 from vidoc.watch.audio.impl import bands, chart, tempo
-from vidoc.watch.detail import contract as detail_contract
+from vidoc.watch.audio.step import Zoomed as Zoomed
 from vidoc.watch.detail import step as detail_step
 from vidoc.watch.detail.core import Crop, Spec
+from vidoc.watch.detail.step import Taken as Taken
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.grid import step as grid_step
 from vidoc.watch.index import core as index_core
@@ -263,7 +265,7 @@ def _advance(workdir: Path, fp: str, steps: list[Step]) -> None:
 
 def take(
     video: Path, workdir: Path, specs: list[Spec], crop: Crop | None, sheet: bool
-) -> list[detail_contract.Taken]:
+) -> list[Taken]:
     """vidoc frame：从原视频取细节，只要取材。格子编号用现有的逐秒浏览结果，不按默认设置重算，
     才和 agent 读过的地图对得上（哪怕当时换过 --budget）。取到的帧一样就是同一个文件，vidoc 没变
     就直接返回；画法只看源码，和其他产物无关。"""

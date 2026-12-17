@@ -594,9 +594,9 @@ src/vidoc/
 |                         impl/pyav_16k.py（读音轨成 16 kHz）  impl/whisper_cpp.py（下模型、识别、去掉标注）  impl/doubao.py（压 MP3、提交、轮询）
 |-- watch/                看：拼图 -> 地图 -> 读 -> 查 -> 再读
 |   |-- grid/             拼图  contract.py  step.py
-|   |-- index/            地图  contract.py  step.py  core.py（排 README.md）
+|   |-- index/            地图  contract.py  step.py  core.py（排 README.md、命令输出的末尾）  layers.py（能力表和清单：每一层叫什么、哪条命令出、要多久，已有的放在哪）
 |   |-- replay/           还原  contract.py  step.py  core.py（每帧显示哪张、挑最差时刻）  impl/pyav_compose.py
-|   |-- detail/           细节  step.py  core.py（四种写法、裁剪框、拼成一张的格数、编号换成时间、均匀抽帧）
+|   |-- detail/           细节  contract.py  step.py  core.py（四种写法、裁剪框、拼成一张的格数、编号换成时间、均匀抽帧）
 |   |-- audio/            声音图表  contract.py  step.py  core.py（放大的对齐、行距、刻度、逐行的分贝和画面变化、逐秒表、转写和画面变化的状态、节拍候选的说法、拍网格的写法和落在哪一行）  impl/bands.py（numpy 按分钟算响度、频段和起音）  impl/tempo.py（numpy 估节拍候选）  impl/chart.py（matplotlib 画图）
 |   |-- read/             阅读（未做）：contract.py 定任务与笔记格式，由主 agent 按 SKILL.md 读
 |   `-- check/            检查（未做）
@@ -614,7 +614,7 @@ experiments/              实验：测试视频清单、跑分脚本、结果记
 - 地图和拼图分成两步：改地图的写法不用重新拼图。
 - 还原放在"看"里，因为它依赖拼图的产物；它只用来验证切分，不在阅读流程里。
 - `pipeline.py` 是唯一引用各步 `step.py` 的地方；`cli.py` 把命令映射成要跑到哪一步。
-- 细节没有 `contract.py`：没有别的步骤读它的产物，产物就是 `detail/` 里的图。
+- 细节的 `contract.py` 只有产物目录和图的文件名规则，给地图数有几张、占多大；取出的结果（`Taken`）在外壳里，经 pipeline 交给命令入口打印。契约只写格式和路径，不引任何一步的逻辑（规则 7）。
 
 ## 7. 视频目录与文件格式
 
