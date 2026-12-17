@@ -49,6 +49,7 @@ KEY: Key | None = Key(
 # 把要听的音频传到这里识别
 CLOUD: str | None = "豆包语音（火山引擎）"
 BIT_RATE = 48_000
+AUDIO = f"音轨原样的采样率，单声道 MP3 {BIT_RATE // 1000} kbps"
 POLL_SECONDS = 3.0
 # 40 分钟的片子实测 191–225 秒（含排队）；等这么久还没转完就停下，重跑同一条命令会重新提交
 WAIT_SECONDS = 30 * 60.0

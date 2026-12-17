@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 MODEL_FILE = "ggml-small.bin"
 SAMPLE_RATE = 16_000
 NAME = f"whisper.cpp {MODEL_FILE}"
+AUDIO = f"{SAMPLE_RATE // 1000} kHz 单声道"
 # 本机离线，不要密钥
 KEY: Key | None = None
 # 在本机识别，音频不离开这台电脑

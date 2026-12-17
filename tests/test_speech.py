@@ -309,7 +309,8 @@ def test_a_new_model_or_an_old_format_is_transcribed_again(
     fake_whisper: FakeWhisper,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """换了模型（引擎的名字变了）、存下的格式是旧的，就重转、原地覆盖；vidoc 升级不算。"""
+    """换了模型（引擎的名字变了）、交给引擎的音频变了、存下的格式是旧的，就重转、原地覆盖；vidoc
+    升级不算。"""
     assert main(["speech", str(plain_mp4)]) == 0
     monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "vidoc 更新过")
     assert main(["speech", str(plain_mp4)]) == 0
@@ -317,11 +318,37 @@ def test_a_new_model_or_an_old_format_is_transcribed_again(
     monkeypatch.setattr(whisper_cpp, "NAME", "whisper.cpp 换过的模型")
     assert main(["speech", str(plain_mp4)]) == 0
     assert fake_whisper.recognized == 2
+    monkeypatch.setattr(whisper_cpp, "AUDIO", "24 kHz 单声道")
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert fake_whisper.recognized == 3
     archive = only_video(vidoc_home) / ".state" / "speech" / "whisper.json"
     archive.write_text(json.dumps({"version": 0}), encoding="utf-8")
     assert main(["speech", str(plain_mp4)]) == 0
-    assert fake_whisper.recognized == 3
+    assert fake_whisper.recognized == 4
     assert json.loads(archive.read_text(encoding="utf-8"))["version"] == 1
+
+
+def test_archives_made_before_the_audio_was_recorded(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    fake_doubao: FakeDoubao,
+) -> None:
+    """存档不记交给引擎的音频时，各引擎收的都是 16 kHz 单声道：whisper 现在也是，照样沿用；豆包现在
+    听音轨原样的采样率，那时的转写重转、覆盖（第七轮复测：16 kHz 转不出 promo-3 的 rap）。"""
+    put_key(vidoc_home / "keys")
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert main(["speech", str(plain_mp4), "--engine", "doubao"]) == 0
+    archives = only_video(vidoc_home) / ".state" / "speech"
+    for archive in archives.glob("*.json"):
+        speech = json.loads(archive.read_text(encoding="utf-8"))
+        del speech["audio"]
+        archive.write_text(json.dumps(speech), encoding="utf-8")
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert main(["speech", str(plain_mp4), "--engine", "doubao"]) == 0
+    assert (fake_whisper.recognized, len(fake_doubao.submitted)) == (1, 2)
+    redone = json.loads((archives / "doubao.json").read_text(encoding="utf-8"))
+    assert redone["audio"] == doubao.AUDIO
 
 
 def test_defaults_come_from_the_settings_file(
@@ -428,15 +455,17 @@ def test_spans_heard_before_a_failure_are_written_out(
 
 
 @pytest.mark.parametrize(
-    ("impl", "asked", "key"),
+    ("impl", "asked", "key", "redone"),
     [
-        (f"{doubao.NAME} language=ko", ["--engine", "doubao", "--language", "ko"], "doubao-ko"),
-        (f"{whisper_cpp.NAME} language=引擎自定", [], "whisper"),
+        # 旧版交给豆包的是 16 kHz：收进存档、列在地图上，同样的请求重转
+        (f"{doubao.NAME} language=ko", ["--engine", "doubao", "--language", "ko"], "doubao-ko",
+         (1, 0)),
+        (f"{whisper_cpp.NAME} language=引擎自定", [], "whisper", (0, 0)),
         # 还没有 --language 的版本，戳里只有模型
-        (whisper_cpp.NAME, [], "whisper"),
+        (whisper_cpp.NAME, [], "whisper", (0, 0)),
     ],
-)
-def test_a_whole_transcript_left_by_an_older_vidoc_is_kept_for_the_same_request(
+)  # fmt: skip
+def test_a_whole_transcript_left_by_an_older_vidoc_is_adopted_for_the_same_request(
     plain_mp4: Path,
     vidoc_home: Path,
     fake_whisper: FakeWhisper,
@@ -445,23 +474,31 @@ def test_a_whole_transcript_left_by_an_older_vidoc_is_kept_for_the_same_request(
     impl: str,
     asked: list[str],
     key: str,
+    redone: tuple[int, int],
 ) -> None:
-    """旧版只留下叠在声音图表上的 speech.json、没有存档：按当时的请求（记在它的增量戳里）存一份、
-    写出全文；同样的请求沿用，不再识别，豆包也就不再上传、不再计费。"""
+    """旧版只留下叠在声音图表上的 speech.json、没有存档：每条命令按当时的请求（记在它的增量戳里）
+    存一份、写出全文。同样的请求照沿用的规矩：whisper 当时收的音频和现在一样，沿用，不再识别；豆包
+    当时收的是 16 kHz，重转。"""
     put_key(vidoc_home / "keys")
     assert main(["speech", str(plain_mp4), *asked]) == 0
     work = only_video(vidoc_home)
-    # 退回旧版留下的样子：只有 speech.json 和转写那一步的增量戳
+    # 退回旧版留下的样子：只有 speech.json 和转写那一步的增量戳，句子里不记交给引擎的音频
     shutil.rmtree(work / ".state" / "speech")
     shutil.rmtree(work / "speech")
+    whole = work / ".state" / "speech.json"
+    speech = json.loads(whole.read_text(encoding="utf-8"))
+    del speech["audio"]
+    whole.write_text(json.dumps(speech), encoding="utf-8")
     stamp = {"inputs": {}, "impl": impl, "code": "旧版 vidoc"}
     (work / ".state" / "stamps" / "speech.json").write_text(json.dumps(stamp), encoding="utf-8")
+    assert main(["info", str(plain_mp4)]) == 0
+    assert (work / "speech" / f"{key}.md").exists()
     sent, recognized = len(fake_doubao.submitted), fake_whisper.recognized
     capsys.readouterr()
     assert main(["speech", str(plain_mp4), *asked]) == 0
-    assert "沿用之前同样的转写，没有重新识别" in capsys.readouterr().out
-    assert (len(fake_doubao.submitted), fake_whisper.recognized) == (sent, recognized)
-    assert (work / "speech" / f"{key}.md").exists()
+    kept = "沿用之前同样的转写，没有重新识别" in capsys.readouterr().out
+    assert (len(fake_doubao.submitted) - sent, fake_whisper.recognized - recognized) == redone
+    assert kept == (redone == (0, 0))
 
 
 def test_a_whole_transcript_without_its_request_is_listed_but_not_reused(
