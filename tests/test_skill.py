@@ -30,6 +30,7 @@ from vidoc.watch.audio.core import (
 from vidoc.watch.audio.impl.tempo import HIGH_BPM, KEEP, LOW_BPM
 from vidoc.watch.detail.core import CROP_EXAMPLE, MAX_CELLS, WAYS
 from vidoc.watch.grid.contract import extra_file
+from vidoc.watch.index import layers
 
 SKILL = Path(__file__).parents[1] / "skill"
 GUIDE = (SKILL / "SKILL.md").read_text(encoding="utf-8")
@@ -91,11 +92,22 @@ def test_guide_names_the_engines_and_languages_the_command_takes() -> None:
         speech_step.check(Ask(engine=engine or speech_step.DEFAULT_ENGINE, language=code))
 
 
-def test_guide_starts_long_videos_from_the_whole_video_overview() -> None:
-    """由粗到细：长视频先看整片均匀 30 格的全貌图，不是按顺序看完全部主线图（第三轮：52 分钟的课
-    有 105 张主线图，实际 8 张图加转写就答完了）。示例写法命令收得下。"""
-    assert "地图 → 全貌图 → 主线图 → 补充图、原画面" in GUIDE
-    assert "全部主线图" not in GUIDE
+def test_guide_lays_out_tools_and_costs_without_a_route() -> None:
+    """工具箱：每条命令给什么、怎么来、代价，客观写出，不定先后、不劝不拦（系统纲领）。代价和地图、
+    命令输出用的能力表同一个数。"""
+    for word in ("先跑", "默认用", "优先", "不要", "地图 → 全貌图"):
+        assert word not in GUIDE, word
+    assert "不要" not in AUDIO and "先跑" not in AUDIO
+    for command in ("info", "frame", "browse", "audio", "speech"):
+        assert f"| `vidoc {command} <" in GUIDE, command
+    for layer in (layers.BROWSE, layers.CHARTS, layers.SPEECH):
+        for cost in layer.costs:
+            assert f"每分钟约 {round(cost.per_minute, 1):g} 秒" in GUIDE, (layer.name, cost.how)
+
+
+def test_guide_offers_the_whole_video_overview() -> None:
+    """整片均匀 30 格的全貌图是一张图（第三轮：52 分钟的课有 105 张主线图，实际 8 张图加转写就答完
+    了）。示例写法命令收得下。"""
     example = "0:00..52:18.837"
     assert f"`{example}`" in GUIDE
     span = parse_span(example)
@@ -105,9 +117,9 @@ def test_guide_starts_long_videos_from_the_whole_video_overview() -> None:
 def test_transcript_is_read_from_the_guide_alone() -> None:
     """只看人声的会话不必读 audio.md：转写全文在哪、怎么读，SKILL.md 写全，audio.md 不再重复。"""
     assert f"`{TRANSCRIPTS}/`" in GUIDE and "### 读转写" in GUIDE
-    for note in ("以画面为准", "没转出来不等于没人说、没人唱", "带 ♪ 的是唱的"):
+    for note in ("画面上的字是原文", "没转出来不等于没人说、没人唱", "带 ♪ 的是唱的"):
         assert note in GUIDE, note
-    assert "以画面为准" not in AUDIO and "♪" not in AUDIO
+    assert "画面上的字是原文" not in AUDIO and "♪" not in AUDIO
 
 
 def test_audio_files_are_named_where_the_client_decides_to_load_the_skill() -> None:

@@ -51,9 +51,9 @@ from vidoc.watch.replay import contract as replay_contract
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="vidoc",
-        description="把视频拆成按秒归属的缩略图和一份地图，给 AI agent 一套统一的看视频流程；"
-        "视频和音频文件的声音按需看。程序和产物都在 ~/.vidoc/ 里。"
-        "AI agent 怎么用：运行命令 vidoc skill。",
+        description="给 AI agent 一组看本地视频和音频的命令：基本信息、取原画面、逐秒浏览、"
+        "声音图表、转写，按问题组合，彼此没有先后依赖；同一个视频的结果放在一个目录，配一份地图。"
+        "程序和产物都在 ~/.vidoc/ 里。AI agent 怎么用：运行命令 vidoc skill。",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     inf = sub.add_parser(
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         (
             "browse",
             ["prepare"],  # 旧名，留一个周期
-            "逐秒浏览一个视频：每秒一格的主线图、一秒里有变化的另出补充图，加一份地图 README.md",
+            "逐秒浏览一个视频：每秒一格的主线图、一秒里有变化的另出补充图，地图最后多一张逐秒表",
         ),
         ("replay", [], "在 browse 之上，把 AI 看到的格子拼回视频，和原视频并排对比（验证用）"),
     ]:
@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     _speech_options(sp, shown=True)
     sp.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
-    sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
+    sub.add_parser("list", help="列出处理过的视频：原视频、时长、已有的、占用、地图在哪")
     rm = sub.add_parser("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
     rm.add_argument("names", nargs="+", metavar="NAME")
     clean = sub.add_parser("clean", help="删掉全部视频的产物；不加 --yes 只列出会删什么")
