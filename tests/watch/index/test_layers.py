@@ -120,3 +120,7 @@ def test_a_layer_whose_record_is_from_an_older_vidoc_is_neither_had_nor_missing(
         "- 声音图表：留下的记录是旧版 vidoc 的格式，读不了；vidoc audio 再跑一次时按新版重写"
     )
     assert "声音图表" not in "".join(layers.wanting(LECTURE, have))
+    assert layers.summary(LECTURE, have)[:2] == [
+        "已有：基本信息",
+        "读不了的旧版记录：声音图表（vidoc audio 再跑一次时按新版重写）",
+    ]

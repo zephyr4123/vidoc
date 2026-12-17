@@ -84,7 +84,7 @@ def kept(workdir: Path, ask: out.Ask, span: Span | None) -> Transcribed | None:
     try:
         speech = contract_io.read(archive, out.Speech)
     except ContractError as e:
-        log.warning("存下的转写用不了，重转并覆盖：%s", e)
+        log.info("存下的转写用不了，重转并覆盖：%s", e)
         return None
     return Transcribed(key, speech, True) if speech.engine == ENGINES[ask.engine].NAME else None
 
@@ -114,11 +114,11 @@ def adopt(workdir: Path, language: str | None) -> Transcribed | None:
     try:
         speech = contract_io.read(path, out.Speech)
     except ContractError as e:
-        log.warning("旧版留下的整片转写读不了，不收进存档：%s", e)
+        log.info("旧版留下的整片转写读不了，不收进存档：%s", e)
         return None
     engine = next((e for e, m in ENGINES.items() if speech.engine == m.NAME), None)
     if engine is None:
-        log.warning("旧版留下的整片转写用的 %s 现在没有，不收进存档", speech.engine)
+        log.info("旧版留下的整片转写用的 %s 现在没有，不收进存档", speech.engine)
         return None
     key = core.key(engine, language, None)
     archive = workdir / out.archived(key)

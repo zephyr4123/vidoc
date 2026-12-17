@@ -151,10 +151,10 @@ def info(video: Video, have: layers.Have, readme: str) -> list[str]:
 
 
 def listing(video: Video, have: layers.Have) -> list[str]:
-    """vidoc list 里一个视频：原视频在哪，片长和已有的。"""
+    """vidoc list 里一个视频：原视频在哪，片长、已有的和读不了的旧版记录。"""
     return [
         f"{'原视频' if video.screen else '原文件'}：{video.path}",
-        f"{timestamp(video.duration_ms)} · {layers.summary(shape(video), have)[0]}",
+        " · ".join([timestamp(video.duration_ms), *layers.kept(have)]),
     ]
 
 
@@ -165,7 +165,7 @@ def tail(command: str, fresh: bool, video: Video, have: layers.Have, readme: str
         tracks = f"音轨 {len(video.tracks)} 条" if video.tracks else "没有音轨"
         subtitles = f"内嵌字幕 {len(video.subtitles)} 条" if video.subtitles else "没有内嵌字幕"
         return [
-            f"{'新视频' if video.screen else '新文件'}：{facts(video)[0]} · {tracks} · {subtitles}",
+            f"{'视频' if video.screen else '音频'}：{facts(video)[0]} · {tracks} · {subtitles}",
             *(f"  {line}" for line in layers.summary(shape(video), have)),
             f"  地图：{readme}",
         ]

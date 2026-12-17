@@ -273,7 +273,7 @@ def test_commands_that_need_a_picture_name_what_an_audio_file_can_use(
         assert not (vidoc_home / "videos").exists() or not any((vidoc_home / "videos").iterdir())
     # 先看过声音的，取材的结果留着给 vidoc audio 用
     assert main(["audio", str(song_mp3)]) == 0
-    assert "\n新文件：0:03.00 · 没有画面（音频文件） · 音轨 1 条 · " in capsys.readouterr().out
+    assert "\n音频：0:03.00 · 没有画面（音频文件） · 音轨 1 条 · " in capsys.readouterr().out
     assert main(["browse", str(song_mp3)]) == 2
     assert (only_video(vidoc_home) / "audio" / "track.wav").exists()
     capsys.readouterr()

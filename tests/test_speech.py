@@ -43,7 +43,7 @@ def test_speech_writes_the_transcript_and_the_charts_carry_it(
     out = capsys.readouterr().out
     assert out.startswith(f"整片 → 转写：2 句（{WHISPER}，语言 zh）  {said}\n用时 ")
     # 第一次碰这个视频：全部层的有没有和代价，不叫它先跑哪个
-    assert "\n新视频：0:03.00 · 320×240 横屏 · 30 帧/秒 · 音轨 1 条 · 没有内嵌字幕\n" in out
+    assert "\n视频：0:03.00 · 320×240 横屏 · 30 帧/秒 · 音轨 1 条 · 没有内嵌字幕\n" in out
     assert "\n  已有：基本信息、转写 1 份\n" in out
     text = said.read_text(encoding="utf-8")
     assert text.startswith(f"# 转写\n\n转写：2 句（{WHISPER}，语言 zh）。\n")

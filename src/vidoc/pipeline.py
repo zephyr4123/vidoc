@@ -222,7 +222,7 @@ def _adopt(workdir: Path) -> None:
     except FileNotFoundError:
         return
     except (json.JSONDecodeError, KeyError, TypeError) as e:
-        log.warning("旧版转写的增量戳读不了，不知道当时的请求，整片转写不收进存档：%s", e)
+        log.info("旧版转写的增量戳读不了，不知道当时的请求，整片转写不收进存档：%s", e)
         return
     _, said, asked = str(impl).rpartition(" language=")
     language = None if not said or asked == "引擎自定" else asked

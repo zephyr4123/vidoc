@@ -43,7 +43,7 @@ def test_only_the_first_command_on_a_video_shows_every_layer(
     readme = only_video(vidoc_home) / "README.md"
     assert first[1].startswith("用时 ") and first[1].endswith(" 秒")
     assert first[2:] == [
-        "新视频：0:03.00 · 320×240 横屏 · 30 帧/秒 · 音轨 1 条 · 没有内嵌字幕",
+        "视频：0:03.00 · 320×240 横屏 · 30 帧/秒 · 音轨 1 条 · 没有内嵌字幕",
         "  已有：基本信息、细节 1 张",
         "  还没有：逐秒浏览 vidoc browse（不到 10 秒）；声音图表 vidoc audio（不到 10 秒）；"
         "转写 vidoc speech（whisper 本地不到 10 秒 · 豆包云端不到 10 秒，音频要上传）",
@@ -62,7 +62,7 @@ def test_a_command_that_stopped_after_reading_the_file_still_counts_as_the_first
     capsys.readouterr()
     assert main(["frame", str(plain_mp4), "0:01.5"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert any(line.startswith("新视频：") for line in out), out
+    assert any(line.startswith("视频：") for line in out), out
 
 
 def test_browse_names_the_map_once(
@@ -76,20 +76,40 @@ def test_browse_names_the_map_once(
 
 
 def test_a_record_left_by_an_older_vidoc_does_not_stop_other_commands(
-    plain_mp4: Path, vidoc_home: Path, monkeypatch: pytest.MonkeyPatch
+    plain_mp4: Path,
+    vidoc_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """vidoc 升级后某一层的记录格式旧了：别的命令照常做，地图写明是旧版的；那一层再跑就好。"""
+    """vidoc 升级后某一层的记录格式旧了：别的命令照常做；地图、vidoc info、第一次的概况、vidoc list
+    都从同一份清单说它是读不了的旧版记录（不算已有，也不算还没有），不另打日志；那一层再跑就好。"""
     assert main(["audio", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
     (work / ".state" / "audio.json").write_text(json.dumps({"version": 1}), encoding="utf-8")
+    (work / "README.md").unlink()  # 旧版留下的目录：没有现在这样的地图
     monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "升级后的 vidoc")
+    capsys.readouterr()
+    stale = "读不了的旧版记录：声音图表（vidoc audio 再跑一次时按新版重写）"
+
     assert main(["frame", str(plain_mp4), "0:01.5"]) == 0
+    out, err = capsys.readouterr()
+    assert f"\n  {stale}\n" in out and "新视频" not in out
+    assert "\n视频：0:03.00 · 320×240" in out
+    assert err == ""
     readme = (work / "README.md").read_text(encoding="utf-8")
     assert (
         "\n- 声音图表：留下的记录是旧版 vidoc 的格式，读不了；vidoc audio 再跑一次时按新版重写"
         in (readme)
     )
     assert "vidoc audio（" not in readme  # 不算还没有
+
+    assert main(["info", str(plain_mp4)]) == 0
+    out, err = capsys.readouterr()
+    assert f"\n{stale}\n" in out and err == ""
+    assert main(["list"]) == 0
+    out, err = capsys.readouterr()
+    assert f" · {stale} · 占用 " in out and err == ""
+
     assert main(["audio", str(plain_mp4)]) == 0
     assert "旧版" not in (work / "README.md").read_text(encoding="utf-8")
 

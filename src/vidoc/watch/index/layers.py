@@ -146,8 +146,7 @@ def listed(have: Have) -> list[str]:
     if have.details:
         lines.append(f"- 细节：`detail/` 里 {have.details} 张，{megabytes(have.detail_size)}")
     lines += [
-        f"- {layer.name}：留下的记录是旧版 vidoc 的格式，读不了；"
-        f"{layer.command} 再跑一次时按新版重写"
+        f"- {layer.name}：留下的记录是旧版 vidoc 的格式，读不了；{_remade(layer)}"
         for layer in have.stale
     ]
     return lines
@@ -159,7 +158,16 @@ def wanting(shape: Shape, have: Have) -> list[str]:
 
 
 def summary(shape: Shape, have: Have) -> list[str]:
-    """已有、还没有各一行：vidoc info 和第一次碰这个视频时的那一块用。"""
+    """已有、读不了的旧版记录、还没有，各一行，没有的那种不写：vidoc info 和第一次碰这个视频时的
+    那一块用。一层只在其中一种里，和地图同一份清单。"""
+    lines = kept(have)
+    if gaps := _gaps(shape, have):
+        lines.append("还没有：" + "；".join(offer(layer, shape) for layer in gaps))
+    return lines
+
+
+def kept(have: Have) -> list[str]:
+    """已有、读不了的旧版记录（有才写）：vidoc list 只要这两种。"""
     short = ["基本信息"]
     if have.browsed:
         short.append("逐秒浏览")
@@ -170,9 +178,14 @@ def summary(shape: Shape, have: Have) -> list[str]:
     if have.details:
         short.append(f"细节 {have.details} 张")
     lines = [f"已有：{'、'.join(short)}"]
-    if gaps := _gaps(shape, have):
-        lines.append("还没有：" + "；".join(offer(layer, shape) for layer in gaps))
+    if have.stale:
+        stale = "；".join(f"{layer.name}（{_remade(layer)}）" for layer in have.stale)
+        lines.append(f"读不了的旧版记录：{stale}")
     return lines
+
+
+def _remade(layer: Layer) -> str:
+    return f"{layer.command} 再跑一次时按新版重写"
 
 
 def status(command: str, shape: Shape, have: Have) -> str | None:

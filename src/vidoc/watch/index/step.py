@@ -74,7 +74,7 @@ def inventory(workdir: Path) -> tuple[layers.Have, grid_contract.Sheets | None]:
         try:
             return contract_io.read(path, model)
         except ContractError as e:
-            log.warning("%s 读不了，记作旧版：%s", name, e)
+            log.info("%s 读不了，记作旧版：%s", name, e)
             if layer not in stale:
                 stale.append(layer)
             return None
@@ -107,7 +107,7 @@ def inventory(workdir: Path) -> tuple[layers.Have, grid_contract.Sheets | None]:
             kept[path.stem] = contract_io.read(path, speech_contract.Speech)
             transcripts.append(_said(path.stem, kept[path.stem]))
         except ContractError as e:
-            log.warning("%s 读不了，同样的请求再转写时重转：%s", path, e)
+            log.info("%s 读不了，同样的请求再转写时重转：%s", path, e)
             file = audio_contract.transcript_file(path.stem)
             transcripts.append(layers.Said(file, None, None, 0))
     # 最近一次整片转写：有存档就是存档里的那份；旧版只留下它、没有存档的，也算一份

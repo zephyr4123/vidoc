@@ -213,7 +213,7 @@ def _readable[M: BaseModel](workdir: Path, name: str, model: type[M]) -> M | Non
     try:
         return contract_io.read(workdir / name, model)
     except ContractError as e:
-        log.warning("%s 读不了，不叠：%s", name, e)
+        log.info("%s 读不了，不叠：%s", name, e)
         return None
 
 
