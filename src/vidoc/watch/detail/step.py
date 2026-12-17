@@ -20,6 +20,7 @@ import av
 import numpy as np
 
 from vidoc import contract_io, video
+from vidoc.contract_io import ContractError
 from vidoc.sheet import draw
 from vidoc.sheet.layout import LIMITS, fit, positions
 from vidoc.split.frames import contract as frames_contract
@@ -33,7 +34,9 @@ from vidoc.watch.detail.core import (
     Cell,
     Crop,
     Spec,
+    SpecError,
     name,
+    no_breaks,
     pixels,
     resolve,
     sample,
@@ -91,7 +94,8 @@ def run(
     crop：只取画面的这一块，作用于全部写法。sheet：单帧拼成一张，放在最后。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     # 全部核对完再动手：有一个不对，就一个都不取
-    breaks = _breaks(workdir) if any(isinstance(s, Cell) and s.n for s in specs) else None
+    cells = [s for s in specs if isinstance(s, Cell) and s.n]
+    breaks = _breaks(workdir, cells[0]) if cells else None
     targets = [resolve(spec, breaks, source.duration_ms) for spec in specs]
     picture = source.picture()
     v = _Video(path, picture.index, picture.rotation, *picture.upright)
@@ -144,21 +148,33 @@ class _Times:
         return video.frame_times(self._v.path, self._v.stream, start_ms, end_ms)
 
 
-def _breaks(workdir: Path) -> dict[int, tuple[int, ...]] | None:
-    """逐秒浏览量出的每一秒的断点：补充格换成时间要它。没跑过逐秒浏览为空。"""
+def _breaks(workdir: Path, first: Cell) -> dict[int, tuple[int, ...]] | None:
+    """逐秒浏览量出的每一秒的断点：补充格换成时间要它。没跑过逐秒浏览为空。留下的记录是旧版 vidoc
+    的格式、读不了，就停下（退出码 2），和地图、info 说同一件事：再跑逐秒浏览按新版重写；不叫人
+    删掉整个视频的产物（那会连付过费的转写一起删）。first：这次写的第一个补充格，写进提示。"""
     path = workdir / frames_contract.FILE
     if not path.exists():
         return None
-    frames = contract_io.read(path, frames_contract.Frames)
+    try:
+        frames = contract_io.read(path, frames_contract.Frames)
+    except ContractError as e:
+        log.info("%s 读不了，补充格无从换算：%s", path, e)
+        why = "这个视频留下的记录是旧版 vidoc 的格式，读不了；vidoc browse 再跑一次时按新版重写"
+        raise SpecError(f"{name(first)}：{no_breaks(first.second, why)}") from e
     return {s.second: tuple(b.ms for b in s.breaks) for s in frames.seconds}
 
 
 def _recorded(workdir: Path) -> list[int] | None:
-    """逐秒浏览时逐帧记下的显示时间；没跑过为空，一段时间里有哪些帧就当场拆包。"""
+    """逐秒浏览时逐帧记下的显示时间；没跑过为空，一段时间里有哪些帧就当场拆包。它只是省下拆包的
+    记录：旧版 vidoc 的格式、读不了，也当场拆包。"""
     path = workdir / frames_contract.INFO_FILE
     if not path.exists():
         return None
-    return contract_io.read(path, frames_contract.Info).ms
+    try:
+        return contract_io.read(path, frames_contract.Info).ms
+    except ContractError as e:
+        log.info("%s 读不了，当场拆包：%s", path, e)
+        return None
 
 
 def _span_plan(workdir: Path, index: int, span: Span, times: list[int], box: Box | None) -> _Plan:

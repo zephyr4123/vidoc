@@ -91,6 +91,15 @@ def test_a_whole_second_is_the_last_moment_of_that_second(
         resolve(Cell(3, 0), breaks, DURATION)
 
 
+def test_both_cells_count_the_seconds_by_the_length_of_the_video() -> None:
+    """这一秒在不在视频里，主线格和补充格同一个标准（片长）。画面比音轨短时，片长里最后几秒没有
+    画面，逐秒浏览也就没量出断点：补充格说这一秒没有断点，不说视频里没有这一秒。"""
+    picture_ends = {0: (300,), 1: ()}  # 画面 2 秒，音轨到 3 秒
+    assert resolve(Cell(2, 0), picture_ends, DURATION) == Instant(2_999)
+    with pytest.raises(SpecError, match="0:02-1：这一秒没有断点"):
+        resolve(Cell(2, 1), picture_ends, DURATION)
+
+
 def test_break_cells_need_the_browse() -> None:
     with pytest.raises(SpecError, match=r"0:00-1：补充格.*vidoc browse.*0:00\.\.0:01"):
         resolve(Cell(0, 1), None, DURATION)
@@ -106,6 +115,7 @@ def test_times_inside_the_video_pass_through() -> None:
     ("spec", "reason"),
     [
         (Cell(3, 0), "0:03：视频里没有这一秒，只有 0:00 到 0:02"),
+        (Cell(3, 1), "0:03-1：视频里没有这一秒，只有 0:00 到 0:02"),
         (Cell(1, 1), "0:01-1：这一秒没有断点"),
         (Cell(0, 3), "0:00-3：这一秒只有 2 个断点（0:00-1 到 0:00-2）"),
         (Cell(2, 2), "0:02-2：这一秒只有 1 个断点（0:02-1）"),

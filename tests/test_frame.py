@@ -88,7 +88,29 @@ def test_break_cells_are_taken_once_the_video_is_browsed(
     assert not (only_video(vidoc_home) / "detail").exists()  # 有一个不对，就一个都不取
 
     assert main(["browse", str(plain_mp4)]) == 0
+    capsys.readouterr()
     assert main(["frame", str(plain_mp4), "0:00-1"]) == 0
+    frames = json.loads((only_video(vidoc_home) / ".state" / "frames.json").read_text())
+    first = frames["seconds"][0]["breaks"][0]["ms"]
+    assert _taken(capsys.readouterr().out)["0:00-1"][1].name == f"t{first:08d}.jpg"
+
+
+def test_a_browse_record_from_an_older_vidoc_is_said_as_such(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """逐秒浏览留下的记录是旧版 vidoc 的格式：补充格停下（退出码 2），和地图、info 说同一件事，
+    再跑逐秒浏览按新版重写，不叫人删掉整个视频的产物；逐帧的显示时间只是省下拆包的记录，读不了就
+    当场拆包，一段时间照常取。"""
+    assert main(["browse", str(plain_mp4)]) == 0
+    state = only_video(vidoc_home) / ".state"
+    for record in ("frames.json", "info.json"):
+        (state / record).write_text(json.dumps({"version": 0}), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["frame", str(plain_mp4), "0:00-1"]) == 2
+    err = capsys.readouterr().err
+    assert "0:00-1：补充格" in err and "旧版" in err and "vidoc browse 再跑一次时按新版重写" in err
+    assert "vidoc rm" not in err and "0:00..0:01" in err
+    assert main(["frame", str(plain_mp4), "0:00..0:01"]) == 0
 
 
 def test_a_printed_time_written_back_takes_the_same_frame(

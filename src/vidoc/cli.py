@@ -462,7 +462,8 @@ def _video_dir(root: Path, video: Path, fp: str) -> Path:
 
 @contextmanager
 def _products(workdir: Path) -> Iterator[None]:
-    """用这个视频的产物：契约文件坏了（旧版本留下的、被改过的），提示删掉重跑，退出码 3。"""
+    """用这个视频的产物：契约文件坏了（被改过、没写完），提示删掉重跑，退出码 3。旧版 vidoc 留下的
+    记录不走这里：流水线的步骤按新版重做，只读不重做的命令各自照常做、说清那一层再跑什么。"""
     try:
         yield
     except contract_io.ContractError as e:

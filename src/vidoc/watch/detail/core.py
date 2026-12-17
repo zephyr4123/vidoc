@@ -168,24 +168,18 @@ def resolve(
     """换成原视频上的时刻，并核对都在视频里；取那一刻屏幕上的那一帧，就是要的那一格。
     主线格换成这一秒结束前的最后一刻：那一刻屏幕上的就是这一秒的最后一帧，和逐秒浏览按同一份帧时间
     留下的主线格是同一帧。补充格换成那个断点的时间。breaks：逐秒浏览量出的每一秒的断点，按先后排；
-    没跑过为空，补充格就无从换算。"""
+    没跑过为空，补充格就无从换算。这一秒在不在视频里，两种格子都按片长算，和精确时间同一个标准。"""
     match spec:
-        case Cell(second, 0):
+        case Cell(second, n):
             if second * 1000 >= duration_ms:
                 last = second_id(max(duration_ms - 1, 0) // 1000)
                 raise SpecError(f"{name(spec)}：视频里没有这一秒，只有 0:00 到 {last}")
-            return Instant(min((second + 1) * 1000, duration_ms) - 1)
-        case Cell(second, n):
+            if n == 0:
+                return Instant(min((second + 1) * 1000, duration_ms) - 1)
             if breaks is None:
-                whole = f"{second_id(second)}..{second_id(second + 1)}"
-                raise SpecError(
-                    f"{name(spec)}：补充格的断点是逐秒浏览 vidoc browse 量出来的，这个视频还没有。"
-                    f"这一秒的连续画面写 {whole}"
-                )
-            if second not in breaks:
-                last = second_id(max(breaks))
-                raise SpecError(f"{name(spec)}：视频里没有这一秒，只有 0:00 到 {last}")
-            here = breaks[second]
+                raise SpecError(f"{name(spec)}：{no_breaks(second, '这个视频还没有')}")
+            # 画面比音轨短时，片长里最后几秒没有画面，也就没有断点
+            here = breaks.get(second, ())
             if not here:
                 raise SpecError(f"{name(spec)}：这一秒没有断点，补充格只在画面变过的秒才有")
             if n > len(here):
@@ -201,6 +195,12 @@ def resolve(
         case Span():
             check_within(spec, duration_ms)
             return spec
+
+
+def no_breaks(second: int, why: str) -> str:
+    """补充格换不成时间：断点是逐秒浏览量出来的，why 说这个视频为什么没有；连续画面不靠它。"""
+    whole = f"{second_id(second)}..{second_id(second + 1)}"
+    return f"补充格的断点是逐秒浏览 vidoc browse 量出来的，{why}。这一秒的连续画面写 {whole}"
 
 
 def span_frames(ms: Sequence[int], span: Span) -> list[int]:
