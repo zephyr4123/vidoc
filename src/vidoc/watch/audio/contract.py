@@ -31,6 +31,10 @@ def minute_files(minute: int) -> tuple[str, str]:
     return f"{DIR}/m{minute:04d}.png", f"{DIR}/m{minute:04d}.md"
 
 
+# 放大的一段的图（在 DIR 里找）
+ZOOM_CHARTS = "r*.png"
+
+
 def zoom_files(start_ms: int, end_ms: int, suffix: str = "") -> tuple[str, str]:
     """放大的一段的图和表：同样的时间段（和同样的拍网格，写在 suffix 里）再跑一次覆盖同一个文件。"""
     stem = f"{DIR}/r{start_ms:08d}-{end_ms:08d}{suffix}"

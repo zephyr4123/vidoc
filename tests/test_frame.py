@@ -53,7 +53,7 @@ def test_frame_takes_full_size_frames_without_the_per_second_browse(
     assert path.parent == work / "detail" and Image.open(path).size == (320, 240)
     assert np.abs(_pixels(path) - _decoded(plain_mp4, 45)).mean() < 4
     assert taken["0:00..0:01"][0] == "0:00.00 至 0:00.967，共 30 帧，全取"
-    assert sorted(p.name for p in work.iterdir()) == [".state", "detail"]
+    assert sorted(p.name for p in work.iterdir()) == [".state", "README.md", "detail"]
     assert not (work / ".state" / "frames.json").exists()
 
 

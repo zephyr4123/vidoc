@@ -1,8 +1,9 @@
 """步骤顺序（写死）与增量判断：输入指纹、参数、实现、代码都没变的步骤直接跳过。
 
-每条命令都从取材出发。两条链：逐秒浏览（vidoc browse）是画面到地图；声音（vidoc audio）按需跑，
-不进地图。音频文件只走声音这条。看细节（vidoc frame）和放大一段声音不在链里：agent 按需取，
-只要取材，也经这里调用。
+每条命令都从取材出发。几条链各自按需跑：逐秒浏览（vidoc browse）是画面到主线图、补充图；声音
+（vidoc audio）是音轨到声音图表；转写（vidoc speech）是音轨到句子。音频文件没有画面这条。看细节
+（vidoc frame）和放大一段声音不在链里：agent 按需取，只要取材，也经这里调用。每条命令结束时按
+视频目录里实际有的重写地图（index），命令输出末尾的状态也从它来。
 """
 
 import functools
@@ -32,11 +33,12 @@ from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio import step as audio_step
 from vidoc.watch.audio.core import Grid
 from vidoc.watch.audio.impl import bands, chart, tempo
+from vidoc.watch.detail import contract as detail_contract
 from vidoc.watch.detail import step as detail_step
 from vidoc.watch.detail.core import Crop, Spec
 from vidoc.watch.grid import contract as grid_contract
 from vidoc.watch.grid import step as grid_step
-from vidoc.watch.index import contract as index_contract
+from vidoc.watch.index import core as index_core
 from vidoc.watch.index import step as index_step
 from vidoc.watch.replay import contract as replay_contract
 from vidoc.watch.replay import step as replay_step
@@ -73,14 +75,27 @@ def probe(video: Path, fp: str, workdir: Path, *, picture: bool) -> probe_contra
     return source
 
 
-def facts(workdir: Path) -> list[str]:
-    """基本信息（vidoc info）：和地图开头同一份，只要取材。"""
-    return index_step.facts(workdir)
+def index(workdir: Path, guide: Path, command: str, *, fresh: bool) -> list[str]:
+    """命令结束时：按视频目录里实际有的重写地图（guide 是 agent 的读法，地图开头指向它），
+    给出命令输出的末尾。fresh：这条命令第一次碰这个视频。"""
+    done = index_step.run(workdir, guide)
+    return index_core.tail(command, fresh, done.video, done.have, str(done.readme))
 
 
-def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path) -> None:
-    """把 video 的画面处理到 until 这一步，产物写进 workdir；guide 是 agent 的读法（skill），地图
-    开头指向它。音频文件没有画面可拆，取材之后停下。"""
+def info(workdir: Path, guide: Path) -> list[str]:
+    """vidoc info：基本信息，已有的、还没有的，地图在哪；地图也按现状重写。只要取材。"""
+    done = index_step.run(workdir, guide)
+    return index_core.info(done.video, done.have, str(done.readme))
+
+
+def listing(workdir: Path) -> list[str]:
+    """vidoc list 里这个视频的一段：原视频、片长、已有的。只读。"""
+    return index_step.listing(workdir)
+
+
+def run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
+    """把 video 的画面处理到 until 这一步（逐秒浏览到 grid，验证到 replay），产物写进 workdir。
+    音频文件没有画面可拆，取材之后停下。"""
     probe(video, fp, workdir, picture=True)
     steps = [
         Step(
@@ -96,14 +111,6 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Pat
             (probe_contract.FILE, frames_contract.FILE),
             "pillow",
             lambda: grid_step.run(workdir),
-        ),
-        Step(
-            "index",
-            index_contract.FILE,
-            (probe_contract.FILE, grid_contract.FILE),
-            # 地图开头写着本目录和读法的绝对路径：位置也算参数，挪了位置就重写
-            f"markdown base={workdir.resolve()} guide={guide.resolve()}",
-            lambda: index_step.run(workdir, guide),
         ),
         Step(
             "replay",
@@ -255,7 +262,7 @@ def _advance(workdir: Path, fp: str, steps: list[Step]) -> None:
 
 def take(
     video: Path, workdir: Path, specs: list[Spec], crop: Crop | None, sheet: bool
-) -> list[detail_step.Taken]:
+) -> list[detail_contract.Taken]:
     """vidoc frame：从原视频取细节，只要取材。格子编号用现有的逐秒浏览结果，不按默认设置重算，
     才和 agent 读过的地图对得上（哪怕当时换过 --budget）。取到的帧一样就是同一个文件，vidoc 没变
     就直接返回；画法只看源码，和其他产物无关。"""

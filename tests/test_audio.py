@@ -26,19 +26,29 @@ def test_browse_leaves_sound_alone(
     assert fake_whisper.models_asked == 0
     readme = (work / "README.md").read_text(encoding="utf-8")
     assert "\n音轨：aac LC · 44.1 kHz 单声道 · " in readme
-    assert "audio/" not in readme and "转写" not in readme
+    # 声音按需生成：地图只在还没有的一节写哪条命令出、要多久
+    assert "audio/" not in readme
+    assert "\n- 声音图表 vidoc audio（不到 10 秒）：" in readme
+    assert (
+        "\n- 转写 vidoc speech（whisper 本地不到 10 秒 · 豆包云端不到 10 秒，音频要上传）："
+        in readme
+    )
 
 
-def test_audio_charts_each_minute_without_making_the_map(
+def test_audio_charts_each_minute_without_browsing(
     plain_mp4: Path,
     vidoc_home: Path,
     fake_whisper: FakeWhisper,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """只看声音不必先拆画面：取材之后直接导出音轨、画图。之后再 browse，取材的结果共用。"""
+    """只看声音不必先拆画面：取材之后直接导出音轨、画图，地图写上已有的。之后再 browse，取材的
+    结果共用。"""
     assert main(["audio", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
-    assert not (work / "README.md").exists() and not (work / "main").exists()
+    assert not (work / "main").exists()
+    assert "\n- 声音图表：每分钟一张图和一张逐秒表，共 1 分钟（`audio/m0000.png` 起，" in (
+        work / "README.md"
+    ).read_text(encoding="utf-8")
     audio = work / "audio"
     assert sorted(p.name for p in audio.iterdir()) == ["m0000.md", "m0000.png", "track.wav"]
     out = capsys.readouterr().out
@@ -47,9 +57,8 @@ def test_audio_charts_each_minute_without_making_the_map(
     assert re.search(r"^最响：0:0\d\.\d\d，-?\d+ dB$", out, re.MULTILINE), out
     loudness = r"^整体响度（EBU R128）：-\d+\.\d LUFS，响度范围 \d+\.\d LU，真峰值 -\d+\.\d dBTP$"
     assert re.search(loudness, out, re.MULTILINE), out
-    assert "\n转写：没有（vidoc speech 转写整片后，句子叠进图表）\n" in out
     assert "\n全片节拍候选：不到 10 秒，不估。\n" in out
-    assert "\n画面变化：未取（先跑 vidoc browse）\n" in out
+    assert "转写：" not in out and "画面变化：" not in out  # 叠不上的写在末尾那一块里
     assert fake_whisper.models_asked == 0
     table = (audio / "m0000.md").read_text(encoding="utf-8")
     assert table.startswith("# 第 0 分钟的声音（0:00–0:02）\n")
@@ -58,7 +67,13 @@ def test_audio_charts_each_minute_without_making_the_map(
     # 取过帧，再看声音时画面变化叠进图表：取帧的结果是声音图表的输入，变了就重画
     capsys.readouterr()
     assert main(["audio", str(plain_mp4)]) == 0
-    assert "\n画面变化：已叠进图表（每帧新增的信息，字节）\n" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "\n画面变化：已叠进图表（每帧新增的信息，字节）\n" in out
+    # 只剩转写能让表更丰富：状态一行，写代价和多出什么
+    assert out.endswith(
+        "\n还没有：转写 vidoc speech（whisper 本地不到 10 秒 · 豆包云端不到 10 秒，音频要上传），"
+        "表里会多出句子\n"
+    )
     assert "画面变化：已叠进图表" in (audio / "m0000.md").read_text(encoding="utf-8")
 
 
@@ -120,7 +135,8 @@ def test_spans_are_zoomed_one_line_each(
     assert main(["audio", str(plain_mp4), "0:01..0:02", "0:00.5..0:01"]) == 0
     audio = only_video(vidoc_home) / "audio"
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-2:] == [
+    zooms = lines.index(next(line for line in lines if line.startswith("0:01..0:02 → ")))
+    assert lines[zooms : zooms + 2] == [
         f"0:01..0:02 → 0:01.00..0:02.00，每行 0.02 秒  "
         f"{audio / 'r00001000-00002000.png'}  {audio / 'r00001000-00002000.md'}",
         f"0:00.5..0:01 → 0:00.50..0:01.00，每行 0.01 秒  "
@@ -262,7 +278,7 @@ def test_commands_that_need_a_picture_point_an_audio_file_to_vidoc_audio(
     capsys.readouterr()
     assert main(["list"]) == 0
     out = capsys.readouterr().out
-    assert f"音频文件：看声音用 vidoc audio {song_mp3}" in out, out
+    assert f"原文件：{song_mp3}\n  0:03.00 · 已有：基本信息、声音图表 · 占用 " in out, out
     assert "未完成" not in out
 
 

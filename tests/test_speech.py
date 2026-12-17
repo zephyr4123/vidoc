@@ -37,7 +37,11 @@ def test_speech_writes_the_transcript_and_the_charts_carry_it(
     assert main(["speech", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
     said = work / "speech" / "whisper.md"
-    assert capsys.readouterr().out == f"整片 → 转写：2 句（{WHISPER}，语言 zh）  {said}\n"
+    out = capsys.readouterr().out
+    assert out.startswith(f"整片 → 转写：2 句（{WHISPER}，语言 zh）  {said}\n用时 ")
+    # 第一次碰这个视频：全部层的有没有和代价，不叫它先跑哪个
+    assert "\n新视频：0:03.00 · 320×240 横屏 · 30 帧/秒 · 音轨 1 条 · 没有内嵌字幕\n" in out
+    assert "\n  已有：基本信息、转写 1 份\n" in out
     text = said.read_text(encoding="utf-8")
     assert text.startswith(f"# 转写\n\n转写：2 句（{WHISPER}，语言 zh）。\n")
     assert "[1] 0:00.20..0:01.40 第一句\n[2] 0:01.50..0:02.60 第二句\n" in text
@@ -83,8 +87,8 @@ def test_spans_are_heard_on_their_own_and_leave_the_charts_alone(
     work = only_video(vidoc_home)
     assert fake_whisper.heard_samples[-1] == (2_000 - 1_030) * 16
     said = work / "speech" / "whisper-r00001030-00002000.md"
-    assert capsys.readouterr().out == (
-        f"0:01.03..0:02 → 转写：1 句（{WHISPER}，语言 en）  {said}\n"
+    assert capsys.readouterr().out.startswith(
+        f"0:01.03..0:02 → 转写：1 句（{WHISPER}，语言 en）  {said}\n用时 "
     )
     text = said.read_text(encoding="utf-8")
     assert text.startswith("# 转写 0:01.03..0:02.00（从 0:01.03 起听）\n")

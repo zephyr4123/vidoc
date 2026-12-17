@@ -1,4 +1,5 @@
-"""地图的排版：把视频概况和有哪些图写成一份简短的 Markdown，全片一张表。
+"""地图的排版：这个视频目录的目录。基本信息，已有的（放在哪、用什么参数或引擎、占多大），
+还没有的（哪条命令出、要多久、能给什么）；逐秒浏览过的，最后是全片一张逐秒的表。
 
 地图只写这个视频的事实；换个视频还原样成立的读法都在 skill 里，开头一行指过去。
 地图生成后一直留着，读法写进来，vidoc 升级后它就过时了。只排文字，不碰文件。
@@ -8,6 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from vidoc.timeline.ids import parse_second, timestamp
+from vidoc.watch.index import layers
 
 # 高动态范围按传递特性认：HLG（ARIB STD-B67）和 PQ（SMPTE ST 2084）
 _HDR = {"ARIB_STD_B67": "HLG", "SMPTE2084": "PQ"}
@@ -91,33 +93,83 @@ class ExtraSheet:
 
 
 def render(
-    video: Video, mains: list[MainSheet], extras: list[ExtraSheet], base: str, guide: str
+    video: Video,
+    have: layers.Have,
+    mains: list[MainSheet],
+    extras: list[ExtraSheet],
+    base: str,
+    guide: str,
 ) -> str:
     """base：视频目录的绝对路径。产物在 ~/.vidoc/ 里而 agent 的工作目录在别处，
     开头写明它，地图里其余的相对路径才找得到。guide：读法（skill）的绝对路径。
+    mains、extras：逐秒浏览过才有。
     """
     lines = [
         f"# {video.name}",
         "",
         f"本目录：`{base}/`，下面的路径都相对它。",
-        f"这是 vidoc 生成的视频地图，读法见 `{guide}`。",
+        "这是 vidoc 给这个视频生成的目录，每条 vidoc 命令结束时按这里实际有的重写；"
+        f"读法见 `{guide}`。",
         "",
-        f"原视频：`{video.path}`",
+        f"{'原视频' if video.screen else '原文件'}：`{video.path}`",
         "",
         *facts(video),
         "",
-        f"主线图 {len(mains)} 张；补充图 {len(extras)} 张",
+        "## 已有",
         "",
-        "| 主线图 | 覆盖 | 有补充图的秒 |",
-        "|---|---|---|",
+        *layers.listed(have),
     ]
-    extra_by_second = {e.second: e for e in extras}
-    for page in mains:
-        lines.append(
-            f"| `{page.file}` | {page.seconds[0]}–{page.seconds[-1]} | "
-            f"{' · '.join(_runs(page.seconds, extra_by_second)) or '—'} |"
-        )
+    if gaps := layers.wanting(shape(video), have):
+        lines += ["", "## 还没有", "", *gaps]
+    if mains:
+        lines += [
+            "",
+            "## 逐秒",
+            "",
+            f"主线图 {len(mains)} 张；补充图 {len(extras)} 张",
+            "",
+            "| 主线图 | 覆盖 | 有补充图的秒 |",
+            "|---|---|---|",
+        ]
+        extra_by_second = {e.second: e for e in extras}
+        for page in mains:
+            lines.append(
+                f"| `{page.file}` | {page.seconds[0]}–{page.seconds[-1]} | "
+                f"{' · '.join(_runs(page.seconds, extra_by_second)) or '—'} |"
+            )
     return "\n".join(lines) + "\n"
+
+
+def shape(video: Video) -> layers.Shape:
+    return layers.Shape(video.duration_ms, video.screen is not None, video.used is not None)
+
+
+def info(video: Video, have: layers.Have, readme: str) -> list[str]:
+    """vidoc info：基本信息，已有、还没有各一行，地图在哪。"""
+    return [*facts(video), *layers.summary(shape(video), have), f"地图：{readme}"]
+
+
+def listing(video: Video, have: layers.Have) -> list[str]:
+    """vidoc list 里一个视频：原视频在哪，片长和已有的。"""
+    return [
+        f"{'原视频' if video.screen else '原文件'}：{video.path}",
+        f"{timestamp(video.duration_ms)} · {layers.summary(shape(video), have)[0]}",
+    ]
+
+
+def tail(command: str, fresh: bool, video: Video, have: layers.Have, readme: str) -> list[str]:
+    """命令输出的末尾。第一次碰这个视频（fresh）：基本信息的概况，加上全部层的有没有和代价；
+    之后只给和这条命令有关的状态，最多一行。"""
+    if fresh:
+        tracks = f"音轨 {len(video.tracks)} 条" if video.tracks else "没有音轨"
+        subtitles = f"内嵌字幕 {len(video.subtitles)} 条" if video.subtitles else "没有内嵌字幕"
+        return [
+            f"新视频：{facts(video)[0]} · {tracks} · {subtitles}",
+            *(f"  {line}" for line in layers.summary(shape(video), have)),
+            f"  地图：{readme}",
+        ]
+    line = layers.status(command, shape(video), have)
+    return [line] if line else []
 
 
 def facts(video: Video) -> list[str]:

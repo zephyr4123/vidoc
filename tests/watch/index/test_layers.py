@@ -1,0 +1,106 @@
+"""有哪几层、已经有哪些：地图、vidoc info、命令输出末尾共用的说法。"""
+
+import pytest
+
+from vidoc import pipeline
+from vidoc.watch.index import layers
+from vidoc.watch.index.layers import Browsed, Charted, Have, Said, Shape
+
+NOTHING = Have(
+    browsed=None, picture_changes=False, charts=None, track=None, transcripts=(),
+    overlaid=None, details=0, detail_size=0,
+)  # fmt: skip
+LECTURE = Shape(duration_ms=3_138_837, picture=True, sound=True)
+WHISPER = Said("speech/whisper.md", "whisper.cpp ggml-small.bin", "zh", 516)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "shown"),
+    [(3, "不到 10 秒"), (22, "约 20 秒"), (54, "约 50 秒"), (56, "约 1 分钟"), (96, "约 1.5 分钟"),
+     (193, "约 3 分钟")],
+)  # fmt: skip
+def test_estimates_are_written_as_an_order_of_magnitude(seconds: float, shown: str) -> None:
+    assert layers.about(seconds) == shown
+
+
+def test_the_speech_layer_names_every_engine_vidoc_has() -> None:
+    """能力表里的转写引擎和转写这一步登记的一一对应：加了引擎，这里也要写上代价。"""
+    assert {c.engine for c in layers.SPEECH.costs} == set(pipeline.SPEECH_ENGINES)
+
+
+def test_a_new_video_shows_every_layer_with_its_cost() -> None:
+    """52 分钟的课：耗时按片长估，云端引擎写明要上传。"""
+    assert layers.summary(LECTURE, NOTHING) == [
+        "已有：基本信息",
+        "还没有：逐秒浏览 vidoc browse（约 3 分钟）；声音图表 vidoc audio（约 30 秒）；"
+        "转写 vidoc speech（whisper 本地约 1.5 分钟 · 豆包云端约 4.5 分钟，音频要上传）",
+    ]
+
+
+def test_layers_a_file_cannot_have_are_not_offered() -> None:
+    """音频文件没有逐秒浏览；没有音轨的视频没有声音图表和转写。"""
+    song = Shape(duration_ms=180_000, picture=False, sound=True)
+    assert "逐秒浏览" not in layers.summary(song, NOTHING)[1]
+    mute = Shape(duration_ms=180_000, picture=True, sound=False)
+    assert layers.summary(mute, NOTHING)[1] == "还没有：逐秒浏览 vidoc browse（约 10 秒）"
+
+
+def test_audio_names_only_the_layers_that_would_add_to_its_tables() -> None:
+    """声音图表的状态只提会让表更丰富的：转写（句子）和逐秒浏览（画面变化列），最多一行；
+    别的命令不提。"""
+    line = layers.status("audio", LECTURE, NOTHING)
+    assert line == (
+        "还没有：转写 vidoc speech（whisper 本地约 1.5 分钟 · 豆包云端约 4.5 分钟，音频要上传），"
+        "表里会多出句子；逐秒浏览 vidoc browse（约 3 分钟），表里会多出画面变化列"
+    )
+    both = Have(**{**NOTHING.__dict__, "picture_changes": True, "overlaid": WHISPER})
+    assert layers.status("audio", LECTURE, both) is None
+    for command in ("frame", "speech", "browse"):
+        assert layers.status(command, LECTURE, NOTHING) is None
+
+
+def test_the_listing_says_where_each_layer_is_what_made_it_and_its_size() -> None:
+    have = Have(
+        browsed=Browsed(mains=106, extras=1_204, budget=3000, size=81_000_000),
+        picture_changes=True,
+        charts=Charted(minutes=53, first="audio/m0000.png", zooms=2, size=12_300_000),
+        track=138_400_000,
+        transcripts=(WHISPER, Said("speech/doubao-ko.md", "豆包语音", "ko", 454)),
+        overlaid=WHISPER,
+        details=12,
+        detail_size=3_400_000,
+    )
+    assert layers.listed(have) == [
+        "- 基本信息：上面几行",
+        "- 逐秒浏览：主线图 106 张、补充图 1204 张（`main/`、`extra/`，预算 3000，81.0 MB），"
+        "逐秒的表在最后",
+        "- 声音图表：每分钟一张图和一张逐秒表，共 53 分钟（`audio/m0000.png` 起，12.3 MB）；"
+        "放大过 2 段（`audio/r…`）",
+        "- 音轨：`audio/track.wav`，声音图表和转写都从它来，138.4 MB",
+        "- 转写：`speech/whisper.md`（whisper.cpp ggml-small.bin，语言 zh，516 句）；"
+        "`speech/doubao-ko.md`（豆包语音，语言 ko，454 句）",
+        "- 声音图表叠的转写：`speech/whisper.md`",
+        "- 细节：`detail/` 里 12 张，3.4 MB",
+    ]
+    assert layers.wanting(LECTURE, have) == []
+
+
+def test_a_transcript_left_by_an_older_vidoc_is_named_as_such() -> None:
+    """叠在图表上的整片转写是旧版留下的、没有单独的全文：照实写；存下的读不了也照实写。"""
+    old = Said(None, "whisper.cpp ggml-small.bin", "en", 516)
+    broken = Said("speech/whisper-ko.md", None, None, 0)
+    have = Have(**{**NOTHING.__dict__, "transcripts": (broken,), "overlaid": old})
+    assert layers.listed(have)[1:] == [
+        "- 转写：`speech/whisper-ko.md`（存下的句子是旧版 vidoc 的格式，读不了；"
+        "同样的请求再转写时重转）",
+        "- 声音图表叠的转写：整片，whisper.cpp ggml-small.bin，语言 en，516 句；"
+        "旧版留下的，没有单独的全文",
+    ]
+
+
+def test_a_layer_whose_record_is_from_an_older_vidoc_is_neither_had_nor_missing() -> None:
+    have = Have(**{**NOTHING.__dict__, "stale": (layers.CHARTS,)})
+    assert layers.listed(have)[-1] == (
+        "- 声音图表：留下的记录是旧版 vidoc 的格式，读不了；vidoc audio 再跑一次时按新版重写"
+    )
+    assert "声音图表" not in "".join(layers.wanting(LECTURE, have))

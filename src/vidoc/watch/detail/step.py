@@ -25,6 +25,7 @@ from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.timeline.ids import Span, timestamp
 from vidoc.views import Views
+from vidoc.watch.detail.contract import DIR, Taken
 from vidoc.watch.detail.core import (
     MAX_CELLS,
     Box,
@@ -41,23 +42,6 @@ from vidoc.watch.detail.core import (
 )
 
 log = logging.getLogger(__name__)
-
-DIR = "detail"
-
-
-@dataclass(frozen=True)
-class Taken:
-    """取出的一张图。"""
-
-    file: Path
-    # 对应命令里的第几个写法：单帧、一段时间各一个；--sheet 拼成的一张是这次全部的单帧
-    specs: tuple[int, ...]
-    # 图上每一格的时间（毫秒），按图上的顺序；原尺寸的单帧就一格
-    shown: tuple[int, ...]
-    # 一段时间里一共几帧（多于格数就是均匀取的）；其余的等于格数
-    total: int
-    # 只取了一块时，裁的是转正后原画面上的这一块
-    box: Box | None
 
 
 @dataclass(frozen=True)

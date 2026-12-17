@@ -195,10 +195,11 @@ def test_rerun_skips_unchanged_steps_and_budget_reruns_frames(
 def test_code_change_reruns_every_step(
     flash_mp4: Path, vidoc_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """实现名没变、代码变了，也必须重跑：否则改完代码看到的还是旧产物。"""
+    """实现名没变、代码变了，也必须重跑：否则改完代码看到的还是旧产物。地图每条命令都按现状
+    重写，内容没变就不动文件，不在这里比。"""
     assert main(["browse", str(flash_mp4)]) == 0
     work = only_video(vidoc_home)
-    outputs = (".state/source.json", ".state/frames.json", ".state/sheets.json", "README.md")
+    outputs = (".state/source.json", ".state/frames.json", ".state/sheets.json")
     mtimes = {f: (work / f).stat().st_mtime_ns for f in outputs}
     monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "改过的代码")
     assert main(["browse", str(flash_mp4)]) == 0
@@ -247,16 +248,22 @@ def test_browse_takes_any_decodable_local_file(
 def test_info_reads_only_the_file_and_matches_the_map(
     flash_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """基本信息只要取材：不拆画面、不出地图；和之后 browse 出的地图开头是同一份。"""
+    """基本信息只要取材、不拆画面；地图开头的基本信息是同一份。已有的、还没有的和地图一致，
+    还没有的写明要多久。"""
     assert main(["info", str(flash_mp4)]) == 0
     out = capsys.readouterr().out.splitlines()
     work = only_video(vidoc_home)
     assert out[0] == str(flash_mp4.resolve())
     assert out[1] == "0:04.00 · 320×240 横屏 · 30 帧/秒"
-    assert sorted(p.name for p in work.iterdir()) == [".state"]
+    assert sorted(p.name for p in work.iterdir()) == [".state", "README.md"]
+    assert out[-3:] == [
+        "已有：基本信息",
+        "还没有：逐秒浏览 vidoc browse（不到 10 秒）",
+        f"地图：{work / 'README.md'}",
+    ]
     assert main(["browse", str(flash_mp4)]) == 0
     readme = (work / "README.md").read_text(encoding="utf-8").splitlines()
-    assert [line for line in out[1:] if line not in readme] == []
+    assert [line for line in out[1:-3] if line not in readme] == []
 
 
 def test_the_old_name_prepare_still_browses_and_says_it_was_renamed(

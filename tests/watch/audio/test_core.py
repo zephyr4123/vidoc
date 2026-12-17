@@ -179,7 +179,8 @@ def test_the_picture_line_tells_overlaid_not_taken_and_no_picture_apart() -> Non
     said = "画面变化：已叠进图表（每帧新增的信息，字节）"
     assert Picture.of(has_picture=True, measured=True).value == said
     assert (
-        Picture.of(has_picture=True, measured=False).value == "画面变化：未取（先跑 vidoc browse）"
+        Picture.of(has_picture=True, measured=False).value
+        == "画面变化：没有（逐秒浏览 vidoc browse 时逐帧记下，之后叠进图表）"
     )
     assert Picture.of(has_picture=False, measured=False).value == "画面：没有（音频文件）"
 
@@ -208,7 +209,7 @@ def test_table_has_one_row_a_second_and_a_bar_for_the_mean() -> None:
     assert text.startswith("# 第 0 分钟的声音（0:00–0:02）\n\n")
     assert (
         "图：`m0000.png`。每行 1 秒。最响：0:01.00，0 dB。转写：未做。"
-        "画面变化：未取（先跑 vidoc browse）。\n节拍候选："
+        "画面变化：没有（逐秒浏览 vidoc browse 时逐帧记下，之后叠进图表）。\n节拍候选："
     ) in text
     lines = text.split("```text\n")[1].split("```")[0].splitlines()
     assert lines[0].split() == ["时间", "均", "峰", "低", "中", "高", "起"]

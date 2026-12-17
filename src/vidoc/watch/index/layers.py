@@ -1,0 +1,227 @@
+"""这个视频有哪几层、已经有了哪些：地图、vidoc info、命令输出的末尾共用这一份，几处说法一致。
+
+能力表是静态的：每一层叫什么、哪条命令出、给什么、按片长估要多久。清单是磁盘上实际有的，由外壳
+读出来。两样拼出"已有""还没有"：只写事实和代价，不写该跑哪一个，由 agent 自己权衡。
+只排文字，不碰文件。
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Cost:
+    """一种做法按片长估的耗时。"""
+
+    # 一层有几种做法时写上是哪种（如"whisper 本地"），只有一种为空
+    how: str
+    # 片长每分钟约要几秒
+    per_minute: float
+    # 代价以外要知道的事（如音频要上传）
+    note: str = ""
+    # 转写的哪个引擎（--engine 的名字）
+    engine: str | None = None
+
+
+@dataclass(frozen=True)
+class Layer:
+    name: str
+    command: str
+    gives: str
+    costs: tuple[Cost, ...]
+
+
+# 耗时是 2026-12-16 在开发机上量的，换台机器会不同，只当量级看。52 分钟的课：逐秒浏览 3 分 13 秒，
+# 第一次看声音（导出音轨、画图）约 31 秒，whisper 转写 1 分 36 秒；豆包是 40 分钟的纪录片
+# 191–225 秒（含排队）
+BROWSE = Layer(
+    "逐秒浏览", "vidoc browse",
+    "整片每一秒的画面和变化：主线图、补充图，和这份地图最后的逐秒表",
+    (Cost("", 3.7),),
+)  # fmt: skip
+CHARTS = Layer(
+    "声音图表", "vidoc audio",
+    "每分钟一张声音图和一张逐秒表，全片和每分钟的节拍候选",
+    (Cost("", 0.6),),
+)  # fmt: skip
+SPEECH = Layer(
+    "转写", "vidoc speech",
+    "带时间的句子（含歌词）",
+    (
+        Cost("whisper 本地", 1.84, engine="whisper"),
+        Cost("豆包云端", 5.0, "音频要上传", engine="doubao"),
+    ),
+)  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Browsed:
+    mains: int
+    extras: int
+    budget: int
+    # 主线图和补充图占的字节
+    size: int
+
+
+@dataclass(frozen=True)
+class Charted:
+    minutes: int
+    # 第一分钟的图（相对视频目录）
+    first: str
+    # 放大过的段数
+    zooms: int
+    # 图和表占的字节，不含音轨
+    size: int
+
+
+@dataclass(frozen=True)
+class Said:
+    """一份转写。"""
+
+    # 全文（相对视频目录）；声音图表叠的那一份是旧版留下的、没有单独的全文时为空
+    file: str | None
+    # 用的引擎（带模型或服务）；存下的句子读不了时为空
+    engine: str | None
+    language: str | None
+    sentences: int
+
+
+@dataclass(frozen=True)
+class Have:
+    """磁盘上实际有的。"""
+
+    browsed: Browsed | None
+    # 有逐帧的画面变化（逐秒浏览时记下）：声音图表叠它
+    picture_changes: bool
+    charts: Charted | None
+    # 导出的音轨占的字节；还没导出为空
+    track: int | None
+    transcripts: tuple[Said, ...]
+    # 声音图表叠的整片转写；还没转写过整片为空
+    overlaid: Said | None
+    details: int
+    # 细节占的字节
+    detail_size: int
+    # 留下的记录是旧版 vidoc 的格式、读不了的层：这条命令照常做，那一层再跑一次时按新版重写
+    stale: tuple[Layer, ...] = ()
+
+
+@dataclass(frozen=True)
+class Shape:
+    """看这个视频能有哪几层：片长、有没有画面、有没有音轨。"""
+
+    duration_ms: int
+    picture: bool
+    sound: bool
+
+
+def listed(have: Have) -> list[str]:
+    """地图里"已有"的一节，一层一行：放在哪、用什么参数或引擎、占多大。"""
+    lines = ["- 基本信息：上面几行"]
+    if b := have.browsed:
+        lines.append(
+            f"- 逐秒浏览：主线图 {b.mains} 张、补充图 {b.extras} 张（`main/`、`extra/`，"
+            f"预算 {b.budget}，{_mb(b.size)}），逐秒的表在最后"
+        )
+    if c := have.charts:
+        zoomed = f"；放大过 {c.zooms} 段（`audio/r…`）" if c.zooms else ""
+        lines.append(
+            f"- 声音图表：每分钟一张图和一张逐秒表，共 {c.minutes} 分钟（`{c.first}` 起，"
+            f"{_mb(c.size)}）{zoomed}"
+        )
+    if have.track is not None:
+        lines.append(f"- 音轨：`audio/track.wav`，声音图表和转写都从它来，{_mb(have.track)}")
+    if have.transcripts:
+        lines.append("- 转写：" + "；".join(_said(s) for s in have.transcripts))
+    if (o := have.overlaid) is not None:
+        lines.append(
+            f"- 声音图表叠的转写：`{o.file}`"
+            if o.file
+            else f"- 声音图表叠的转写：整片，{_said(o)}；旧版留下的，没有单独的全文"
+        )
+    if have.details:
+        lines.append(f"- 细节：`detail/` 里 {have.details} 张，{_mb(have.detail_size)}")
+    lines += [
+        f"- {layer.name}：留下的记录是旧版 vidoc 的格式，读不了；"
+        f"{layer.command} 再跑一次时按新版重写"
+        for layer in have.stale
+    ]
+    return lines
+
+
+def wanting(shape: Shape, have: Have) -> list[str]:
+    """地图里"还没有"的一节，一层一行：哪条命令出、要多久、能给什么。"""
+    return [f"- {offer(layer, shape.duration_ms)}：{layer.gives}" for layer in _gaps(shape, have)]
+
+
+def summary(shape: Shape, have: Have) -> list[str]:
+    """已有、还没有各一行：vidoc info 和第一次碰这个视频时的那一块用。"""
+    short = ["基本信息"]
+    if have.browsed:
+        short.append("逐秒浏览")
+    if have.charts:
+        short.append("声音图表")
+    if have.transcripts:
+        short.append(f"转写 {len(have.transcripts)} 份")
+    if have.details:
+        short.append(f"细节 {have.details} 张")
+    lines = [f"已有：{'、'.join(short)}"]
+    if gaps := _gaps(shape, have):
+        lines.append("还没有：" + "；".join(offer(layer, shape.duration_ms) for layer in gaps))
+    return lines
+
+
+def status(command: str, shape: Shape, have: Have) -> str | None:
+    """命令输出里的状态，最多一行：只提会让这条命令的结果更丰富、又还没有的那几层。现在只有
+    声音图表有：转写过整片，表里多出句子；逐秒浏览过，多出画面变化列。"""
+    if command != "audio":
+        return None
+    gaps = []
+    if have.overlaid is None:
+        gaps.append(f"{offer(SPEECH, shape.duration_ms)}，表里会多出句子")
+    if shape.picture and not have.picture_changes:
+        gaps.append(f"{offer(BROWSE, shape.duration_ms)}，表里会多出画面变化列")
+    return "还没有：" + "；".join(gaps) if gaps else None
+
+
+def offer(layer: Layer, duration_ms: int) -> str:
+    """一层的名字、命令和按片长估的耗时，如"逐秒浏览 vidoc browse（约 3 分钟）"。"""
+    costs = " · ".join(
+        f"{c.how}{about(c.per_minute * duration_ms / 60_000)}{f'，{c.note}' if c.note else ''}"
+        for c in layer.costs
+    )
+    return f"{layer.name} {layer.command}（{costs}）"
+
+
+def about(seconds: float) -> str:
+    """估的耗时写成量级：不到 1 分钟按 10 秒取整，再长按半分钟取整。"""
+    if seconds < 10:
+        return "不到 10 秒"
+    tens = round(seconds / 10) * 10
+    if tens < 60:
+        return f"约 {tens} 秒"
+    return f"约 {round(seconds / 30) / 2:g} 分钟"
+
+
+def _gaps(shape: Shape, have: Have) -> list[Layer]:
+    """这个视频能有、还没有的层；没有画面就没有逐秒浏览，没有音轨就没有声音图表和转写。"""
+    gaps = []
+    if shape.picture and not have.browsed:
+        gaps.append(BROWSE)
+    if shape.sound and not have.charts:
+        gaps.append(CHARTS)
+    if shape.sound and not have.transcripts and have.overlaid is None:
+        gaps.append(SPEECH)
+    return [layer for layer in gaps if layer not in have.stale]
+
+
+def _said(s: Said) -> str:
+    if s.engine is None:
+        facts = "存下的句子是旧版 vidoc 的格式，读不了；同样的请求再转写时重转"
+    else:
+        language = f"，语言 {s.language}" if s.language else ""
+        facts = f"{s.engine}{language}，{s.sentences} 句"
+    return f"`{s.file}`（{facts}）" if s.file else facts
+
+
+def _mb(size: int) -> str:
+    return f"{size / 1_000_000:.1f} MB"

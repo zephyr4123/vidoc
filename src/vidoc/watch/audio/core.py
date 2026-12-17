@@ -272,10 +272,10 @@ def speech_status(
 
 
 class Picture(Enum):
-    """画面变化叠没叠上；值是表和命令输出里同一句话。音频文件没有画面，不叫人先跑 browse。"""
+    """画面变化叠没叠上；值是表和命令输出里同一句话。音频文件没有画面，不提逐秒浏览。"""
 
     OVERLAID = "画面变化：已叠进图表（每帧新增的信息，字节）"
-    NOT_TAKEN = "画面变化：未取（先跑 vidoc browse）"
+    NOT_TAKEN = "画面变化：没有（逐秒浏览 vidoc browse 时逐帧记下，之后叠进图表）"
     ABSENT = "画面：没有（音频文件）"
 
     @classmethod
