@@ -7,7 +7,7 @@
     |-- skill/                  agent 的读法 SKILL.md 和声音的看法 audio.md，随版本更新；
     |                           各客户端 skill 目录里的软链指向这里
     |-- skill-links             vidoc skill 建过的软链，卸载时按它删
-    |-- models/                 转写模型，第一次 vidoc audio --speech 时才下载
+    |-- models/                 转写模型，第一次用 whisper 转写（vidoc speech）时才下载
     |-- config.toml             设置：转写的默认引擎、默认语言；可以没有（见 config）
     |-- keys/                   云端转写引擎的密钥（doubao.env），只给本人读（600）；
     |                           vidoc rm、clean 只清 videos/，碰不到它和设置，卸载时一并删掉

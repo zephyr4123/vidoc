@@ -81,7 +81,7 @@ class Charted:
 class Said:
     """一份转写。"""
 
-    # 全文（相对视频目录）；声音图表叠的那一份是旧版留下的、没有单独的全文时为空
+    # 全文（相对视频目录）；旧版留下的整片转写没有存档、没有单独的全文，为空
     file: str | None
     # 用的引擎（带模型或服务）；存下的句子读不了时为空
     engine: str | None
@@ -100,7 +100,7 @@ class Have:
     # 导出的音轨占的字节；还没导出为空
     track: int | None
     transcripts: tuple[Said, ...]
-    # 声音图表叠的整片转写；还没转写过整片为空
+    # 声音图表上叠的整片转写，是 transcripts 里的一份：画图时叠上的才算，之后才转写的要等重画
     overlaid: Said | None
     details: int
     # 细节占的字节
@@ -141,13 +141,8 @@ def listed(have: Have) -> list[str]:
         lines.append(f"- 音轨：`audio/track.wav`，声音图表和转写都从它来，{megabytes(have.track)}")
     if have.transcripts:
         lines.append("- 转写：" + "；".join(_said(s) for s in have.transcripts))
-    # 声音图表叠的那一份：有图表才说；旧版留下、没有单独全文的，只有这一行提到它
-    if (o := have.overlaid) is not None and (have.charts or not o.file):
-        lines.append(
-            f"- 声音图表叠的转写：`{o.file}`"
-            if o.file
-            else f"- 声音图表叠的转写：整片，{_said(o)}；旧版留下的，没有单独的全文"
-        )
+    if (o := have.overlaid) is not None:
+        lines.append(f"- 声音图表叠的转写：{f'`{o.file}`' if o.file else '旧版留下的整片转写'}")
     if have.details:
         lines.append(f"- 细节：`detail/` 里 {have.details} 张，{megabytes(have.detail_size)}")
     lines += [
@@ -226,7 +221,7 @@ def _gaps(shape: Shape, have: Have) -> list[Layer]:
         gaps.append(BROWSE)
     if shape.sound and not have.charts:
         gaps.append(CHARTS)
-    if shape.sound and not have.transcripts and have.overlaid is None:
+    if shape.sound and not have.transcripts:
         gaps.append(SPEECH)
     return [layer for layer in gaps if layer not in have.stale]
 
@@ -237,7 +232,7 @@ def _said(s: Said) -> str:
     else:
         language = f"，语言 {s.language}" if s.language else ""
         facts = f"{s.engine}{language}，{s.sentences} 句"
-    return f"`{s.file}`（{facts}）" if s.file else facts
+    return f"`{s.file}`（{facts}）" if s.file else f"整片，{facts}；旧版留下的，没有单独的全文"
 
 
 def megabytes(size: int) -> str:

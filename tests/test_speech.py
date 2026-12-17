@@ -6,6 +6,7 @@
 """
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ import pytest
 from tests.conftest import FakeDoubao, FakeWhisper, only_video, put_key
 from vidoc import pipeline
 from vidoc.cli import main
+from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.core import Line
 from vidoc.split.speech.impl import doubao, whisper_cpp
 
@@ -361,12 +363,154 @@ def test_the_old_audio_speech_still_works_and_says_where_it_went(
     """旧写法留一个周期：audio --speech 先转写、再看声音，提醒转写拆到了 vidoc speech。"""
     assert main(["audio", str(plain_mp4), "0:01..0:02", "--speech", "--language", "ko"]) == 0
     out = capsys.readouterr().out
-    assert out.endswith("提醒：转写拆成了 vidoc speech，audio --speech 以后去掉\n")
+    assert out.count("用时 ") == 1
+    assert "提醒：转写拆成了 vidoc speech，audio --speech 以后去掉" in out
     work = only_video(vidoc_home)
     assert (work / "speech" / "whisper-ko-r00001000-00002000.md").exists()
     assert (work / "audio" / "r00001000-00002000.md").exists()
     assert main(["audio", str(plain_mp4), "--speech"]) == 0
     assert "hello" in (work / "audio" / "m0000.md").read_text(encoding="utf-8")
+
+
+def test_the_old_audio_speech_checks_the_grid_before_transcribing(
+    plain_mp4: Path, vidoc_home: Path, fake_whisper: FakeWhisper
+) -> None:
+    """旧写法：拍网格写错了、或没写要放大的一段，转写之前就停下，什么都没识别、没建目录。"""
+    assert main(["audio", str(plain_mp4), "--speech", "--grid", "120@0:00"]) == 2
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "--speech", "--grid", "快"]) == 2
+    assert fake_whisper.recognized == 0
+    assert not (vidoc_home / "videos").exists()
+
+
+def test_the_same_span_written_twice_is_heard_once(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """一条命令里同一段写了两遍（写法可以不同）：只识别一次，两种写法各有一行结果。"""
+    assert main(["speech", str(plain_mp4), "0:01..0:02", "0:01.0..0:02.00"]) == 0
+    assert fake_whisper.recognized == 1
+    first, second = capsys.readouterr().out.splitlines()[:2]
+    assert first.startswith("0:01..0:02 → ") and second.startswith("0:01.0..0:02.00 → ")
+
+
+def test_spans_heard_before_a_failure_are_written_out(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """几段里中途失败：之前听完的那几段全文已经写出，地图列出的都在；重跑只补没听完的。"""
+    heard = whisper_cpp.transcribe
+
+    def once(*args):  # type: ignore[no-untyped-def]
+        if fake_whisper.recognized:
+            raise SpeechUnavailable("识别失败：网络不通")
+        return heard(*args)
+
+    monkeypatch.setattr(whisper_cpp, "transcribe", once)
+    assert main(["speech", str(plain_mp4), "0:00..0:01", "0:01..0:02"]) == 4
+    work = only_video(vidoc_home)
+    assert (work / "speech" / "whisper-r00000000-00001000.md").exists()
+    assert main(["info", str(plain_mp4)]) == 0
+    readme = (work / "README.md").read_text(encoding="utf-8")
+    listed = [
+        part.split("`")[1] for part in readme.split("\n- 转写：")[1].split("\n")[0].split("；")
+    ]
+    assert listed and all((work / file).exists() for file in listed), listed
+    monkeypatch.setattr(whisper_cpp, "transcribe", heard)
+    assert main(["speech", str(plain_mp4), "0:00..0:01", "0:01..0:02"]) == 0
+    assert fake_whisper.recognized == 2
+
+
+@pytest.mark.parametrize(
+    ("impl", "asked", "key"),
+    [
+        (f"{doubao.NAME} language=ko", ["--engine", "doubao", "--language", "ko"], "doubao-ko"),
+        (f"{whisper_cpp.NAME} language=引擎自定", [], "whisper"),
+        # 还没有 --language 的版本，戳里只有模型
+        (whisper_cpp.NAME, [], "whisper"),
+    ],
+)
+def test_a_whole_transcript_left_by_an_older_vidoc_is_kept_for_the_same_request(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    fake_doubao: FakeDoubao,
+    capsys: pytest.CaptureFixture[str],
+    impl: str,
+    asked: list[str],
+    key: str,
+) -> None:
+    """旧版只留下叠在声音图表上的 speech.json、没有存档：按当时的请求（记在它的增量戳里）存一份、
+    写出全文；同样的请求沿用，不再识别，豆包也就不再上传、不再计费。"""
+    put_key(vidoc_home / "keys")
+    assert main(["speech", str(plain_mp4), *asked]) == 0
+    work = only_video(vidoc_home)
+    # 退回旧版留下的样子：只有 speech.json 和转写那一步的增量戳
+    shutil.rmtree(work / ".state" / "speech")
+    shutil.rmtree(work / "speech")
+    stamp = {"inputs": {}, "impl": impl, "code": "旧版 vidoc"}
+    (work / ".state" / "stamps" / "speech.json").write_text(json.dumps(stamp), encoding="utf-8")
+    sent, recognized = len(fake_doubao.submitted), fake_whisper.recognized
+    capsys.readouterr()
+    assert main(["speech", str(plain_mp4), *asked]) == 0
+    assert "沿用之前同样的转写，没有重新识别" in capsys.readouterr().out
+    assert (len(fake_doubao.submitted), fake_whisper.recognized) == (sent, recognized)
+    assert (work / "speech" / f"{key}.md").exists()
+
+
+def test_a_whole_transcript_without_its_request_is_listed_but_not_reused(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """旧版的 speech.json 没有增量戳，不知道当时按什么语言听的：地图照样列出，同样的请求
+    重新识别。"""
+    assert main(["speech", str(plain_mp4)]) == 0
+    work = only_video(vidoc_home)
+    shutil.rmtree(work / ".state" / "speech")
+    shutil.rmtree(work / "speech")
+    capsys.readouterr()
+    assert main(["info", str(plain_mp4)]) == 0
+    assert "已有：基本信息、转写 1 份" in capsys.readouterr().out.splitlines()
+    readme = (work / "README.md").read_text(encoding="utf-8")
+    assert "\n- 转写：整片，whisper.cpp " in readme and "旧版留下的，没有单独的全文" in readme
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert fake_whisper.recognized == 2
+
+
+def test_the_map_names_the_transcript_the_charts_were_drawn_with(
+    plain_mp4: Path, vidoc_home: Path
+) -> None:
+    """地图说声音图表叠了哪份转写，按画图时实际叠上的：图表之后才转写的，等 vidoc audio
+    重画才算。"""
+    assert main(["audio", str(plain_mp4)]) == 0
+    assert main(["speech", str(plain_mp4)]) == 0
+    readme = only_video(vidoc_home) / "README.md"
+    assert "声音图表叠的转写" not in readme.read_text(encoding="utf-8")
+    assert main(["audio", str(plain_mp4)]) == 0
+    assert "\n- 声音图表叠的转写：`speech/whisper.md`\n" in readme.read_text(encoding="utf-8")
+
+
+def test_a_transcript_record_from_an_older_vidoc_does_not_stop_the_charts(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """叠在图表上的转写记录是旧版 vidoc 的格式、读不了：图表照画、不叠它，地图写明是旧版的。"""
+    assert main(["speech", str(plain_mp4)]) == 0
+    work = only_video(vidoc_home)
+    (work / ".state" / "speech.json").write_text(json.dumps({"version": 0}), encoding="utf-8")
+    capsys.readouterr()
+    assert main(["audio", str(plain_mp4)]) == 0
+    assert "hello" not in (work / "audio" / "m0000.md").read_text(encoding="utf-8")
+    readme = (work / "README.md").read_text(encoding="utf-8")
+    assert "声音图表叠的转写" not in readme
+    assert (
+        "\n- 转写：留下的记录是旧版 vidoc 的格式，读不了；vidoc speech 再跑一次时按新版重写"
+        in readme
+    )
 
 
 def test_engine_and_language_on_audio_point_to_vidoc_speech(

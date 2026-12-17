@@ -11,17 +11,15 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from vidoc import config, contract_io, installer, pipeline, workspace
-from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.split.sound import contract as sound_contract
-from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech.contract import Ask, LanguageUnknown, SpeechUnavailable, Supplies
 from vidoc.timeline.ids import Span, SpanError, check_within, parse_span, span_text, timestamp
-from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio.core import (
     Grid,
     GridError,
@@ -160,16 +158,12 @@ def main(argv: list[str] | None = None) -> int:
                 ask = _speech_ask(root, args.engine, args.language)
                 return _speech(root, args.video, args.spans, ask, args.verbose)
             case "audio":
-                if not args.speech:
-                    if args.engine is not None or args.language is not None:
-                        raise _Stop(2, "--engine、--language 是转写用的：vidoc speech")
-                    return _audio(root, args.video, args.spans, args.grid, args.verbose)
-                # 旧写法：先转写，再看声音
-                ask = _speech_ask(root, args.engine, args.language)
-                said = _speech(root, args.video, args.spans, ask, args.verbose)
-                done = _audio(root, args.video, args.spans, args.grid, args.verbose)
-                print("提醒：转写拆成了 vidoc speech，audio --speech 以后去掉")
-                return said or done
+                legacy = None
+                if args.speech:  # 旧写法：先转写，再看声音
+                    legacy = _speech_ask(root, args.engine, args.language)
+                elif args.engine is not None or args.language is not None:
+                    raise _Stop(2, "--engine、--language 是转写用的：vidoc speech")
+                return _audio(root, args.video, args.spans, args.grid, legacy, args.verbose)
             case "list":
                 return _list(root)
             case "rm":
@@ -218,37 +212,52 @@ def _info(root: Path, video: Path, verbose: bool) -> int:
 
 def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) -> int:
     _logging(verbose)
-    started = time.monotonic()
-    video, fp, workdir = _open(root, video)
-    fresh = not workdir.exists()
     until = "replay" if command == "replay" else "grid"
-    with _products(workdir):
-        with _checked(workdir):
-            pipeline.run(video, fp, workdir, budget, until)
-        print(f"产物目录：{workdir}")
-        print(f"地图：{workdir / index_contract.FILE}")
+    with _opened(root, video, "browse", picture=True) as o:
+        pipeline.run(o.video, o.fp, o.workdir, budget, until)
+        if not o.fresh:  # 第一次碰这个视频时，地图在哪写在收尾的概况里
+            print(f"地图：{o.workdir / index_contract.FILE}")
         if until == "replay":
-            _summarize(workdir)
-        reminders = ["prepare 已改名 browse，旧名以后去掉"] if command == "prepare" else []
-        _close(root, workdir, "browse", fresh, started, reminders)
+            _summarize(o.workdir)
+        if command == "prepare":
+            o.reminders.append("prepare 已改名 browse，旧名以后去掉")
     return 0
 
 
-def _close(
-    root: Path,
-    workdir: Path,
-    command: str,
-    fresh: bool,
-    started: float,
-    reminders: list[str] | None = None,
-) -> None:
-    """命令输出的后半：用时，有异常才有的提醒；再按视频目录里实际有的重写地图，给出和这条命令
-    有关的状态（最多一行），第一次碰这个视频（fresh）时换成全部层的有没有和代价。"""
-    print(f"用时 {_took(time.monotonic() - started)}")
-    for reminder in reminders or []:
-        print(f"提醒：{reminder}")
-    for line in pipeline.index(workdir, workspace.guide(root), command, fresh=fresh):
-        print(line)
+@dataclass
+class _Opened:
+    """认出的视频：原视频的绝对路径、内容指纹、产物目录、取材的结果。"""
+
+    video: Path
+    fp: str
+    workdir: Path
+    source: probe_contract.Source
+    # 第一次碰这个视频（还没有地图）：收尾时给出概况，和全部层的有没有、代价
+    fresh: bool
+    # 有异常才有的提醒（如音频传到了云端），收尾时写在用时后面
+    reminders: list[str] = field(default_factory=list)
+
+
+@contextmanager
+def _opened(root: Path, video: Path, command: str, *, picture: bool) -> Iterator[_Opened]:
+    """看视频的命令都这样开头和收尾：认出视频、取材，交给命令做它的事；做完写用时和提醒，按视频
+    目录里实际有的重写地图，给出和这条命令有关的状态（最多一行），第一次碰这个视频时换成全部层的
+    有没有和代价。picture：这条命令要画面，音频文件就停下（退出码 2），不留下这次新建的目录。产物
+    的记录坏了（被改过的）提示删掉重跑，退出码 3。中途停下的命令不收尾。"""
+    started = time.monotonic()
+    video, fp, workdir = _open(root, video)
+    # 有地图就给过概况：目录在、地图不在，是上一条命令取材之后就停下了
+    fresh = not (workdir / index_contract.FILE).exists()
+    with _products(workdir):
+        with _checked(workdir):
+            source = pipeline.probe(video, fp, workdir, picture=picture)
+        opened = _Opened(video, fp, workdir, source, fresh)
+        yield opened
+        print(f"用时 {_took(time.monotonic() - started)}")
+        for reminder in opened.reminders:
+            print(f"提醒：{reminder}")
+        for line in pipeline.index(workdir, workspace.guide(root), command, fresh=fresh):
+            print(line)
 
 
 def _took(seconds: float) -> str:
@@ -267,15 +276,8 @@ def _frame(
     region = parse_crop(crop) if crop is not None else None
     if sheet:
         check_sheet(specs)
-    started = time.monotonic()
-    video, fp, workdir = _open(root, video)
-    fresh = not workdir.exists()
-    with _products(workdir):
-        with _checked(workdir):
-            pipeline.probe(video, fp, workdir, picture=True)
-        taken = pipeline.take(video, workdir, specs, region, sheet)
-        _taken(texts, specs, sheet, taken)
-        _close(root, workdir, "frame", fresh, started)
+    with _opened(root, video, "frame", picture=True) as o:
+        _taken(texts, specs, sheet, pipeline.take(o.video, o.workdir, specs, region, sheet))
     return 0
 
 
@@ -345,77 +347,78 @@ def _speech(root: Path, video: Path, texts: list[str], ask: Ask, verbose: bool) 
     _logging(verbose)
     # 写法先全部核对：写错了不必先导出音轨
     spans = [parse_span(text) for text in texts]
-    started = time.monotonic()
-    video, fp, workdir = _open(root, video)
-    fresh = not workdir.exists()
-    with _products(workdir):
-        with _checked(workdir):
-            source = pipeline.probe(video, fp, workdir, picture=False)
+    with _opened(root, video, "speech", picture=False) as o:
         for span in spans:
-            check_within(span, source.duration_ms)
-        if not source.has_audio:
-            print(f"这个视频没有音轨：{video}")
-            _close(root, workdir, "speech", fresh, started)
-            return 0
-        try:
-            done = pipeline.transcribe(video, fp, workdir, lambda: _supplies(root, ask), ask, spans)
-        except SpeechUnavailable as e:
-            # 导出的音轨留着：重跑同一条命令时跳过，只补转写
-            raise _Stop(4, str(e)) from e
-        for text, t in zip(texts or ["整片"], done, strict=True):
-            status = speech_status(
-                t.speech.engine, t.speech.language, [x.text for x in t.speech.sentences]
-            )
-            kept = "（沿用之前同样的转写，没有重新识别）" if t.reused else ""
-            print(f"{text} → {status}{kept}  {t.file}")
-        cloud = pipeline.speech_cloud(ask.engine)
-        uploaded = cloud is not None and not all(t.reused for t in done)
-        reminders = [f"已把要听的音频传到{cloud}识别"] if uploaded else []
-        _close(root, workdir, "speech", fresh, started, reminders)
+            check_within(span, o.source.duration_ms)
+        if o.source.has_audio:
+            _transcribe(root, o, texts, spans, ask)
+        else:
+            print(f"这个视频没有音轨：{o.video}")
     return 0
 
 
-def _audio(root: Path, video: Path, texts: list[str], grid_text: str | None, verbose: bool) -> int:
+def _transcribe(root: Path, o: _Opened, texts: list[str], spans: list[Span], ask: Ask) -> None:
+    """转写，一段一行：写法、句数和语言、是不是沿用的、全文在哪；传到云端识别了就提醒一句。"""
+    try:
+        done = pipeline.transcribe(
+            o.video, o.fp, o.workdir, lambda: _supplies(root, ask), ask, spans
+        )
+    except SpeechUnavailable as e:
+        # 导出的音轨留着：重跑同一条命令时跳过，只补转写
+        raise _Stop(4, str(e)) from e
+    for text, t in zip(texts or ["整片"], done, strict=True):
+        texts_heard = [x.text for x in t.speech.sentences]
+        status = speech_status(t.speech.engine, t.speech.language, texts_heard)
+        kept = "（沿用之前同样的转写，没有重新识别）" if t.reused else ""
+        print(f"{text} → {status}{kept}  {t.file}")
+    cloud = pipeline.speech_cloud(ask.engine)
+    if cloud is not None and not all(t.reused for t in done):
+        o.reminders.append(f"已把要听的音频传到{cloud}识别")
+
+
+def _audio(
+    root: Path,
+    video: Path,
+    texts: list[str],
+    grid_text: str | None,
+    legacy: Ask | None,
+    verbose: bool,
+) -> int:
+    """legacy：旧写法 audio --speech，先转写写了的几段（没写就是整片），再看声音。"""
     _logging(verbose)
-    # 写法先全部核对：写错了不必先处理一遍视频
+    # 写法先全部核对：写错了不必先处理一遍视频，也不必先转写
     spans = [parse_span(text) for text in texts]
     grid = parse_grid(grid_text) if grid_text is not None else None
     if grid is not None and not spans:
         raise GridError("--grid 标在放大的一段上：写上要放大的时间段，整分钟就写 0:00..1:00")
     # matplotlib 默认把字体缓存写进 ~/.matplotlib/：放进 ~/.vidoc/，随环境一起删
     os.environ["MPLCONFIGDIR"] = str(workspace.chart_cache(root))
-    started = time.monotonic()
-    video, fp, workdir = _open(root, video)
-    fresh = not workdir.exists()
-    with _products(workdir):
-        # 只看声音不必先拆画面：取材就够了
-        with _checked(workdir):
-            source = pipeline.probe(video, fp, workdir, picture=False)
+    with _opened(root, video, "audio", picture=False) as o:
         for span in spans:
-            check_within(span, source.duration_ms)
-        if not source.has_audio:
-            print(f"这个视频没有音轨：{video}")
-        else:
-            _listened(workdir, source, spans, grid, texts, pipeline.listen(video, fp, workdir))
-        _close(root, workdir, "audio", fresh, started)
+            check_within(span, o.source.duration_ms)
+        if not o.source.has_audio:
+            print(f"这个视频没有音轨：{o.video}")
+            return 0
+        if legacy is not None:
+            _transcribe(root, o, texts, spans, legacy)
+            o.reminders.append("转写拆成了 vidoc speech，audio --speech 以后去掉")
+        _listened(o, spans, grid, texts, pipeline.listen(o.video, o.fp, o.workdir))
     return 0
 
 
 def _listened(
-    workdir: Path,
-    source: probe_contract.Source,
+    o: _Opened,
     spans: list[Span],
     grid: Grid | None,
     texts: list[str],
-    audio: audio_contract.Audio,
+    listened: pipeline.Listened,
 ) -> None:
     """vidoc audio 的结果：音轨、整体响度、节拍候选、每分钟的图表、叠上的转写和画面变化，放大的
     每一段一行。叠不上的（还没转写、还没逐秒浏览）不在这里写，由状态那一行写。"""
+    workdir, source, audio = o.workdir, o.source, listened.audio
     zoomed = pipeline.zoom(workdir, spans, grid)
     sound = contract_io.read(workdir / sound_contract.FILE, sound_contract.Sound)
-    said = workdir / speech_contract.FILE
-    heard = contract_io.read(said, speech_contract.Speech) if said.exists() else None
-    picture = Picture.of(source.has_picture, (workdir / frames_contract.INFO_FILE).exists())
+    picture = Picture.of(source.has_picture, audio.picture)
     track = workdir / sound.track
     length = timestamp(source.duration_ms)
     if not source.has_picture:
@@ -433,7 +436,7 @@ def _listened(
     )
     top = max(audio.minutes, key=lambda m: (m.loudest_db, -m.loudest_ms))
     print(f"最响：{timestamp(top.loudest_ms)}，{round(top.loudest_db)} dB")
-    if heard is not None:
+    if (heard := listened.speech) is not None:
         print(speech_status(heard.engine, heard.language, [x.text for x in heard.sentences]))
     if picture is not Picture.NOT_TAKEN:
         print(picture.value)

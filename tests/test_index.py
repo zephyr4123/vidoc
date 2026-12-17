@@ -54,6 +54,27 @@ def test_only_the_first_command_on_a_video_shows_every_layer(
     assert len(again) == 2 and again[1].startswith("用时 ")
 
 
+def test_a_command_that_stopped_after_reading_the_file_still_counts_as_the_first(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """第一条命令读完文件就停下了（云端引擎没放密钥）：概况还没给过，下一条命令照第一次给。"""
+    assert main(["speech", str(plain_mp4), "--engine", "doubao"]) == 4
+    capsys.readouterr()
+    assert main(["frame", str(plain_mp4), "0:01.5"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("新视频：") for line in out), out
+
+
+def test_browse_names_the_map_once(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """逐秒浏览的结果就在地图里：地图在哪写一次，第一次碰这个视频时写在概况那一块里。"""
+    for _ in range(2):
+        assert main(["browse", str(plain_mp4)]) == 0
+        out = capsys.readouterr().out
+        assert out.count("地图：") == 1 and "产物目录" not in out, out
+
+
 def test_a_record_left_by_an_older_vidoc_does_not_stop_other_commands(
     plain_mp4: Path, vidoc_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

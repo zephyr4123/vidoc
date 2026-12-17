@@ -6,11 +6,14 @@
 后面带上网格（`_g112.81-401`），和细节加了裁剪框一样另存一份。
 """
 
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
 
+from vidoc import contract_io
 from vidoc.split.sound import contract as sound_contract
+from vidoc.split.speech import contract as speech_contract
 
 FILE = ".state/audio.json"
 # 和音轨同一个目录
@@ -60,8 +63,18 @@ class Tempo(BaseModel):
 
 
 class Audio(BaseModel):
-    # v2 加了全片的节拍候选；v1 的旧文件由这一步重跑覆盖（代码变了，增量戳就变）
-    version: Literal[2] = 2
+    # v3 记下画图时叠了什么；旧版的文件由这一步重跑覆盖（代码变了，增量戳就变）
+    version: Literal[3] = 3
     minutes: list[Minute]
     # 全片的节拍候选，强的在前；片子不到 10 秒不估为空，起音不成周期是空列表
     tempo: list[Tempo] | None
+    # 叠上的整片转写：画图时 speech.json 的内容指纹；没叠为空。之后再转写的要等重画才叠上
+    speech: str | None
+    # 叠上了逐帧的画面变化（逐秒浏览时记下的）
+    picture: bool
+
+
+def drawn(audio: Audio, workdir: Path) -> bool:
+    """图表上叠的就是现在的整片转写：画图时记下的内容指纹和 speech.json 对得上。"""
+    path = workdir / speech_contract.FILE
+    return audio.speech is not None and path.exists() and contract_io.digest(path) == audio.speech

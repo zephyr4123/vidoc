@@ -67,8 +67,10 @@ class Step:
 
 def probe(video: Path, fp: str, workdir: Path, *, picture: bool) -> probe_contract.Source:
     """取材：每条命令都从这里出发，产物写进 workdir。fp 是 video 的内容指纹，由调用方算好传入。
-    picture：这条命令要画面，音频文件就停下（UnsupportedInput）。"""
+    picture：这条命令要画面，音频文件就停下（UnsupportedInput）。旧版留下的整片转写也在这里收进
+    存档：转写之前就要认得出同样的请求，地图也要列得出它。"""
     _advance(workdir, fp, [_probe(video, fp, workdir)])
+    _adopt(workdir)
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     if picture and not source.has_picture:
         raise probe_contract.UnsupportedInput(
@@ -129,13 +131,19 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
     _advance(workdir, fp, steps[: names.index(until) + 1])
 
 
-def listen(video: Path, fp: str, workdir: Path) -> audio_contract.Audio:
+@dataclass(frozen=True)
+class Listened:
+    """vidoc audio 的结果：图表的记录，和图表上叠的整片转写（没叠为空）。"""
+
+    audio: audio_contract.Audio
+    speech: speech_contract.Speech | None
+
+
+def listen(video: Path, fp: str, workdir: Path) -> Listened:
     """vidoc audio：导出对齐时间轴的音轨，每分钟画声音图、排逐秒表。调用方先确认有音轨。
 
-    转写过整片（vidoc speech）就把转写叠上，取过帧（vidoc browse）就把画面变化也叠上；不为它们
-    先转写、先拆画面。"""
-    with_speech = (workdir / speech_contract.FILE).exists()
-    with_picture = (workdir / frames_contract.INFO_FILE).exists()
+    转写过整片（vidoc speech）就把转写叠上，逐秒浏览过（vidoc browse）就把画面变化也叠上；不为
+    它们先转写、先拆画面。叠什么由声音图表这一步定，它们变了图表就重画。"""
     steps = [
         _probe(video, fp, workdir),
         _sound(video, workdir),
@@ -143,28 +151,23 @@ def listen(video: Path, fp: str, workdir: Path) -> audio_contract.Audio:
             "audio",
             # 做完的标志是第一分钟的表：audio/ 被删了，音轨重新导出后图表也重画
             audio_contract.minute_files(0)[1],
-            (
-                probe_contract.FILE,
-                sound_contract.FILE,
-                *([speech_contract.FILE] if with_speech else []),
-                *([frames_contract.INFO_FILE] if with_picture else []),
-            ),
+            (probe_contract.FILE, sound_contract.FILE, *audio_step.overlays(workdir)),
             f"{bands.NAME} {tempo.NAME} {chart.NAME}",
             lambda: audio_step.run(workdir),
         ),
     ]
     _advance(workdir, fp, steps)
-    return contract_io.read(workdir / audio_contract.FILE, audio_contract.Audio)
+    audio = contract_io.read(workdir / audio_contract.FILE, audio_contract.Audio)
+    speech = workdir / speech_contract.FILE
+    drawn = audio_contract.drawn(audio, workdir)
+    return Listened(audio, contract_io.read(speech, speech_contract.Speech) if drawn else None)
 
 
-def zoom(workdir: Path, spans: list[Span], grid: Grid | None) -> list[audio_step.Zoomed]:
+def zoom(workdir: Path, spans: list[Span], grid: Grid | None) -> list[Zoomed]:
     """把一段声音放大，写了拍网格就标上拍：在 listen 之后。同样的一段（和同一张网格）是同一个
     文件，vidoc 和叠在上面的东西（音轨、整片转写、画面变化）都没变就直接返回。"""
-    layers = [
-        sound_contract.FILE,
-        *(f for f in (speech_contract.FILE, frames_contract.INFO_FILE) if (workdir / f).exists()),
-    ]
-    return audio_step.zoom(workdir, spans, grid, Views(workdir, _version(workdir, layers)))
+    inputs = [sound_contract.FILE, *audio_step.overlays(workdir)]
+    return audio_step.zoom(workdir, spans, grid, Views(workdir, _version(workdir, inputs)))
 
 
 @dataclass(frozen=True)
@@ -184,27 +187,48 @@ def transcribe(
     ask: speech_contract.Ask,
     spans: list[Span],
 ) -> list[Transcript]:
-    """vidoc speech：转写整片（spans 为空），或只听这几段、各自从写的起点开始听。调用方先确认
-    有音轨。用 ask 选的引擎和语言；同样的请求转写过就沿用，都转写过就不用密钥、不导出音轨。
-    有要识别的才取 supplies（引擎要用的模型、密钥），在导出音轨之前：密钥没放好不必先导出。
-    引擎用不了（如断网）时，导出的音轨留着，重跑时跳过。整片的那一份叠进声音图表。"""
-    asked: list[Span | None] = [*spans] or [None]
-    found = [speech_step.kept(workdir, ask, span) for span in asked]
-    heard = [x for x in found if x is not None]
-    if len(heard) < len(asked):
+    """vidoc speech：转写整片（spans 为空），或只听这几段、各自从写的起点开始听，一段一份结果。
+    调用方先确认有音轨。用 ask 选的引擎和语言；同样的请求转写过就沿用，同一段写了几遍只听一次；
+    都转写过就不用密钥、不导出音轨。有要识别的才取 supplies（引擎要用的模型、密钥），在导出音轨
+    之前：密钥没放好不必先导出。每听完一段就写出它的全文：中途失败（如断网）时，之前听完的都在，
+    导出的音轨也留着，重跑时只补没听完的。整片的那一份叠进声音图表。"""
+    written: list[Span | None] = [*spans] or [None]
+    found = {span: speech_step.kept(workdir, ask, span) for span in dict.fromkeys(written)}
+    done = {span: _transcript(workdir, span, x) for span, x in found.items() if x is not None}
+    if missing := [span for span, x in found.items() if x is None]:
         ready = supplies()
         _advance(workdir, fp, [_probe(video, fp, workdir), _sound(video, workdir)])
-        heard = [
-            x or speech_step.run(workdir, ready, ask, span)
-            for x, span in zip(found, asked, strict=True)
-        ]
-    done = []
-    for span, x in zip(asked, heard, strict=True):
-        if span is None:
-            speech_step.use(workdir, x.speech)
-        file = audio_step.transcript(workdir, x.key, x.speech, span)
-        done.append(Transcript(x.speech, file, x.reused))
-    return done
+        for span in missing:
+            done[span] = _transcript(workdir, span, speech_step.run(workdir, ready, ask, span))
+    return [done[span] for span in written]
+
+
+def _transcript(workdir: Path, span: Span | None, x: speech_step.Transcribed) -> Transcript:
+    """听完（或沿用）的一份：整片的叠进声音图表，全文写出来。"""
+    if span is None:
+        speech_step.use(workdir, x.speech)
+    return Transcript(x.speech, audio_step.transcript(workdir, x.key, x.speech, span), x.reused)
+
+
+def _adopt(workdir: Path) -> None:
+    """旧版 vidoc 转写整片时只写 speech.json（叠在声音图表上）和转写那一步的增量戳，没有存档：
+    按戳里记的请求存一份、写出全文，同样的请求沿用，不再识别（豆包也就不再上传、计费）。戳的
+    实现一栏写着要求的语言（`language=ko`，没要求是"引擎自定"）；更早的版本还没有 --language，
+    只写模型，是引擎自己定的。没有戳、读不了，就不知道当时按什么语言听的：不动它，地图照实写是
+    旧版留下的，同样的请求重新识别。收进存档后旧戳删掉。"""
+    stamp = workdir / STAMP_DIR / "speech.json"
+    if not stamp.exists():
+        return
+    try:
+        impl = json.loads(stamp.read_text(encoding="utf-8"))["impl"]
+    except (json.JSONDecodeError, KeyError, TypeError) as e:
+        log.warning("旧版转写的增量戳读不了，不知道当时的请求，整片转写不收进存档：%s", e)
+        return
+    _, said, asked = str(impl).rpartition(" language=")
+    language = None if not said or asked == "引擎自定" else asked
+    if (x := speech_step.adopt(workdir, language)) is not None:
+        audio_step.transcript(workdir, x.key, x.speech, None)
+        stamp.unlink()
 
 
 def check_speech(ask: speech_contract.Ask) -> None:
@@ -302,4 +326,4 @@ def _version(workdir: Path, inputs: list[str]) -> str:
 
 
 def _hashes(workdir: Path, names: Iterable[str]) -> dict[str, str]:
-    return {name: hashlib.sha256((workdir / name).read_bytes()).hexdigest() for name in names}
+    return {name: contract_io.digest(workdir / name) for name in names}

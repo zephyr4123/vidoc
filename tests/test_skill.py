@@ -120,6 +120,7 @@ def test_transcript_is_read_from_the_guide_alone() -> None:
     for note in ("画面上的字是原文", "没转出来不等于没人说、没人唱", "带 ♪ 的是唱的"):
         assert note in GUIDE, note
     assert "画面上的字是原文" not in AUDIO and "♪" not in AUDIO
+    assert "单独转写" not in AUDIO  # 只听一段是 vidoc speech 的事，读法在 SKILL.md
 
 
 def test_audio_files_are_named_where_the_client_decides_to_load_the_skill() -> None:

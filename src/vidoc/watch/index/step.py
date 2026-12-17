@@ -92,7 +92,8 @@ def inventory(workdir: Path) -> tuple[layers.Have, grid_contract.Sheets | None]:
     track = workdir / sound_contract.TRACK
     track_size = track.stat().st_size if track.exists() else None
     charts = None
-    if audio := readable(audio_contract.FILE, audio_contract.Audio, layers.CHARTS):
+    audio = readable(audio_contract.FILE, audio_contract.Audio, layers.CHARTS)
+    if audio is not None:
         charts = layers.Charted(
             minutes=len(audio.minutes),
             first=audio.minutes[0].chart,
@@ -109,18 +110,23 @@ def inventory(workdir: Path) -> tuple[layers.Have, grid_contract.Sheets | None]:
             log.warning("%s 读不了，同样的请求再转写时重转：%s", path, e)
             file = audio_contract.transcript_file(path.stem)
             transcripts.append(layers.Said(file, None, None, 0))
-    overlaid = None
+    # 最近一次整片转写：有存档就是存档里的那份；旧版只留下它、没有存档的，也算一份
+    whole = None
     if in_use := readable(speech_contract.FILE, speech_contract.Speech, layers.SPEECH):
         key = next((k for k, s in kept.items() if s == in_use), None)
-        overlaid = _said(key, in_use)
-    details = sorted((workdir / detail_contract.DIR).glob("*.jpg"))
+        whole = _said(key, in_use)
+        if key is None:
+            transcripts.append(whole)
+    # 声音图表叠的：画图时叠上的才算，之后才转写的要等重画
+    drawn = audio is not None and audio_contract.drawn(audio, workdir)
+    details = sorted((workdir / detail_contract.DIR).glob(detail_contract.IMAGES))
     have = layers.Have(
         browsed=browsed,
         picture_changes=(workdir / frames_contract.INFO_FILE).exists(),
         charts=charts,
         track=track_size,
         transcripts=tuple(transcripts),
-        overlaid=overlaid,
+        overlaid=whole if drawn else None,
         details=len(details),
         detail_size=sum(p.stat().st_size for p in details),
         stale=tuple(stale),
@@ -170,7 +176,7 @@ def video(source: probe_contract.Source) -> core.Video:
 
 
 def _said(key: str | None, speech: speech_contract.Speech) -> layers.Said:
-    """key：存下的这份转写的名字，全文按它命名；声音图表叠的那一份对不上任何一份时为空。"""
+    """key：存下的这份转写的名字，全文按它命名；旧版留下的整片转写没有存档，为空。"""
     return layers.Said(
         file=audio_contract.transcript_file(key) if key else None,
         engine=speech.engine,

@@ -98,16 +98,20 @@ def test_the_listing_says_where_each_layer_is_what_made_it_and_its_size() -> Non
 
 
 def test_a_transcript_left_by_an_older_vidoc_is_named_as_such() -> None:
-    """叠在图表上的整片转写是旧版留下的、没有单独的全文：照实写；存下的读不了也照实写。"""
+    """旧版留下的整片转写没有存档、没有单独的全文：照实写，也算一份；存下的读不了也照实写。"""
     old = Said(None, "whisper.cpp ggml-small.bin", "en", 516)
     broken = Said("speech/whisper-ko.md", None, None, 0)
-    have = Have(**{**NOTHING.__dict__, "transcripts": (broken,), "overlaid": old})
-    assert layers.listed(have)[1:] == [
+    charts = Charted(minutes=1, first="audio/m0000.png", zooms=0, size=1_000)
+    have = Have(
+        **{**NOTHING.__dict__, "charts": charts, "transcripts": (broken, old), "overlaid": old}
+    )
+    assert layers.listed(have)[2:] == [
         "- 转写：`speech/whisper-ko.md`（存下的句子是旧版 vidoc 的格式，读不了；"
-        "同样的请求再转写时重转）",
-        "- 声音图表叠的转写：整片，whisper.cpp ggml-small.bin，语言 en，516 句；"
+        "同样的请求再转写时重转）；整片，whisper.cpp ggml-small.bin，语言 en，516 句；"
         "旧版留下的，没有单独的全文",
+        "- 声音图表叠的转写：旧版留下的整片转写",
     ]
+    assert layers.summary(LECTURE, have)[0] == "已有：基本信息、声音图表、转写 2 份"
 
 
 def test_a_layer_whose_record_is_from_an_older_vidoc_is_neither_had_nor_missing() -> None:

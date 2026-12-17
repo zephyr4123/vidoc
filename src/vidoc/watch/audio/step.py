@@ -7,7 +7,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from vidoc import contract_io
+from vidoc.contract_io import ContractError
 from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.sound import contract as sound_contract
@@ -33,11 +36,19 @@ class Zoomed:
 
 @dataclass(frozen=True)
 class _Overlay:
-    """叠在声音上的：转写（转写过才有）和画面变化（取过帧才有；音频文件没有画面）。"""
+    """叠在声音上的：转写（转写过整片才有）和画面变化（逐秒浏览过才有；音频文件没有画面）。"""
 
     heard: core.Heard | None
+    # 叠上的 speech.json 的内容指纹，记进 audio.json
+    speech: str | None
     frames: core.Frames | None
     picture: core.Picture
+
+
+def overlays(workdir: Path) -> list[str]:
+    """叠在声音上的东西的记录（相对视频目录）：转写过整片就有 speech.json，逐秒浏览过就有逐帧的
+    新增信息。图表的增量戳、放大的版本都按它们算，画的时候也只读它们。"""
+    return [f for f in (speech_contract.FILE, frames_contract.INFO_FILE) if (workdir / f).exists()]
 
 
 def run(workdir: Path) -> out.Audio:
@@ -68,6 +79,8 @@ def run(workdir: Path) -> out.Audio:
         tempo=None if whole is None else [
             out.Tempo(bpm=t.bpm, first_ms=t.first_ms, strength=t.strength) for t in whole
         ],
+        speech=overlay.speech,
+        picture=overlay.frames is not None,
     )  # fmt: skip
     contract_io.write(workdir / out.FILE, audio)
     log.info(
@@ -181,27 +194,27 @@ def _track(workdir: Path) -> bands.Track:
 
 
 def _overlay(workdir: Path, source: probe_contract.Source) -> _Overlay:
-    frames = _frames(workdir)
+    speech = _readable(workdir, speech_contract.FILE, speech_contract.Speech)
+    info = _readable(workdir, frames_contract.INFO_FILE, frames_contract.Info)
+    frames = None if info is None else core.Frames(info.ms, info.info)
     return _Overlay(
-        _heard(workdir), frames, core.Picture.of(source.has_picture, frames is not None)
+        heard=None if speech is None else _heard_of(speech),
+        speech=None if speech is None else contract_io.digest(workdir / speech_contract.FILE),
+        frames=frames,
+        picture=core.Picture.of(source.has_picture, frames is not None),
     )
 
 
-def _frames(workdir: Path) -> core.Frames | None:
-    """取过帧就有逐帧的新增信息。"""
-    path = workdir / frames_contract.INFO_FILE
-    if not path.exists():
+def _readable[M: BaseModel](workdir: Path, name: str, model: type[M]) -> M | None:
+    """叠上去的一样记录（见 overlays）。旧版 vidoc 的格式读不了就不叠，图表照画：地图把这一层记作
+    旧版，那一层再跑一次就按新版重写。"""
+    if name not in overlays(workdir):
         return None
-    info = contract_io.read(path, frames_contract.Info)
-    return core.Frames(info.ms, info.info)
-
-
-def _heard(workdir: Path) -> core.Heard | None:
-    """转写过就有 speech.json。"""
-    path = workdir / speech_contract.FILE
-    if not path.exists():
+    try:
+        return contract_io.read(workdir / name, model)
+    except ContractError as e:
+        log.warning("%s 读不了，不叠：%s", name, e)
         return None
-    return _heard_of(contract_io.read(path, speech_contract.Speech))
 
 
 def _heard_of(speech: speech_contract.Speech) -> core.Heard:

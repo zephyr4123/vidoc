@@ -3,7 +3,8 @@
 
 每次转写存一份，名字是这次的请求（引擎、语言、只听一段时的起止）。同样的请求、引擎和模型也没变，
 就沿用存下的，不再识别：换回原来的引擎不重传、不重计费。识别失败不动存下的。vidoc 升级不作废
-它们：识别结果只取决于引擎和模型，和 vidoc 的代码无关；存档的格式变了才重转、覆盖。
+它们：识别结果主要取决于引擎和模型；vidoc 整理句子的写法变了也不重转，省下重新识别的时间和云端的
+费用。存档的格式变了才重转、覆盖。旧版 vidoc 只留下整片的 speech.json，按当时的请求收进存档。
 
 引擎一个文件一个，做的都是"16 kHz 单声道的人声 → 带时间的句子"：换成 16 kHz、截出要听的一段、
 时间加回全片、整理句子都在这里统一做，引擎只管识别和它自己的毛病。加一个引擎就在 impl/ 加一个
@@ -102,6 +103,32 @@ def run(workdir: Path, supplies: out.Supplies, ask: out.Ask, span: Span | None) 
         "转写完成 key=%s language=%s sentences=%d", key, speech.language, len(speech.sentences)
     )
     return Transcribed(key, speech, False)
+
+
+def adopt(workdir: Path, language: str | None) -> Transcribed | None:
+    """旧版 vidoc 转写整片时只写 speech.json、没有存档：按当时的请求存一份，之后同样的请求沿用。
+    引擎按句子里记的认；language 是当时要求的语言（调用方从旧版的增量戳读出，没要求为空）。这个
+    请求已经有存档、句子读不了、认不出引擎（如换过模型）就不动，交出 None。"""
+    path = workdir / out.FILE
+    if not path.exists():
+        return None
+    try:
+        speech = contract_io.read(path, out.Speech)
+    except ContractError as e:
+        log.warning("旧版留下的整片转写读不了，不收进存档：%s", e)
+        return None
+    engine = next((e for e, m in ENGINES.items() if speech.engine == m.NAME), None)
+    if engine is None:
+        log.warning("旧版留下的整片转写用的 %s 现在没有，不收进存档", speech.engine)
+        return None
+    key = core.key(engine, language, None)
+    archive = workdir / out.archived(key)
+    if archive.exists():
+        return None
+    archive.parent.mkdir(exist_ok=True)
+    contract_io.write(archive, speech)
+    log.info("旧版留下的整片转写收进存档 key=%s", key)
+    return Transcribed(key, speech, True)
 
 
 def use(workdir: Path, speech: out.Speech) -> None:

@@ -1,5 +1,6 @@
 """按契约读写步骤的输出文件：写入前校验、原子落盘；读出时先查格式版本再校验。"""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,11 @@ def write_text(path: Path, text: str) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
+
+
+def digest(path: Path) -> str:
+    """文件内容的指纹：增量戳、按需取的图的版本，和"图表上叠的是哪一份"都按它比。"""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def read[M: BaseModel](path: Path, model: type[M]) -> M:
