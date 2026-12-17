@@ -3,11 +3,17 @@
 
 import re
 from pathlib import Path
+from typing import cast
 
 import pytest
 
+from vidoc import workspace
 from vidoc.cli import main
 from vidoc.split.sound.contract import RATE
+from vidoc.split.speech import contract as speech_contract
+from vidoc.split.speech import step as speech_step
+from vidoc.split.speech.contract import Ask, EngineName
+from vidoc.split.speech.impl import doubao
 from vidoc.timeline.ids import parse_span, timestamp
 from vidoc.watch.audio.contract import SPEECH, minute_files, zoom_files
 from vidoc.watch.audio.core import (
@@ -67,9 +73,23 @@ def test_guide_leaves_token_costs_out() -> None:
 
 
 def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
-    assert "`vidoc audio <视频或音频文件> [起..止]... [--grid BPM@时间] [--speech]`" in GUIDE
+    assert (
+        "`vidoc audio <视频或音频文件> [起..止]... [--grid BPM@时间] "
+        "[--speech [--engine whisper|doubao] [--language 代码]]`" in GUIDE
+    )
     assert "和本文件同一目录的 `audio.md`（不在视频目录里）" in GUIDE
     assert "退出码 4" in GUIDE
+
+
+def test_guide_names_the_engines_and_languages_the_command_takes() -> None:
+    """SKILL 写的引擎、密钥文件、语言例子，和命令认的一致：改了引擎或密钥位置，这里先报错。"""
+    for engine in speech_contract.ENGINES:
+        assert engine in GUIDE
+    assert f"`~/.vidoc/{workspace.KEYS}/{doubao.KEY_FILE}`" in GUIDE
+    assert f"`{doubao.KEY_NAME}=…`" in GUIDE
+    for engine, code in re.findall(r"(?:--engine ([a-z]+) )?--language ([a-z]+)", GUIDE):
+        name = cast(EngineName, engine or speech_contract.DEFAULT_ENGINE)
+        speech_step.check(Ask(engine=name, language=code))
 
 
 def test_guide_starts_long_videos_from_the_whole_video_overview() -> None:

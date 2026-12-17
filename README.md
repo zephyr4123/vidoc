@@ -40,11 +40,11 @@ AI 按"地图 → 全貌 → 主线 → 补充、细节"由粗到细看，读法
 sh install.sh
 ```
 
-新开一个终端就有全局命令 `vidoc`，之后所有操作都只用它。不需要先装别的：机器上没有 uv 会自动下载，Python 也由它下载，不用系统的。程序、依赖和全部产物都在 `~/.vidoc/` 这一个目录里。
+新开一个终端就有全局命令 `vidoc`，之后所有操作都只用它。不需要先装别的：机器上没有 uv 会自动下载，Python 也由它下载，不用系统的。程序、依赖、模型、密钥和全部产物都在 `~/.vidoc/` 这一个目录里。
 
 ```bash
 vidoc update               # 升级：从安装时的源码目录重装
-vidoc uninstall --yes      # 卸载：删掉整个 ~/.vidoc/，去掉 shell 配置里加的 PATH 和 skill 软链
+vidoc uninstall --yes      # 卸载：删掉整个 ~/.vidoc/（连同密钥），去掉 shell 配置里加的 PATH 和 skill 软链
 ```
 
 想让 AI agent（Claude Code、Codex、Antigravity 等）遇到视频就自动想到用 vidoc，对它说：**运行命令 `vidoc skill`，按它的提示把 vidoc 装成你的全局 skill。** 它会判断自己的 skill 目录在哪，运行 `vidoc skill <目录>` 建一个软链；vidoc 记下这个软链，卸载时一并删掉。
@@ -60,8 +60,11 @@ vidoc frame 视频.mp4 0:36..0:39 --crop 0.2,0.37,0.91,0.85
 vidoc audio 视频.mp4 0:44..0:50
                            # 看声音：整体响度，每分钟一张声音图和逐秒表，放大 0:44..0:50 这一段
 vidoc audio 视频.mp4 --speech
-                           # 加上整片的转写（第一次下载约 488 MB 的 Whisper 模型）；
+                           # 加上整片的转写（默认 whisper 本机离线，第一次下载约 488 MB 的模型）；
                            # 写了时间段就只把那几段各自单独转写一遍（整片可能漏掉的唱段）
+vidoc audio 视频.mp4 --speech --engine doubao --language ko
+                           # 换成云端的豆包语音转写、按韩语听：音频传到火山引擎，按时长计费；
+                           # 密钥放在 ~/.vidoc/keys/doubao.env（一行 VOLC_SPEECH_API_KEY=…，权限 600）
 vidoc audio 视频.mp4 0:16.4..0:18 --grid 112.81@0:00.401
                            # 把选定的节拍候选标回放大的表和图上：表里一列"拍"，图上画拍线
 vidoc audio 配乐.mp3       # 音频文件也行：同样的声音图表和节拍候选，没有画面、不出地图
