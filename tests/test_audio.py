@@ -14,6 +14,7 @@ import pytest
 
 from tests.conftest import FakeWhisper, MakeVideo, beat_cells, only_video
 from vidoc.cli import main
+from vidoc.watch.audio.impl import bands
 
 
 def test_browse_leaves_sound_alone(
@@ -125,6 +126,29 @@ def test_spans_are_zoomed_one_line_each(
         f"0:00.5..0:01 → 0:00.50..0:01.00，每行 0.01 秒  "
         f"{audio / 'r00000500-00001000.png'}  {audio / 'r00000500-00001000.md'}",
     ]
+
+
+def test_a_zoom_is_returned_as_is_until_what_it_shows_changes(
+    plain_mp4: Path, vidoc_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """写法不同、对齐后一样的一段是同一个文件，直接返回，不再算；整片转写过，放大的也叠上句子。"""
+    measured: list[object] = []
+    measure = bands.measure
+
+    def counting(track, window):  # type: ignore[no-untyped-def]
+        measured.append(window)
+        return measure(track, window)
+
+    monkeypatch.setattr(bands, "measure", counting)
+    assert main(["audio", str(plain_mp4), "0:01..0:02"]) == 0
+    done = len(measured)
+    assert main(["audio", str(plain_mp4), "0:01.0..0:02.00"]) == 0
+    assert len(measured) == done
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert main(["audio", str(plain_mp4), "0:01..0:02"]) == 0
+    assert len(measured) > done, "叠的转写变了，重画"
+    table = only_video(vidoc_home) / "audio" / "r00001000-00002000.md"
+    assert "全片 1 句" in table.read_text(encoding="utf-8")
 
 
 def test_a_grid_is_marked_on_every_zoom(

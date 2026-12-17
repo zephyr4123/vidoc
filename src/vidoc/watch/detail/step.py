@@ -1,18 +1,19 @@
 """取帧这一步的外壳：按"取什么"从原视频取出画面，存进这个视频的 detail/。
 
 只要取材（source.json），不必先跑逐秒浏览：单帧存原尺寸、按旋转信息转正，不为某个模型预先缩小。
-一段时间里有哪些帧，有逐帧浏览时记下的时间（info.json）就照它，没有就当场只拆那一段的包（不解码），
-两者是同一个数；取出要放的几帧拼成一张。--sheet 把这次的单帧按写的顺序拼成一张。三种都经
-video.shown_at 一起取：时刻散在长片子里也是跳着解。只取一块时先转正、再裁、再缩。格子编号
-（0:05、0:05-2）是逐秒浏览的产物，跑过它（有 frames.json）才认。
-文件名由取到的画面决定：
-同样的请求再取一次是覆盖同一个文件，不会越存越多；它和主线图、补充图一样是缓存，删了再取就回来了。
+要取哪几帧，先按每一帧开始显示的时间算好：有逐秒浏览时记下的时间（info.json）就照它，没有就当场
+只拆那一段的包（不解码），两者是同一个数。文件名由取到的帧决定（单帧是那一帧的时间，一段时间是
+首尾两帧的时间，--sheet 是这几帧按顺序的时间），裁过的带上像素框：写法不同、取到的帧一样，就是
+同一个文件；名字和版本都一致就直接返回，不再解码（views）。要画的才经 video.shown_at 跳着解，
+解出的帧和算好的时间核对。只取一块时先转正、再裁、再缩。格子编号（0:05、0:05-2）是逐秒浏览的
+产物，跑过它（有 frames.json）才认。它和主线图、补充图一样是缓存，删了再取就回来了。
 """
 
 import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import av
 import numpy as np
@@ -23,6 +24,7 @@ from vidoc.sheet.layout import LIMITS, fit, positions
 from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.timeline.ids import Span, timestamp
+from vidoc.views import Views
 from vidoc.watch.detail.core import (
     MAX_CELLS,
     Box,
@@ -34,6 +36,7 @@ from vidoc.watch.detail.core import (
     pixels,
     resolve,
     sample,
+    shown_frame,
     span_frames,
 )
 
@@ -67,8 +70,23 @@ class _Video:
     height: int
 
 
+@dataclass(frozen=True)
+class _Plan:
+    """一张要取的图：取到哪几帧、文件名，画之前就算好。"""
+
+    kind: Literal["instant", "span", "sheet"]
+    taken: Taken
+    # 每一格标的写法（--sheet 才有）
+    labels: tuple[str, ...] = ()
+
+
 def run(
-    workdir: Path, path: Path, specs: list[Spec], crop: Crop | None, sheet: bool
+    workdir: Path,
+    path: Path,
+    specs: list[Spec],
+    crop: Crop | None,
+    sheet: bool,
+    views: Views,
 ) -> list[Taken]:
     """path：原视频，用调用者给的路径（视频挪过位置，source.json 里记的就旧了）。
     crop：只取画面的这一块，作用于全部写法。sheet：单帧拼成一张，放在最后。"""
@@ -79,26 +97,52 @@ def run(
     picture = source.picture()
     v = _Video(path, picture.index, picture.rotation, *picture.upright)
     box = pixels(crop, v.width, v.height) if crop else None
-    out_dir = workdir / DIR
-    recorded = _recorded(workdir) if any(isinstance(t, Span) for t in targets) else None
-    taken: list[Taken] = []
-    singles: list[tuple[int, int]] = []  # 拼成一张的单帧：第几个写法、哪一刻
+    times = _Times(v, _recorded(workdir))
+    plans: list[_Plan] = []
+    singles: list[tuple[int, int]] = []  # 拼成一张的单帧：第几个写法、哪一帧
     for i, target in enumerate(targets):
         if isinstance(target, Span):
-            times = (
-                recorded
-                if recorded is not None
-                else video.frame_times(path, v.stream, target.start_ms, target.end_ms)
-            )
-            taken.append(_span(v, i, target, span_frames(times, target), box, out_dir))
+            plans.append(_span_plan(workdir, i, target, times.within(target), box))
         elif sheet:
-            singles.append((i, target.ms))
+            singles.append((i, times.at(target.ms)))
         else:
-            taken.append(_instant(v, i, target.ms, box, out_dir))
+            shown = times.at(target.ms)
+            out = workdir / DIR / f"t{shown:08d}{_suffix(box)}.jpg"
+            plans.append(_Plan("instant", Taken(out, (i,), (shown,), 1, box)))
     if singles:
-        taken.append(_sheet(v, [(i, name(specs[i]), ms) for i, ms in singles], box, out_dir))
-    log.info("取帧完成 %d 张", len(taken))
-    return taken
+        plans.append(_sheet_plan(workdir, [(i, name(specs[i]), ms) for i, ms in singles], box))
+    drawn = 0
+    for plan in plans:
+        relative = str(plan.taken.file.relative_to(workdir))
+        if views.current(relative):
+            continue
+        views.redraw(relative)
+        plan.taken.file.parent.mkdir(exist_ok=True)
+        _DRAW[plan.kind](v, plan)
+        views.done(relative)
+        drawn += 1
+    log.info("取帧完成 %d 张，新画 %d 张", len(plans), drawn)
+    return [plan.taken for plan in plans]
+
+
+class _Times:
+    """每一帧开始显示的时间：逐秒浏览记下的（全片）有就用，没有就当场拆要的那一段的包。"""
+
+    def __init__(self, v: _Video, recorded: list[int] | None) -> None:
+        self._v, self._recorded = v, recorded
+
+    def within(self, span: Span) -> list[int]:
+        """这段时间里有哪些帧。"""
+        return span_frames(self._frames(span.start_ms, span.end_ms), span)
+
+    def at(self, ms: int) -> int:
+        """ms 那一刻屏幕上的那一帧。"""
+        return shown_frame(self._frames(ms, ms), ms)
+
+    def _frames(self, start_ms: int, end_ms: int) -> list[int]:
+        if self._recorded is not None:
+            return self._recorded
+        return video.frame_times(self._v.path, self._v.stream, start_ms, end_ms)
 
 
 def _kept(workdir: Path) -> dict[int, Kept] | None:
@@ -118,69 +162,86 @@ def _recorded(workdir: Path) -> list[int] | None:
     return contract_io.read(path, frames_contract.Info).ms
 
 
-def _instant(v: _Video, index: int, ms: int, box: Box | None, out_dir: Path) -> Taken:
-    [(shown, image)] = video.shown_at(
-        v.path, v.stream, [ms], lambda raw: video.upright(raw, v.rotation, v.width, v.height)
-    )
-    out = out_dir / f"t{shown:08d}{_suffix(box)}.jpg"
-    draw.save(_cut(image, box) if box else image, out)
-    return Taken(out, (index,), (shown,), 1, box)
-
-
-def _span(
-    v: _Video, index: int, span: Span, times: list[int], box: Box | None, out_dir: Path
-) -> Taken:
-    """times：这段时间里每一帧开始显示的时间。只解要放的那几帧，缩成格子。"""
+def _span_plan(workdir: Path, index: int, span: Span, times: list[int], box: Box | None) -> _Plan:
+    """times：这段时间里每一帧开始显示的时间，放其中均匀取的几帧。一段时间里的帧是连着的，取哪几帧
+    只由首尾两帧定，名字就用这两帧的时间。"""
     if not times:
-        raise RuntimeError(f"原视频里没有 {timestamp(span.start_ms)} 起的帧：{v.path}")
-    chosen = [times[i] for i in sample(len(times), MAX_CELLS)]
-    w, h = box.size if box else (v.width, v.height)
-    layout = fit(len(chosen), h / w, LIMITS, label_h=draw.label_height(1))
+        raise RuntimeError(f"原视频里没有 {timestamp(span.start_ms)} 起的帧")
+    chosen = tuple(times[i] for i in sample(len(times), MAX_CELLS))
+    file = workdir / DIR / f"r{times[0]:08d}-{times[-1]:08d}{_suffix(box)}.jpg"
+    return _Plan("span", Taken(file, (index,), chosen, len(times), box))
+
+
+def _sheet_plan(workdir: Path, cells: list[tuple[int, str, int]], box: Box | None) -> _Plan:
+    """cells：第几个写法、它写回的文字、哪一帧。同样一组帧是同一个文件：名字由这几帧按顺序的时间
+    决定。"""
+    shown = tuple(ms for _, _, ms in cells)
+    digest = hashlib.sha256(",".join(map(str, shown)).encode()).hexdigest()[:8]
+    file = workdir / DIR / f"g{min(shown):08d}-{max(shown):08d}-{digest}{_suffix(box)}.jpg"
+    taken = Taken(file, tuple(i for i, _, _ in cells), shown, len(shown), box)
+    return _Plan("sheet", taken, tuple(label for _, label, _ in cells))
+
+
+def _draw_instant(v: _Video, plan: _Plan) -> None:
+    """原尺寸的一帧。"""
+    t = plan.taken
+    [(at, image)] = video.shown_at(
+        v.path,
+        v.stream,
+        list(t.shown),
+        lambda raw: video.upright(raw, v.rotation, v.width, v.height),
+    )
+    _check(v, [at], t.shown)
+    draw.save(_cut(image, t.box) if t.box else image, t.file)
+
+
+def _draw_span(v: _Video, plan: _Plan) -> None:
+    """一段时间：只解要放的那几帧，缩成格子，每格标精确时间。"""
+    t = plan.taken
+    w, h = t.box.size if t.box else (v.width, v.height)
+    layout = fit(len(t.shown), h / w, LIMITS, label_h=draw.label_height(1))
     cells = video.shown_at(
-        v.path, v.stream, chosen, lambda raw: _thumb(v, raw, box, layout.cell_w, layout.image_h)
+        v.path,
+        v.stream,
+        list(t.shown),
+        lambda raw: _thumb(v, raw, t.box, layout.cell_w, layout.image_h),
     )
-    if [at for at, _ in cells] != chosen:
-        raise RuntimeError(f"解出的帧和记下的显示时间对不上：{v.path}")
-    out = out_dir / f"r{span.start_ms:08d}-{span.end_ms:08d}{_suffix(box)}.jpg"
-    draw.render(
-        layout.width,
-        layout.height,
-        layout.cell_w,
-        layout.label_h,
-        [
-            draw.Placed(image, x, y, (timestamp(at),))
-            for (at, image), (x, y) in zip(cells, positions(layout, len(cells)), strict=True)
-        ],
-        out,
-    )
-    return Taken(out, (index,), tuple(chosen), len(times), box)
+    _check(v, [at for at, _ in cells], t.shown)
+    placed = [
+        draw.Placed(image, x, y, (timestamp(at),))
+        for (at, image), (x, y) in zip(cells, positions(layout, len(cells)), strict=True)
+    ]
+    draw.render(layout.width, layout.height, layout.cell_w, layout.label_h, placed, t.file)
 
 
-def _sheet(v: _Video, cells: list[tuple[int, str, int]], box: Box | None, out_dir: Path) -> Taken:
-    """几个单帧按写的顺序拼成一张，每格标写法和精确时间；格子不放大到超过原尺寸。
-
-    cells：第几个写法、它写回的文字、哪一刻。
-    """
-    w, h = box.size if box else (v.width, v.height)
-    layout = fit(len(cells), h / w, LIMITS, max_cell_w=w, label_h=draw.label_height(2))
+def _draw_sheet(v: _Video, plan: _Plan) -> None:
+    """几个单帧按写的顺序拼成一张，每格标写法和精确时间；格子不放大到超过原尺寸。"""
+    t = plan.taken
+    w, h = t.box.size if t.box else (v.width, v.height)
+    layout = fit(len(t.shown), h / w, LIMITS, max_cell_w=w, label_h=draw.label_height(2))
     images = video.shown_at(
         v.path,
         v.stream,
-        [ms for _, _, ms in cells],
-        lambda raw: _thumb(v, raw, box, layout.cell_w, layout.image_h),
+        list(t.shown),
+        lambda raw: _thumb(v, raw, t.box, layout.cell_w, layout.image_h),
     )
+    _check(v, [at for at, _ in images], t.shown)
     placed = [
         draw.Placed(image, x, y, (label, timestamp(at)))
-        for (_, label, _), (at, image), (x, y) in zip(
-            cells, images, positions(layout, len(cells)), strict=True
+        for label, (at, image), (x, y) in zip(
+            plan.labels, images, positions(layout, len(images)), strict=True
         )
     ]
-    shown = [at for at, _ in images]
-    # 同样一组时刻再取一次是同一个文件：名字由这几帧按顺序的时间决定
-    digest = hashlib.sha256(",".join(map(str, shown)).encode()).hexdigest()[:8]
-    out = out_dir / f"g{min(shown):08d}-{max(shown):08d}-{digest}{_suffix(box)}.jpg"
-    draw.render(layout.width, layout.height, layout.cell_w, layout.label_h, placed, out)
-    return Taken(out, tuple(i for i, _, _ in cells), tuple(shown), len(shown), box)
+    draw.render(layout.width, layout.height, layout.cell_w, layout.label_h, placed, t.file)
+
+
+_DRAW = {"instant": _draw_instant, "span": _draw_span, "sheet": _draw_sheet}
+
+
+def _check(v: _Video, decoded: list[int], planned: tuple[int, ...]) -> None:
+    """解出的帧就是算好要取的那几帧：算的时候没解码，这里核对。"""
+    if tuple(decoded) != planned:
+        raise RuntimeError(f"解出的帧和算好的显示时间对不上：{v.path}")
 
 
 def _thumb(v: _Video, raw: av.VideoFrame, box: Box | None, width: int, height: int) -> np.ndarray:

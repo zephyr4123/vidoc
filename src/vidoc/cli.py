@@ -296,7 +296,8 @@ def _speech_ask(root: Path, engine: str | None, language: str | None) -> Ask:
 
 
 def _supplies(root: Path, ask: Ask) -> Supplies:
-    """引擎要用的：模型放在哪；云端引擎的密钥在动手之前从设置层取，没放好就停下（退出码 4）。"""
+    """引擎要用的：模型放在哪；云端引擎的密钥从设置层取，没放好就停下（退出码 4）。真要识别时才
+    调用：沿用之前的转写不必有密钥。"""
     need = pipeline.speech_key(ask.engine)
     secret = None if need is None else config.key(root, ask.engine, need.variable, need.source)
     return Supplies(models=workspace.models(root), key=secret)
@@ -304,9 +305,8 @@ def _supplies(root: Path, ask: Ask) -> Supplies:
 
 def _speech(root: Path, video: Path, texts: list[str], ask: Ask, verbose: bool) -> int:
     _logging(verbose)
-    # 写法先全部核对、密钥先取：写错了、密钥没放好，不必先导出音轨
+    # 写法先全部核对：写错了不必先导出音轨
     spans = [parse_span(text) for text in texts]
-    supplies = _supplies(root, ask)
     video, fp, workdir = _open(root, video)
     with _products(workdir):
         with _checked(workdir):
@@ -317,7 +317,7 @@ def _speech(root: Path, video: Path, texts: list[str], ask: Ask, verbose: bool) 
             print(f"这个视频没有音轨：{video}")
             return 0
         try:
-            done = pipeline.transcribe(video, fp, workdir, supplies, ask, spans)
+            done = pipeline.transcribe(video, fp, workdir, lambda: _supplies(root, ask), ask, spans)
         except SpeechUnavailable as e:
             # 导出的音轨留着：重跑同一条命令时跳过，只补转写
             raise _Stop(4, str(e)) from e
@@ -325,8 +325,10 @@ def _speech(root: Path, video: Path, texts: list[str], ask: Ask, verbose: bool) 
         status = speech_status(
             t.speech.engine, t.speech.language, [x.text for x in t.speech.sentences]
         )
-        print(f"{text} → {status}  {t.file}")
-    if (cloud := pipeline.speech_cloud(ask.engine)) is not None:
+        kept = "（沿用之前同样的转写，没有重新识别）" if t.reused else ""
+        print(f"{text} → {status}{kept}  {t.file}")
+    cloud = pipeline.speech_cloud(ask.engine)
+    if cloud is not None and not all(t.reused for t in done):
         print(f"提醒：已把要听的音频传到{cloud}识别")
     return 0
 

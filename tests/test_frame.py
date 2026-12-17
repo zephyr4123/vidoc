@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from tests.conftest import MakeVideo, only_video
+from vidoc import pipeline, video
 from vidoc.cli import main
 from vidoc.sheet import draw
 from vidoc.sheet.layout import LIMITS, fit, positions
@@ -92,7 +93,7 @@ def test_spans_take_every_frame_or_spread_thirty_evenly(
     taken = _taken(capsys.readouterr().out)
     desc, path = taken["0:00..0:02"]
     assert desc == "0:00.00 至 0:01.967，共 60 帧，均匀取 30 帧"
-    assert path.name == "r00000000-00002000.jpg"
+    assert path.name == "r00000000-00001967.jpg"  # 按取到的首尾两帧命名
     w, h = Image.open(path).size
     assert max(w, h) <= LIMITS.max_edge and w * h <= LIMITS.max_pixels
     desc, _ = taken["0:00.5..0:00.8"]
@@ -158,7 +159,7 @@ def test_a_cropped_span_is_laid_out_by_the_part(
     assert main(["frame", str(plain_mp4), "0:00..0:01", "--crop", "0,0,0.25,1"]) == 0
     desc, path = _taken(capsys.readouterr().out)["0:00..0:01"]
     assert desc == "0:00.00 至 0:00.967，共 30 帧，全取，裁 (0,0)–(80,240)，80×240 像素"
-    assert path.name == "r00000000-00001000_c0-0-80-240.jpg"
+    assert path.name == "r00000000-00000967_c0-0-80-240.jpg"
     # 格子按裁出来的那块排（高宽比 3），不按整幅画面（3:4）
     layout = fit(30, 240 / 80, LIMITS, label_h=draw.label_height(1))
     assert Image.open(path).size == (layout.width, layout.height)
@@ -255,7 +256,8 @@ def test_frame_keeps_products_made_with_another_budget(plain_mp4: Path, vidoc_ho
     state = only_video(vidoc_home) / ".state"
     before = {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
     assert main(["frame", str(plain_mp4), "0:01"]) == 0
-    assert {p: p.read_bytes() for p in state.rglob("*") if p.is_file()} == before
+    after = {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
+    assert {p: b for p, b in after.items() if "views" not in p.parts} == before
 
 
 def test_spans_are_the_same_with_or_without_the_recorded_frame_times(
@@ -283,10 +285,44 @@ def test_taking_the_same_thing_again_does_not_pile_up(plain_mp4: Path, vidoc_hom
         assert main(["frame", str(plain_mp4), "0:01", "0:01.0", "0:00..0:01"]) == 0
     detail = only_video(vidoc_home) / "detail"
     assert sorted(p.name for p in detail.iterdir()) == [
-        "r00000000-00001000.jpg",
+        "r00000000-00000967.jpg",
         "t00001000.jpg",
         "t00001967.jpg",
     ]
+
+
+def test_the_same_frames_are_returned_without_decoding_until_vidoc_changes(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """名字是取到的帧：写法不同、取到的帧一样就是同一个文件，直接返回、不再解码；vidoc 变了（画法
+    可能变了）就原地重画。"""
+    decoded: list[list[int]] = []
+    shown_at = video.shown_at
+
+    def counting(path, stream, targets, convert):  # type: ignore[no-untyped-def]
+        decoded.append(list(targets))
+        return shown_at(path, stream, targets, convert)
+
+    monkeypatch.setattr(video, "shown_at", counting)
+    assert main(["frame", str(plain_mp4), "0:00.5..0:00.99", "0:00.9", "0:01.0", "--sheet"]) == 0
+    first = _taken(capsys.readouterr().out)
+    assert len(decoded) == 2
+    assert main(["frame", str(plain_mp4), "0:00.51..0:01.00", "0:00.91", "0:01.01", "--sheet"]) == 0
+    again = _taken(capsys.readouterr().out)
+    assert len(decoded) == 2, "取到的帧都一样，不再解码"
+    assert again["0:00.51..0:01.00"] == first["0:00.5..0:00.99"]
+    assert again["0:00.91 0:01.01"] == first["0:00.9 0:01.0"]
+    assert first["0:00.5..0:00.99"][1].name == "r00000500-00000967.jpg"
+
+    monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "vidoc 更新过")
+    assert main(["frame", str(plain_mp4), "0:00.5..0:00.99"]) == 0
+    assert len(decoded) == 3
+    (only_video(vidoc_home) / "detail" / "r00000500-00000967.jpg").unlink()
+    assert main(["frame", str(plain_mp4), "0:00.5..0:00.99"]) == 0
+    assert len(decoded) == 4, "删了就重画"
 
 
 def test_map_names_the_original_video_and_points_to_the_guide(

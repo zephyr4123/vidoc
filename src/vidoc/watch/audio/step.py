@@ -13,6 +13,7 @@ from vidoc.split.probe import contract as probe_contract
 from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as speech_contract
 from vidoc.timeline.ids import Span
+from vidoc.views import Views
 from vidoc.watch.audio import contract as out
 from vidoc.watch.audio import core
 from vidoc.watch.audio.impl import bands, chart, tempo
@@ -76,21 +77,29 @@ def run(workdir: Path) -> out.Audio:
     return audio
 
 
-def zoom(workdir: Path, spans: Sequence[Span], grid: core.Grid | None) -> list[Zoomed]:
-    """把每一段放大成一张图和一张表；grid 是 agent 写回的拍网格，标在每一段上。不记增量戳：同样的
-    时间段（和同样的网格）再跑一次覆盖同一个文件。"""
+def zoom(
+    workdir: Path, spans: Sequence[Span], grid: core.Grid | None, views: Views
+) -> list[Zoomed]:
+    """把每一段放大成一张图和一张表；grid 是 agent 写回的拍网格，标在每一段上。起止先对齐到行距：
+    写法不同、对齐后一样就是同一个文件（和同样的网格），版本一致就直接返回，不再算、不再画。"""
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     track, overlay = _track(workdir), _overlay(workdir, source)
     done = []
     for span in spans:
         window, _ = core.zoom_window(span, source.duration_ms)
-        files = out.zoom_files(window.start_ms, window.end_ms, _suffix(grid))
-        levels = bands.measure(track, window)
-        _, every = _render(
-            workdir, levels, window, window, overlay, files,
-            minute=None, tempo_notes=None, grid=grid,
-        )  # fmt: skip
-        done.append(Zoomed(window, every, workdir / files[0], workdir / files[1]))
+        # 表的行距按对齐后的一段算，和画表时同一个数
+        every = core.row_step(window.end_ms - window.start_ms, core.TABLE_ROWS)
+        chart_file, table_file = out.zoom_files(window.start_ms, window.end_ms, _suffix(grid))
+        if not (views.current(chart_file) and views.current(table_file)):
+            for file in (chart_file, table_file):
+                views.redraw(file)
+            _render(
+                workdir, bands.measure(track, window), window, window, overlay,
+                (chart_file, table_file), minute=None, tempo_notes=None, grid=grid,
+            )  # fmt: skip
+            for file in (chart_file, table_file):
+                views.done(file)
+        done.append(Zoomed(window, every, workdir / chart_file, workdir / table_file))
     return done
 
 

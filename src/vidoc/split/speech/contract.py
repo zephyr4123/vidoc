@@ -1,5 +1,6 @@
-"""转写的输出：`.state/speech.json`，时间对齐的句子；还有要转写时说清的事：用哪个引擎、按什么
-语言听、引擎要用的东西在哪。
+"""转写的输出：每次转写一份 `.state/speech/<名字>.json`，名字是这次的请求（引擎、语言、只听一段
+时的起止）；最近一次转写整片的那份另存 `.state/speech.json`，声音图表叠的是它。还有要转写时说清的
+事：用哪个引擎、按什么语言听、引擎要用的东西在哪。
 
 各引擎的输出都换成同一种东西：一句一条，起止毫秒和文字，外加按什么语言听的。引擎多给的（豆包的
 每词时间、说话人）不进契约：下游用不到，少一样就少一处会错的地方。时间和画面在同一条时间轴上
@@ -13,6 +14,12 @@ from typing import Literal
 from pydantic import BaseModel
 
 FILE = ".state/speech.json"
+ARCHIVE = ".state/speech"
+
+
+def archived(key: str) -> str:
+    """名字为 key 的那次转写放在哪（相对视频目录）。"""
+    return f"{ARCHIVE}/{key}.json"
 
 
 class SpeechUnavailable(Exception):
@@ -44,7 +51,7 @@ class Key:
 @dataclass(frozen=True)
 class Supplies:
     """引擎要用的东西：本地引擎的模型放在哪；云端引擎的密钥，由调用方从设置层（vidoc.config）取来，
-    不要密钥的引擎为空。"""
+    不要密钥的引擎为空。真要识别时才取：沿用之前的转写不必有密钥。"""
 
     models: Path
     key: str | None

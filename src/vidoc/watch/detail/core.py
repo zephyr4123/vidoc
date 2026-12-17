@@ -208,11 +208,23 @@ def resolve(spec: Spec, kept: Mapping[int, Kept] | None, duration_ms: int) -> In
 def span_frames(ms: Sequence[int], span: Span) -> list[int]:
     """这段时间里有哪些帧：起点那一刻屏幕上的那一帧，加上起止之间开始显示的。
 
-    ms：每一帧开始显示的时间，取帧时逐帧记下的（info.json），按先后排好。
+    ms：每一帧开始显示的时间，按先后排好；至少从起点那一刻屏幕上的那一帧起。
     """
-    first = max(bisect.bisect_right(ms, span.start_ms) - 1, 0)  # 早于第一帧：从第一帧起
+    first = _on_screen(ms, span.start_ms)
     end = bisect.bisect_left(ms, span.end_ms)
     return list(ms[first : max(end, first + 1)])
+
+
+def shown_frame(ms: Sequence[int], at_ms: int) -> int:
+    """at_ms 那一刻屏幕上的那一帧开始显示的时间；ms 同上。"""
+    if not ms:
+        raise ValueError("没有帧")
+    return ms[_on_screen(ms, at_ms)]
+
+
+def _on_screen(ms: Sequence[int], at_ms: int) -> int:
+    """at_ms 那一刻屏幕上的那一帧是第几个；早于第一帧给第一帧。"""
+    return max(bisect.bisect_right(ms, at_ms) - 1, 0)
 
 
 def sample(n: int, k: int) -> list[int]:

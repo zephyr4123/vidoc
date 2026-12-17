@@ -9,7 +9,7 @@ import functools
 import hashlib
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +27,7 @@ from vidoc.split.sound.impl import pyav_wav
 from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech import step as speech_step
 from vidoc.timeline.ids import Span
+from vidoc.views import Views
 from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio import step as audio_step
 from vidoc.watch.audio.core import Grid
@@ -147,37 +148,52 @@ def listen(video: Path, fp: str, workdir: Path) -> audio_contract.Audio:
 
 
 def zoom(workdir: Path, spans: list[Span], grid: Grid | None) -> list[audio_step.Zoomed]:
-    """把一段声音放大，写了拍网格就标上拍：在 listen 之后。不记增量戳，同样的时间段再跑一次覆盖
-    同一个文件。"""
-    return audio_step.zoom(workdir, spans, grid)
+    """把一段声音放大，写了拍网格就标上拍：在 listen 之后。同样的一段（和同一张网格）是同一个
+    文件，vidoc 和叠在上面的东西（音轨、整片转写、画面变化）都没变就直接返回。"""
+    layers = [
+        sound_contract.FILE,
+        *(f for f in (speech_contract.FILE, frames_contract.INFO_FILE) if (workdir / f).exists()),
+    ]
+    return audio_step.zoom(workdir, spans, grid, Views(workdir, _version(workdir, layers)))
 
 
 @dataclass(frozen=True)
 class Transcript:
-    """vidoc speech 的一份结果：转写出的句子，和给 agent 读的全文在哪。"""
+    """vidoc speech 的一份结果：转写出的句子，给 agent 读的全文在哪，是不是沿用了之前的。"""
 
     speech: speech_contract.Speech
     file: Path
+    reused: bool
 
 
 def transcribe(
     video: Path,
     fp: str,
     workdir: Path,
-    supplies: speech_contract.Supplies,
+    supplies: Callable[[], speech_contract.Supplies],
     ask: speech_contract.Ask,
     spans: list[Span],
 ) -> list[Transcript]:
     """vidoc speech：转写整片（spans 为空），或只听这几段、各自从写的起点开始听。调用方先确认
-    有音轨。用 ask 选的引擎和语言（supplies 是引擎要用的模型、密钥）；转写从导出的音轨来，引擎
-    用不了（如断网、没有密钥）时，导出的音轨留着，重跑时跳过。"""
-    _advance(workdir, fp, [_probe(video, fp, workdir), _sound(video, workdir)])
-    done = []
+    有音轨。用 ask 选的引擎和语言；同样的请求转写过就沿用，都转写过就不用密钥、不导出音轨。
+    有要识别的才取 supplies（引擎要用的模型、密钥），在导出音轨之前：密钥没放好不必先导出。
+    引擎用不了（如断网）时，导出的音轨留着，重跑时跳过。整片的那一份叠进声音图表。"""
     asked: list[Span | None] = [*spans] or [None]
-    for span in asked:
-        heard = speech_step.run(workdir, supplies, ask, span)
-        file = audio_step.transcript(workdir, heard.key, heard.speech, span)
-        done.append(Transcript(heard.speech, file))
+    found = [speech_step.kept(workdir, ask, span) for span in asked]
+    heard = [x for x in found if x is not None]
+    if len(heard) < len(asked):
+        ready = supplies()
+        _advance(workdir, fp, [_probe(video, fp, workdir), _sound(video, workdir)])
+        heard = [
+            x or speech_step.run(workdir, ready, ask, span)
+            for x, span in zip(found, asked, strict=True)
+        ]
+    done = []
+    for span, x in zip(asked, heard, strict=True):
+        if span is None:
+            speech_step.use(workdir, x.speech)
+        file = audio_step.transcript(workdir, x.key, x.speech, span)
+        done.append(Transcript(x.speech, file, x.reused))
     return done
 
 
@@ -241,9 +257,9 @@ def take(
     video: Path, workdir: Path, specs: list[Spec], crop: Crop | None, sheet: bool
 ) -> list[detail_step.Taken]:
     """vidoc frame：从原视频取细节，只要取材。格子编号用现有的逐秒浏览结果，不按默认设置重算，
-    才和 agent 读过的地图对得上（哪怕当时换过 --budget）。不记增量戳：同样的请求再取一次就是覆盖
-    同一个文件。"""
-    return detail_step.run(workdir, video, specs, crop, sheet)
+    才和 agent 读过的地图对得上（哪怕当时换过 --budget）。取到的帧一样就是同一个文件，vidoc 没变
+    就直接返回；画法只看源码，和其他产物无关。"""
+    return detail_step.run(workdir, video, specs, crop, sheet, Views(workdir, code_fingerprint()))
 
 
 @functools.cache
@@ -262,9 +278,18 @@ def code_fingerprint() -> str:
 
 
 def _stamp(workdir: Path, step: Step, video_fp: str) -> str:
-    inputs = {"video": video_fp}
-    for name in step.inputs:
-        inputs[name] = hashlib.sha256((workdir / name).read_bytes()).hexdigest()
+    inputs = {"video": video_fp} | _hashes(workdir, step.inputs)
     return json.dumps(
         {"inputs": inputs, "impl": step.impl, "code": code_fingerprint()}, sort_keys=True, indent=2
     )
+
+
+def _version(workdir: Path, inputs: list[str]) -> str:
+    """按需取的图的版本：源码和它依据的输入。"""
+    return json.dumps(
+        {"inputs": _hashes(workdir, inputs), "code": code_fingerprint()}, sort_keys=True, indent=2
+    )
+
+
+def _hashes(workdir: Path, names: Iterable[str]) -> dict[str, str]:
+    return {name: hashlib.sha256((workdir / name).read_bytes()).hexdigest() for name in names}

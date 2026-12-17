@@ -56,16 +56,16 @@ def test_the_charts_keep_the_transcript_without_the_model(
     fake_whisper: FakeWhisper,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """转写过的视频，vidoc 更新以后看声音也不重新识别：旧的句子照样叠在图上，模型不在（如断网）
-    也照常出图。要按新版本重新识别，再跑一次 vidoc speech。"""
+    """转写过的视频，vidoc 更新以后看声音、再要同样的转写都不重新识别：旧的句子照样叠在图上，
+    模型不在（如断网）也照常出图。"""
     assert main(["speech", str(plain_mp4)]) == 0
     monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "vidoc 更新过")
     fake_whisper.unavailable = "下载转写模型失败：网络不通"
     assert main(["audio", str(plain_mp4)]) == 0
-    assert fake_whisper.recognized == 1
     table = (only_video(vidoc_home) / "audio" / "m0000.md").read_text(encoding="utf-8")
     assert "hello from the fake whisper" in table
-    assert main(["speech", str(plain_mp4)]) == 4
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert fake_whisper.recognized == 1
 
 
 def test_spans_are_heard_on_their_own_and_leave_the_charts_alone(
@@ -228,19 +228,83 @@ def test_bad_spans_stop_before_any_work(
     assert not (vidoc_home / "videos").exists()
 
 
-def test_cloud_engine_without_a_key_stops_before_any_work(
+def test_cloud_engine_without_a_key_stops_before_exporting_the_track(
     plain_mp4: Path,
     vidoc_home: Path,
     fake_doubao: FakeDoubao,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """密钥在动手之前从设置层取：没放好就停下（退出码 4），什么都没导出、什么都没上传。"""
+    """要识别时先从设置层取密钥：没放好就停下（退出码 4），音轨没导出、什么都没上传。"""
     assert main(["speech", str(plain_mp4), "--engine", "doubao"]) == 4
     assert str(vidoc_home / "keys" / "doubao.env") in capsys.readouterr().err
     assert fake_doubao.requests == []
-    assert not (vidoc_home / "videos").exists()
+    assert not (only_video(vidoc_home) / "audio").exists()
     put_key(vidoc_home / "keys")
     assert main(["speech", str(plain_mp4), "--engine", "doubao"]) == 0
+
+
+def test_the_same_request_is_kept_and_not_sent_again(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    fake_doubao: FakeDoubao,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """每次转写按（引擎，语言，时间段）存一份：换回原来的引擎不重传、不重计费，也不必有密钥；
+    叠进图表的换回那一份。"""
+    put_key(vidoc_home / "keys")
+    cloud = ["speech", str(plain_mp4), "--engine", "doubao", "--language", "ko"]
+    assert main(cloud) == 0
+    assert main(["speech", str(plain_mp4)]) == 0
+    work = only_video(vidoc_home)
+    assert _in_use(work)["engine"] == whisper_cpp.NAME
+    capsys.readouterr()
+    (vidoc_home / "keys" / "doubao.env").unlink()
+    sent = len(fake_doubao.submitted)
+    assert main(cloud) == 0
+    out = capsys.readouterr().out
+    assert len(fake_doubao.submitted) == sent
+    assert "沿用之前同样的转写，没有重新识别" in out and "提醒" not in out
+    assert _in_use(work)["engine"] == doubao.NAME
+    recognized = fake_whisper.recognized
+    assert main(["speech", str(plain_mp4), "0:01..0:02"]) == 0
+    assert main(["speech", str(plain_mp4), "0:01.0..0:02.00"]) == 0
+    assert fake_whisper.recognized == recognized + 1, "同一段时间只识别一次"
+
+
+def test_a_failure_keeps_what_was_transcribed_before(
+    plain_mp4: Path, vidoc_home: Path, fake_whisper: FakeWhisper
+) -> None:
+    """识别失败不动存下的：同样的请求接着沿用，叠进图表的也还是它。"""
+    assert main(["speech", str(plain_mp4)]) == 0
+    work = only_video(vidoc_home)
+    before = _in_use(work)
+    fake_whisper.unavailable = "下载转写模型失败：网络不通"
+    assert main(["speech", str(plain_mp4), "--language", "ko"]) == 4
+    assert _in_use(work) == before
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert fake_whisper.recognized == 1
+
+
+def test_a_new_model_or_an_old_format_is_transcribed_again(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """换了模型（引擎的名字变了）、存下的格式是旧的，就重转、原地覆盖；vidoc 升级不算。"""
+    assert main(["speech", str(plain_mp4)]) == 0
+    monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "vidoc 更新过")
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert fake_whisper.recognized == 1
+    monkeypatch.setattr(whisper_cpp, "NAME", "whisper.cpp 换过的模型")
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert fake_whisper.recognized == 2
+    archive = only_video(vidoc_home) / ".state" / "speech" / "whisper.json"
+    archive.write_text(json.dumps({"version": 0}), encoding="utf-8")
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert fake_whisper.recognized == 3
+    assert json.loads(archive.read_text(encoding="utf-8"))["version"] == 1
 
 
 def test_defaults_come_from_the_settings_file(

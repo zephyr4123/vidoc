@@ -1,6 +1,10 @@
 """转写这一步的外壳：读声音这一步导出的音轨，交给选定的引擎转写人声。只在 vidoc speech 时跑：
 转写整片的另写一份 speech.json，声音图表叠的是它，之后看声音不再识别；只听一段的不叠。
 
+每次转写存一份，名字是这次的请求（引擎、语言、只听一段时的起止）。同样的请求、引擎和模型也没变，
+就沿用存下的，不再识别：换回原来的引擎不重传、不重计费。识别失败不动存下的。vidoc 升级不作废
+它们：识别结果只取决于引擎和模型，和 vidoc 的代码无关；存档的格式变了才重转、覆盖。
+
 引擎一个文件一个，做的都是"16 kHz 单声道的人声 → 带时间的句子"：换成 16 kHz、截出要听的一段、
 时间加回全片、整理句子都在这里统一做，引擎只管识别和它自己的毛病。加一个引擎就在 impl/ 加一个
 文件、在 ENGINES 里登记一行。
@@ -15,6 +19,7 @@ from typing import Protocol
 import numpy as np
 
 from vidoc import contract_io
+from vidoc.contract_io import ContractError
 from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as out
 from vidoc.split.speech import core
@@ -66,20 +71,42 @@ class Transcribed:
     # 这次转写的名字：同样的请求（引擎、语言、时间段）同一个
     key: str
     speech: out.Speech
+    # 沿用了之前存下的，这次没有识别（云端引擎也就没有上传）
+    reused: bool
+
+
+def kept(workdir: Path, ask: out.Ask, span: Span | None) -> Transcribed | None:
+    """同样的请求转写过、还能沿用，就给出存下的那份：在、格式是现在的、引擎和模型没变。"""
+    key = core.key(ask.engine, ask.language, span)
+    archive = workdir / out.archived(key)
+    if not archive.exists():
+        return None
+    try:
+        speech = contract_io.read(archive, out.Speech)
+    except ContractError as e:
+        log.warning("存下的转写用不了，重转并覆盖：%s", e)
+        return None
+    return Transcribed(key, speech, True) if speech.engine == ENGINES[ask.engine].NAME else None
 
 
 def run(workdir: Path, supplies: out.Supplies, ask: out.Ask, span: Span | None) -> Transcribed:
-    """转写整条音轨（span 为空），或只听一段：从 span 的起点开始听，到终点为止，时间仍是全片的。
-    整片的另写一份 speech.json。whisper 从哪开始听，结果就可能不一样（唱段尤其如此），起点由
-    agent 看过图表再挑；整片转写不受影响。"""
+    """识别整条音轨（span 为空），或只听一段：从 span 的起点开始听，到终点为止，时间仍是全片的；
+    识别出的存下。whisper 从哪开始听，结果就可能不一样（唱段尤其如此），起点由 agent 看过图表
+    再挑；整片转写不受影响。"""
+    key = core.key(ask.engine, ask.language, span)
     speech = _speech(workdir, supplies, ask, window=span)
-    if span is None:
-        contract_io.write(workdir / out.FILE, speech)
+    archive = workdir / out.archived(key)
+    archive.parent.mkdir(exist_ok=True)
+    contract_io.write(archive, speech)
     log.info(
-        "转写完成 span=%s engine=%s language=%s sentences=%d",
-        span, ask.engine, speech.language, len(speech.sentences),
-    )  # fmt: skip
-    return Transcribed(core.key(ask.engine, ask.language, span), speech)
+        "转写完成 key=%s language=%s sentences=%d", key, speech.language, len(speech.sentences)
+    )
+    return Transcribed(key, speech, False)
+
+
+def use(workdir: Path, speech: out.Speech) -> None:
+    """整片的这一份叠进声音图表：另写一份 speech.json。"""
+    contract_io.write(workdir / out.FILE, speech)
 
 
 def _speech(workdir: Path, supplies: out.Supplies, ask: out.Ask, window: Span | None) -> out.Speech:
