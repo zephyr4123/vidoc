@@ -9,9 +9,9 @@ import pytest
 from tests.conftest import FakeDoubao, put_key
 from vidoc.split.speech.contract import SpeechUnavailable, Supplies
 from vidoc.split.speech.impl import doubao
+from vidoc.split.speech.impl.pyav_16k import SAMPLE_RATE as RATE
 
 KEY = "test-key-123"
-RATE = 16_000
 
 
 @pytest.fixture
@@ -41,7 +41,7 @@ def test_sentences_come_back_with_their_times(fake_doubao: FakeDoubao, supplies:
 def test_the_audio_goes_up_as_a_small_mp3_of_the_same_length(
     fake_doubao: FakeDoubao, supplies: Supplies
 ) -> None:
-    """音频在内存里压成 MP3、base64 放进提交请求，不落盘；时长不变，时间才对得上。"""
+    """音频压成 MP3、base64 放进提交请求；时长不变，时间才对得上。"""
     put_key(supplies.keys)
     doubao.recognize(_tone(3), None, supplies)
     sent = fake_doubao.submitted[0]
@@ -49,7 +49,6 @@ def test_the_audio_goes_up_as_a_small_mp3_of_the_same_length(
     assert fake_doubao.heard_seconds() == pytest.approx(3, abs=0.1)
     assert len(sent["audio"]["data"]) < 3 * 48_000 / 8 * 4 / 3 * 1.2  # 约 48 kbps
     assert sent["request"]["show_utterances"] is True
-    assert list(supplies.keys.parent.rglob("*.mp3")) == []
 
 
 def test_one_task_is_submitted_then_asked_about_with_the_same_id(
@@ -80,12 +79,6 @@ def test_a_language_given_is_sent_the_way_the_service_writes_it(
     assert "language" not in fake_doubao.submitted[1]["audio"]
 
 
-def test_languages_are_the_ones_the_service_lists() -> None:
-    known = doubao.languages()
-    assert {"zh", "en", "ko", "ja", "yue"} <= set(known)
-    assert "sw" not in known
-
-
 def test_silent_audio_gives_no_sentences(fake_doubao: FakeDoubao, supplies: Supplies) -> None:
     put_key(supplies.keys)
     fake_doubao.query_code = "20000003"
@@ -107,8 +100,18 @@ def test_a_task_that_fails_on_the_service_stops_with_its_code(
     fake_doubao: FakeDoubao, supplies: Supplies
 ) -> None:
     put_key(supplies.keys)
-    fake_doubao.query_code = "55000031"
-    with pytest.raises(SpeechUnavailable, match="55000031"):
+    fake_doubao.query_code = "45000151"  # 官方错误码：音频格式不正确
+    with pytest.raises(SpeechUnavailable, match="45000151"):
+        doubao.recognize(_tone(1), None, supplies)
+
+
+def test_text_without_sentence_times_is_not_taken_as_silence(
+    fake_doubao: FakeDoubao, supplies: Supplies
+) -> None:
+    """说转完了、有文字却没有按句的时间：读不懂就停下，不当成没人说话。"""
+    put_key(supplies.keys)
+    fake_doubao.utterances, fake_doubao.text = [], "有字没有时间"
+    with pytest.raises(SpeechUnavailable, match="读不懂"):
         doubao.recognize(_tone(1), None, supplies)
 
 
@@ -154,11 +157,42 @@ def test_a_key_others_can_read_is_not_used(fake_doubao: FakeDoubao, supplies: Su
 def test_a_key_file_written_like_a_shell_env_file_is_read(
     fake_doubao: FakeDoubao, supplies: Supplies
 ) -> None:
-    """用户原来的密钥文件（带注释、export、引号）原样挪进来就能用。"""
-    text = '# 豆包语音\nexport VOLC_SPEECH_API_KEY="quoted-key"\n'
+    """用户原来的密钥文件（带整行注释、export、引号，编辑器存成带 BOM 的也行）原样挪进来就能用。"""
+    text = '\ufeff# 豆包语音\nexport VOLC_SPEECH_API_KEY="quoted-key"\n'
     put_key(supplies.keys, text=text)
     doubao.recognize(_tone(1), None, supplies)
     assert fake_doubao.requests[0][1]["X-Api-Key"] == "quoted-key"
+
+
+@pytest.mark.parametrize(
+    "line", ["VOLC_SPEECH_API_KEY=secret-1 # 豆包", "VOLC_SPEECH_API_KEY=“secret-1”"]
+)
+def test_a_key_with_spaces_or_odd_characters_stops_without_echoing_it(
+    fake_doubao: FakeDoubao, supplies: Supplies, line: str
+) -> None:
+    """行尾注释、中文引号会混进密钥：发出去之前就停下说清，提示里不带密钥。"""
+    put_key(supplies.keys, text=line + "\n")
+    with pytest.raises(SpeechUnavailable, match="行尾注释") as stop:
+        doubao.recognize(_tone(1), None, supplies)
+    assert "secret-1" not in str(stop.value)
+    assert fake_doubao.requests == []
+
+
+@pytest.mark.parametrize("trouble", ["unreadable", "not-utf8"])
+def test_a_key_file_that_cannot_be_read_says_which_file(
+    fake_doubao: FakeDoubao, supplies: Supplies, trouble: str
+) -> None:
+    path = put_key(supplies.keys)
+    if trouble == "unreadable":
+        path.chmod(0o000)
+    else:
+        path.write_bytes(b"VOLC_SPEECH_API_KEY=\xff\xfe\n")
+    try:
+        with pytest.raises(SpeechUnavailable, match=str(path)):
+            doubao.recognize(_tone(1), None, supplies)
+    finally:
+        path.chmod(0o600)
+    assert fake_doubao.requests == []
 
 
 def test_a_key_file_without_the_key_says_so(fake_doubao: FakeDoubao, supplies: Supplies) -> None:

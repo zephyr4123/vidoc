@@ -41,7 +41,9 @@ class Engine(Protocol):
         ...
 
 
-ENGINES: dict[out.EngineName, Engine] = {"whisper": whisper_cpp, "doubao": doubao}
+# whisper 在本机离线识别；doubao 把要听的音频传到豆包语音（火山引擎）识别。不写 --engine 用默认的
+ENGINES: dict[str, Engine] = {"whisper": whisper_cpp, "doubao": doubao}
+DEFAULT_ENGINE = "whisper"
 
 
 def check(ask: out.Ask) -> None:

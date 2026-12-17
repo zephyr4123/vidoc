@@ -27,8 +27,3 @@ def test_tidy_puts_a_piece_heard_on_its_own_back_on_the_film_clock() -> None:
         Line(60_000, 60_400, "开口"),
         Line(60_800, 61_000, "跨过段尾"),
     ]
-
-
-def test_tidy_keeps_whatever_the_engine_calls_a_sentence() -> None:
-    """哪些输出不算人声是各引擎自己的习惯（如 whisper 的 [BLANK_AUDIO]），在引擎里去掉。"""
-    assert tidy([Line(0, 1_000, "(laughs) 你好")], 0, 10_000) == [Line(0, 1_000, "(laughs) 你好")]

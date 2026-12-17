@@ -7,9 +7,9 @@
 - 请求的开关照试用里实测过的那一组：数字规整、标点、按句给时间、分说话人（说话人先不进契约）。
 - 不给语言时豆包只认中英文和几种方言，别的语言会被编成中英文而且不报错；给了就按它听（ko 写成
   ko-KR）。
-- 密钥只从 ~/.vidoc/keys/doubao.env 读（一行 VOLC_SPEECH_API_KEY=…，可以带 export、引号、注释），
-  文件只能本人可读（600），别人也能读就不用。不读环境变量，不经命令行参数；密钥只放进请求头，不进
-  日志和错误信息。
+- 密钥只从 ~/.vidoc/keys/doubao.env 读（一行 VOLC_SPEECH_API_KEY=…，可以带 export、引号和
+  整行注释），组和其他人有任何权限就不用（600、400 都行）。不读环境变量，不经命令行参数；密钥只放进
+  请求头，不进日志和错误信息。
 - 没有密钥、断网、被拒（密钥不对、没开通、额度用完）、处理失败、等太久，都以 SpeechUnavailable
   停下，写明原因。
 """
@@ -19,6 +19,7 @@ import http.client
 import io
 import json
 import logging
+import re
 import time
 import urllib.error
 import urllib.request
@@ -66,8 +67,8 @@ def recognize(
     samples: np.ndarray, language: str | None, supplies: Supplies
 ) -> tuple[str | None, list[Line]]:
     """按什么语言听的（给了才有）和听到的句子，时间相对 samples 的开头。"""
-    key = read_key(supplies.keys / KEY_FILE)
-    audio: dict[str, str] = {"data": base64.b64encode(encode(samples)).decode(), "format": "mp3"}
+    key = _read_key(supplies.keys / KEY_FILE)
+    audio: dict[str, str] = {"data": base64.b64encode(_encode(samples)).decode(), "format": "mp3"}
     if language is not None:
         audio["language"] = LANGUAGES[language]
     task = str(uuid.uuid4())
@@ -106,22 +107,38 @@ def recognize(
         time.sleep(POLL_SECONDS)
 
 
-def read_key(path: Path) -> str:
-    """密钥文件里的 VOLC_SPEECH_API_KEY。没有文件、别人也能读、里面没有这一行，都停下说清怎么办。"""
+def _read_key(path: Path) -> str:
+    """密钥文件里的 VOLC_SPEECH_API_KEY。没有文件、组或其他人有权限、读不了、里面没有这一行、写法
+    不对，都停下说清怎么办；提示里不带文件的内容。"""
     how = f"一行 {KEY_NAME}=…，chmod 600 {path}；不要写在命令行里"
-    if not path.is_file():
-        raise SpeechUnavailable(f"没有豆包语音的密钥：把 API Key 写进 {path}（{how}）")
-    if path.stat().st_mode & 0o077:
-        raise SpeechUnavailable(f"{path} 别人也能读，没有用它：chmod 600 {path}")
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    try:
+        if not path.is_file():
+            raise SpeechUnavailable(
+                "没有豆包语音的密钥：在豆包语音控制台建一个 API Key（火山方舟的 ARK Key 用不了），"
+                f"写进 {path}（目录不在就先 mkdir -m 700 -p {path.parent}；{how}）"
+            )
+        if path.stat().st_mode & 0o077:
+            raise SpeechUnavailable(f"{path} 组或其他人有权限，没有用它：chmod 600 {path}")
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError as e:
+        raise SpeechUnavailable(f"读不了 {path}：{e.strerror}") from e
+    except UnicodeDecodeError as e:
+        raise SpeechUnavailable(f"{path} 不是 UTF-8 文本（{how}）") from e
+    for raw in text.splitlines():
         line = raw.strip().removeprefix("export ").strip()
         name, sep, value = line.partition("=")
         if sep and name.strip() == KEY_NAME and (key := value.strip().strip("\"'")):
+            # 行尾注释、中文引号会混进密钥，发出去才被拒或在请求头里出错：在这里就说清
+            if not re.fullmatch(r"[!-~]+", key):
+                raise SpeechUnavailable(
+                    f"{path} 里的密钥有空格或非 ASCII 字符（行尾注释？中文引号？）："
+                    f"一行只写 {KEY_NAME}=密钥"
+                )
             return key
     raise SpeechUnavailable(f"{path} 里没有豆包语音的密钥（{how}）")
 
 
-def encode(samples: np.ndarray) -> bytes:
+def _encode(samples: np.ndarray) -> bytes:
     """16 kHz 单声道浮点在内存里压成 MP3。"""
     buffer = io.BytesIO()
     with av.open(buffer, mode="w", format="mp3") as container:
@@ -161,8 +178,9 @@ def _post(action: str, key: str, task: str, body: dict[str, Any]) -> tuple[str, 
         code = e.headers.get("X-Api-Status-Code", "") if e.headers else ""
         message = (e.headers.get("X-Api-Message", "") if e.headers else "") or e.reason
         raise SpeechUnavailable(
-            f"豆包语音拒绝了请求（HTTP {e.code}，状态码 {code}：{message}）。"
-            "检查密钥是否有效、是否开通了录音文件识别 2.0、额度是否用完"
+            f"豆包语音拒绝了请求（HTTP {e.code}，状态码 {code}：{message}）。401、403 多半是密钥"
+            "不对（要豆包语音控制台建的 Key，火山方舟的 ARK Key 用不了）、没开通录音文件识别 2.0 或"
+            "额度用完"
         ) from e
     except (OSError, http.client.HTTPException) as e:
         raise SpeechUnavailable(f"连不上豆包语音：{e}。网络通了重跑同一条命令即可") from e

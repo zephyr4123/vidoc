@@ -79,11 +79,11 @@ ignore_imports = ["vidoc.** -> vidoc.*.*.contract"]
 name = "core 是纯逻辑：不读写文件、不调外部程序、不引第三方库"
 type = "forbidden"
 source_modules = ["vidoc.*.*.core", "vidoc.sheet.layout"]
-# 读写文件、联网、解码、画图、识别都在 impl 里：声音、转写这两支加进来的 wave、urllib、
-# matplotlib、pywhispercpp 一并挡住
+# 读写文件、联网、解码、画图、识别都在 impl 里：声音、转写这两支加进来的 wave、matplotlib、
+# pywhispercpp 一并挡住；联网不止 urllib 一条路，http、socket、ssl 也挡住
 forbidden_modules = [
     "av", "numpy", "PIL", "pydantic", "matplotlib", "pywhispercpp",
-    "os", "io", "pathlib", "shutil", "subprocess", "wave", "urllib",
+    "os", "io", "pathlib", "shutil", "subprocess", "wave", "urllib", "http", "socket", "ssl",
 ]
 
 [[tool.importlinter.contracts]]

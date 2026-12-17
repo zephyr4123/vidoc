@@ -11,7 +11,6 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import cast
 
 from vidoc import contract_io, installer, pipeline, workspace
 from vidoc.split.frames import contract as frames_contract
@@ -106,14 +105,14 @@ def main(argv: list[str] | None = None) -> int:
         "一遍，从写的那一刻开始听，结果在名字带 _s 的放大图表里，不留存",
     )  # fmt: skip
     au.add_argument(
-        "--engine", choices=speech_contract.ENGINES,
-        help=f"转写用哪个引擎，默认 {speech_contract.DEFAULT_ENGINE}：whisper 在本机离线识别，"
+        "--engine", choices=pipeline.SPEECH_ENGINES,
+        help=f"转写用哪个引擎，默认 {pipeline.DEFAULT_SPEECH_ENGINE}：whisper 在本机离线识别，"
         "第一次用时下载约 488 MB 的模型；doubao 把要听的音频传到豆包语音（火山引擎）识别，"
         "按时长计费，密钥放在 ~/.vidoc/keys/doubao.env",
     )  # fmt: skip
     au.add_argument(
         "--language", metavar="代码",
-        help="转写按什么语言听，ISO 639 代码，如 zh、en、ko、ja、yue；不写由引擎自己定："
+        help="转写按什么语言听，ISO 639 代码，如 zh、en、ko、ja；不写由引擎自己定："
         "whisper 听开头 30 秒认一种，doubao 按中英文和几种方言听",
     )  # fmt: skip
     au.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
@@ -231,9 +230,7 @@ def _speech_ask(speech: bool, engine: str | None, language: str | None) -> Ask |
         if engine is not None or language is not None:
             raise _Stop(2, "--engine、--language 是转写用的，要和 --speech 一起写")
         return None
-    # 引擎名 argparse 已按 choices 核对过
-    name = cast(speech_contract.EngineName, engine or speech_contract.DEFAULT_ENGINE)
-    return Ask(engine=name, language=language)
+    return Ask(engine=engine or pipeline.DEFAULT_SPEECH_ENGINE, language=language)
 
 
 def _audio(
@@ -267,8 +264,8 @@ def _audio(
         supplies = Supplies(models=workspace.models(root), keys=workspace.keys(root))
         try:
             # 写了时间段，--speech 只单独转写这几段，不转整片
-            audio = pipeline.listen(video, fp, workdir, None if spans else speech, supplies)
-            zoomed = pipeline.zoom(workdir, spans, grid, speech, supplies)
+            audio = pipeline.listen(video, fp, workdir, supplies, None if spans else speech)
+            zoomed = pipeline.zoom(workdir, spans, grid, supplies, speech)
         except SpeechUnavailable as e:
             # 导出的音轨留着：重跑同一条命令时跳过，只补转写和图表
             raise _Stop(4, str(e)) from e

@@ -41,17 +41,19 @@ _ANNOTATION = re.compile(r"\([^)]*\)|\[[^\]]*\]|（[^）]*）|【[^】]*】|[♪
 
 
 def languages() -> Collection[str]:
-    """whisper.cpp 认的语言代码（ISO 639，如 zh、en、ko、yue）。"""
+    """small 模型认的语言代码（ISO 639，如 zh、en、ko）。"""
     from pywhispercpp.model import Model
 
-    return Model.available_languages()
+    # whisper.cpp 列的是 large-v3 的 100 种；small 的词表只有前 99 种的语言标记，yue 在它上面会撞上
+    # 翻译的标记，不报错，只转出一串乱码
+    return [code for code in Model.available_languages() if code != "yue"]
 
 
 def recognize(
     samples: np.ndarray, language: str | None, supplies: Supplies
 ) -> tuple[str | None, list[Line]]:
     """按什么语言听的和听到的句子，时间相对 samples 的开头。模型不在就先下载。"""
-    return listen(samples, language, ensure_model(supplies.models))
+    return transcribe(samples, language, ensure_model(supplies.models))
 
 
 def ensure_model(models: Path) -> Path:
@@ -101,7 +103,9 @@ def download(url: str, dest: Path, size: int, sha256: str) -> None:
         raise
 
 
-def listen(samples: np.ndarray, language: str | None, model: Path) -> tuple[str | None, list[Line]]:
+def transcribe(
+    samples: np.ndarray, language: str | None, model: Path
+) -> tuple[str | None, list[Line]]:
     """识别人声：没给语言就先认（whisper 看开头 30 秒），再按这个语言转写。时间相对 samples 的开头。
 
     whisper.cpp 自己的日志、进度和释放模型时的那一行都不打到终端：stdout、stderr 只留命令的输出。

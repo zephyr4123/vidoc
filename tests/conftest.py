@@ -138,6 +138,12 @@ class FakeWhisper:
 
 
 @pytest.fixture(autouse=True)
+def no_proxy_for_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """测试里连的是本机的假服务：开发机设了 http_proxy 也不能让请求绕到代理上去。"""
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+
+
+@pytest.fixture(autouse=True)
 def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> FakeWhisper:
     fake = FakeWhisper()
 
@@ -147,7 +153,7 @@ def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> FakeWhisper:
             raise SpeechUnavailable(fake.unavailable)
         return models / whisper_cpp.MODEL_FILE
 
-    def listen(
+    def transcribe(
         samples: np.ndarray, language: str | None, model: Path
     ) -> tuple[str | None, list[Line]]:
         fake.recognized += 1
@@ -156,7 +162,7 @@ def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> FakeWhisper:
         return language or fake.language, list(fake.lines)
 
     monkeypatch.setattr(whisper_cpp, "ensure_model", ensure_model)
-    monkeypatch.setattr(whisper_cpp, "listen", listen)
+    monkeypatch.setattr(whisper_cpp, "transcribe", transcribe)
     return fake
 
 
@@ -174,6 +180,8 @@ class FakeDoubao:
     busy: int = 1
     # 设了就在给结果时改回这个状态码、不带结果（模拟静音、处理失败）
     query_code: str | None = None
+    # 给结果时整段的文字：真服务和按句的结果一起给，这里默认空着
+    text: str = ""
     # 设了就拒绝提交：HTTP 状态、状态码、说明（模拟密钥不对、没开通）
     refuse: tuple[int, str, str] | None = None
     submitted: list[dict[str, Any]] = field(default_factory=list)
@@ -181,9 +189,9 @@ class FakeDoubao:
     requests: list[tuple[str, dict[str, str]]] = field(default_factory=list)
     queries: int = 0
 
-    def heard_seconds(self, i: int = -1) -> float:
-        """第 i 次提交传上来的音频有多长：解开 base64 的 MP3 数采样。"""
-        data = base64.b64decode(self.submitted[i]["audio"]["data"])
+    def heard_seconds(self) -> float:
+        """最近一次提交传上来的音频有多长：解开 base64 的 MP3 数采样。"""
+        data = base64.b64decode(self.submitted[-1]["audio"]["data"])
         with av.open(io.BytesIO(data), mode="r") as container:
             stream = container.streams.audio[0]
             samples = sum(frame.samples for frame in container.decode(stream))
@@ -212,7 +220,7 @@ def fake_doubao(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeDoubao]:
                 elif fake.query_code:
                     self._answer(200, fake.query_code, "not done", {})
                 else:
-                    said = {"text": "", "utterances": fake.utterances}
+                    said = {"text": fake.text, "utterances": fake.utterances}
                     self._answer(200, "20000000", "OK", {"result": said})
             else:
                 self._answer(404, "0", "no such path", {})
@@ -231,7 +239,10 @@ def fake_doubao(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeDoubao]:
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # 默认每 0.5 秒才看一次要不要停，每个测试收尾都要白等这么久
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}/api/v3/auc/bigmodel"
     monkeypatch.setattr(doubao, "URL", url)

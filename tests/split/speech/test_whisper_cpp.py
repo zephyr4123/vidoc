@@ -1,7 +1,7 @@
 """本地引擎 whisper.cpp：下模型、交给 whisper 的参数、它自己的输出习惯。识别本身要真模型，见
 test_whisper_real.py。
 
-conftest 里把 ensure_model、listen 换成了假的（测试不联网、不下模型）；
+conftest 里把 ensure_model、transcribe 换成了假的（测试不联网、不下模型）；
 这里在模块导入时就拿到了真函数，测的是它们本身。
 """
 
@@ -15,7 +15,7 @@ import pytest
 
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.impl import whisper_cpp
-from vidoc.split.speech.impl.whisper_cpp import download, ensure_model, languages, listen
+from vidoc.split.speech.impl.whisper_cpp import download, ensure_model, languages, transcribe
 
 
 def _blob(tmp_path: Path, data: bytes) -> tuple[str, int, str]:
@@ -152,7 +152,7 @@ def test_text_from_one_window_is_not_carried_into_the_next(
 ) -> None:
     """whisper 每 30 秒一个窗口：默认把前面识别出的字当提示带进下一个窗口，一句错了就一路复读、
     时间跟着漂（长录音上的实测见架构文档第 5 节）。每个窗口只听它自己。不给语言就先自己认。"""
-    language, lines = listen(np.zeros(16_000, dtype=np.float32), None, tmp_path / "model.bin")
+    language, lines = transcribe(np.zeros(16_000, dtype=np.float32), None, tmp_path / "model.bin")
     assert fake_model.asked == {"language": "zh", "n_max_text_ctx": 0}
     assert fake_model.detected == 1
     # whisper.cpp 的时间单位是 10 毫秒
@@ -165,7 +165,7 @@ def test_a_language_given_is_listened_for_without_guessing(
     fake_model: type[_Whisper], tmp_path: Path
 ) -> None:
     """whisper 自己认语言只听开头 30 秒：英文开场、韩语采访的片子整片被当成英语。给了就按它听。"""
-    language, _ = listen(np.zeros(16_000, dtype=np.float32), "ko", tmp_path / "model.bin")
+    language, _ = transcribe(np.zeros(16_000, dtype=np.float32), "ko", tmp_path / "model.bin")
     assert fake_model.asked == {"language": "ko", "n_max_text_ctx": 0}
     assert fake_model.detected == 0 and language == "ko"
 
@@ -179,11 +179,13 @@ def test_lines_that_only_name_a_sound_are_not_speech(
         _Segment(200, 300, "♪ ♪"), _Segment(300, 400, "（音乐）"), _Segment(400, 500, "【掌声】"),
         _Segment(500, 600, "(laughs) 你好"), _Segment(600, 700, "♪ la la ♪"),
     ]  # fmt: skip
-    _, lines = listen(np.zeros(16_000, dtype=np.float32), None, tmp_path / "model.bin")
+    _, lines = transcribe(np.zeros(16_000, dtype=np.float32), None, tmp_path / "model.bin")
     assert [x.text for x in lines] == ["(laughs) 你好", "♪ la la ♪"]
 
 
-def test_languages_are_the_codes_whisper_knows() -> None:
+def test_languages_are_the_codes_the_small_model_knows() -> None:
+    """yue 是 large-v3 才有的语言标记：small 上会撞上翻译的标记、转出乱码，不放行。"""
     known = languages()
-    assert {"zh", "en", "ko", "ja", "yue"} <= set(known)
+    assert {"zh", "en", "ko", "ja"} <= set(known)
+    assert "yue" not in known
     assert "xx" not in known

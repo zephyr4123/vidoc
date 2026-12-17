@@ -13,11 +13,6 @@ from pydantic import BaseModel
 
 FILE = ".state/speech.json"
 
-# whisper 在本机离线识别；doubao 把要听的音频传到豆包语音（火山引擎）识别
-EngineName = Literal["whisper", "doubao"]
-ENGINES: tuple[EngineName, ...] = ("whisper", "doubao")
-DEFAULT_ENGINE: EngineName = "whisper"
-
 
 class SpeechUnavailable(Exception):
     """转写用不了：模型下载失败、没有密钥、断网、云端拒绝或等太久。导出的音轨留着，重跑同一条命令
@@ -30,10 +25,11 @@ class LanguageUnknown(ValueError):
 
 @dataclass(frozen=True)
 class Ask:
-    """要转写：用哪个引擎；按什么语言听（ISO 639 代码，如 zh、en、ko、yue），不给就由引擎自己定。"""
+    """要转写：用哪个引擎（转写这一步登记的名字）；按什么语言听（ISO 639 代码，如 zh、en、ko），
+    没给就由引擎自己定。"""
 
-    engine: EngineName = DEFAULT_ENGINE
-    language: str | None = None
+    engine: str
+    language: str | None
 
 
 @dataclass(frozen=True)
