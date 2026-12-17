@@ -160,7 +160,7 @@ def test_the_cloud_engine_hears_the_track_at_its_own_sample_rate(
     plain_mp4: Path, vidoc_home: Path, fake_doubao: FakeDoubao
 ) -> None:
     """豆包听的是音轨原样的采样率，不降到 whisper 要的 16 kHz：同一段 rap 降到 16 kHz 转出 0 句，
-    原样的 22.05 kHz 转出 7 句（实测见架构文档 8.2）。"""
+    原样的 22.05 kHz 转出 7 句（实测见架构文档第 5 节）。"""
     put_key(vidoc_home / "keys")
     assert main(["speech", str(plain_mp4), "0:01..0:02", "--engine", "doubao"]) == 0
     assert fake_doubao.heard_rate() == sound_contract.RATE

@@ -12,7 +12,7 @@ from vidoc.split.sound.contract import RATE
 from vidoc.split.speech import core as speech_core
 from vidoc.split.speech import step as speech_step
 from vidoc.split.speech.contract import Ask
-from vidoc.split.speech.impl import doubao
+from vidoc.split.speech.impl import doubao, whisper_cpp
 from vidoc.timeline.ids import parse_span, timestamp
 from vidoc.watch.audio.contract import TRANSCRIPTS, minute_files, transcript_file, zoom_files
 from vidoc.watch.audio.core import (
@@ -93,6 +93,16 @@ def test_guide_names_the_engines_and_languages_the_command_takes() -> None:
     written = GUIDE + SPEECH
     for engine, code in re.findall(r"(?:--engine ([a-z]+) )?--language ([a-z]+)", written):
         speech_step.check(Ask(engine=engine or speech_step.DEFAULT_ENGINE, language=code))
+
+
+def test_the_model_size_is_written_as_the_download_says(capsys: pytest.CaptureFixture[str]) -> None:
+    """模型多大，SKILL、README、帮助写的和第一次下载时的提示同一个数。"""
+    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    with pytest.raises(SystemExit):
+        main(["speech", "--help"])
+    for text in (GUIDE, readme, capsys.readouterr().out):
+        found = re.findall(r"下载约\s*(\d+)\s*MB", text)
+        assert found and set(found) == {str(round(whisper_cpp.MODEL_SIZE / 1_000_000))}, found
 
 
 def test_guide_lays_out_tools_and_costs_without_a_route() -> None:

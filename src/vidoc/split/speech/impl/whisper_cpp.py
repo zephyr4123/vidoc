@@ -77,7 +77,7 @@ def ensure_model(models: Path) -> Path:
     log.warning(
         "第一次转写，先下载 Whisper 模型 %s（约 %d MB）到 %s",
         MODEL_FILE,
-        MODEL_SIZE // 1_000_000,
+        round(MODEL_SIZE / 1_000_000),
         models,
     )
     try:
