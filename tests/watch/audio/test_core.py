@@ -146,6 +146,8 @@ def test_speech_status_reads_the_same_in_tables_and_command_output() -> None:
     assert speech_status(engine, None, []) == "转写：没有识别出（whisper.cpp ggml-small.bin）"
     said = ["第一句", "第二句"] * 14
     assert speech_status(engine, "zh", said) == "转写：28 句（whisper.cpp ggml-small.bin，语言 zh）"
+    # 引擎不定一种语言（豆包不给语言时按中英文和方言听）就不写语言
+    assert speech_status("豆包", None, said) == "转写：28 句（豆包）"
     assert speech_status(engine, "zh", said, here=3) == (
         "转写：这一段 3 句，全片 28 句（whisper.cpp ggml-small.bin，语言 zh）"
     )

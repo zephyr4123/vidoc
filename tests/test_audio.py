@@ -1,7 +1,7 @@
 """端到端：vidoc audio 按需看声音。prepare 不碰声音；音轨、每分钟的图和表、放大的一段、
 可选的转写，都在同一条时间轴上。
 
-识别用 conftest 的 FakeWhisper（不联网、不下模型）；
+识别用 conftest 的 FakeWhisper（不联网、不下模型）和 FakeDoubao（本机的假服务，不连真服务）；
 真模型的识别见 tests/split/speech/test_whisper_real.py。
 """
 
@@ -15,10 +15,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.conftest import FakeWhisper, MakeVideo, beat_cells, only_video
+from tests.conftest import FakeDoubao, FakeWhisper, MakeVideo, beat_cells, only_video, put_key
 from vidoc import pipeline
 from vidoc.cli import main
 from vidoc.split.speech.core import Line
+from vidoc.split.speech.impl import doubao
 
 
 def test_prepare_leaves_sound_alone(
@@ -383,3 +384,120 @@ def test_model_unavailable_stops_with_code_4_and_keeps_the_track(
     assert "[1] 0:00.00..0:01.00 hello from the fake whisper" in (audio / "m0000.md").read_text(
         encoding="utf-8"
     )
+
+
+def test_speech_can_go_to_the_cloud_engine(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    fake_doubao: FakeDoubao,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """两个引擎都能用：--engine doubao 把音轨传到豆包语音转写，结果和本地的一样记下、叠上图表。"""
+    put_key(vidoc_home / "keys")
+    assert main(["audio", str(plain_mp4), "--speech", "--engine", "doubao"]) == 0
+    out = capsys.readouterr().out
+    assert f"转写：1 句（{doubao.NAME}）" in out
+    assert fake_whisper.recognized == 0 and len(fake_doubao.submitted) == 1
+    assert fake_doubao.heard_seconds() == pytest.approx(3, abs=0.1)
+    audio = only_video(vidoc_home) / "audio"
+    assert "[1] 0:00.10..0:00.90 hello from the fake doubao" in (audio / "speech.md").read_text(
+        encoding="utf-8"
+    )
+    assert main(["audio", str(plain_mp4)]) == 0  # 不加 --speech 也带着，不再上传
+    assert len(fake_doubao.submitted) == 1
+
+
+def test_changing_the_engine_transcribes_again(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    fake_doubao: FakeDoubao,
+) -> None:
+    """换了引擎或语言就重新转写；同样的再跑一次跳过。"""
+    put_key(vidoc_home / "keys")
+    assert main(["audio", str(plain_mp4), "--speech"]) == 0
+    assert main(["audio", str(plain_mp4), "--speech"]) == 0
+    assert fake_whisper.recognized == 1
+    assert main(["audio", str(plain_mp4), "--speech", "--engine", "doubao"]) == 0
+    assert main(["audio", str(plain_mp4), "--speech", "--engine", "doubao"]) == 0
+    assert len(fake_doubao.submitted) == 1
+    assert (
+        main(["audio", str(plain_mp4), "--speech", "--engine", "doubao", "--language", "ko"]) == 0
+    )
+    assert len(fake_doubao.submitted) == 2
+    said = (only_video(vidoc_home) / ".state" / "speech.json").read_text(encoding="utf-8")
+    assert doubao.NAME in said and '"ko"' in said
+
+
+def test_a_language_given_reaches_the_engine(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    fake_doubao: FakeDoubao,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    put_key(vidoc_home / "keys")
+    assert main(["audio", str(plain_mp4), "--speech", "--language", "ko"]) == 0
+    assert fake_whisper.languages_asked == ["ko"]
+    assert "语言 ko）" in capsys.readouterr().out
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "--speech", "--engine", "doubao",
+                 "--language", "ko"]) == 0  # fmt: skip
+    assert fake_doubao.submitted[0]["audio"]["language"] == "ko-KR"
+
+
+def test_a_span_goes_to_the_cloud_on_its_own(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_doubao: FakeDoubao,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """单独转写一段也能用云端：只传这一段，时间加回全片，不写 speech.json。"""
+    put_key(vidoc_home / "keys")
+    fake_doubao.utterances = [{"start_time": 200, "end_time": 700, "text": "sung bit"}]
+    assert main(["audio", str(plain_mp4), "0:01..0:02", "--speech", "--engine", "doubao"]) == 0
+    assert fake_doubao.heard_seconds() == pytest.approx(1, abs=0.1)
+    work = only_video(vidoc_home)
+    assert not (work / ".state" / "speech.json").exists()
+    table = (work / "audio" / "r00001000-00002000_s1000.md").read_text(encoding="utf-8")
+    assert "[1] 0:01.20..0:01.70 sung bit" in table
+    assert f"这一段从 0:01.00 起单独转写，1 句（{doubao.NAME}）" in capsys.readouterr().out
+
+
+def test_engine_and_language_need_speech(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for extra in (["--engine", "doubao"], ["--language", "ko"]):
+        assert main(["audio", str(plain_mp4), *extra]) == 2
+        assert "--speech" in capsys.readouterr().err
+    assert not vidoc_home.exists(), "写法不对，什么都没做"
+
+
+def test_a_language_the_engine_does_not_know_stops_before_any_work(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["audio", str(plain_mp4), "--speech", "--language", "xx"]) == 2
+    err = capsys.readouterr().err
+    assert "whisper" in err and "xx" in err and "ko" in err
+    # whisper 认斯瓦希里语，豆包不认：按选的引擎核对
+    assert (
+        main(["audio", str(plain_mp4), "--speech", "--engine", "doubao", "--language", "sw"]) == 2
+    )
+    err = capsys.readouterr().err
+    assert "doubao" in err and "ko" in err
+    assert not vidoc_home.exists(), "写法不对，什么都没做"
+
+
+def test_cloud_engine_without_a_key_stops_with_code_4_and_keeps_the_track(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_doubao: FakeDoubao,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["audio", str(plain_mp4), "--speech", "--engine", "doubao"]) == 4
+    assert str(vidoc_home / "keys" / doubao.KEY_FILE) in capsys.readouterr().err
+    assert fake_doubao.requests == []
+    audio = only_video(vidoc_home) / "audio"
+    assert (audio / "track.wav").exists() and not (audio / "m0000.md").exists()
+    put_key(vidoc_home / "keys")
+    assert main(["audio", str(plain_mp4), "--speech", "--engine", "doubao"]) == 0

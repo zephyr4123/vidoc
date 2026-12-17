@@ -1,6 +1,7 @@
-"""转写的外部实现：读音轨、下模型、交给 whisper 的参数。识别本身要真模型，见 test_whisper_real.py。
+"""本地引擎 whisper.cpp：下模型、交给 whisper 的参数、它自己的输出习惯。识别本身要真模型，见
+test_whisper_real.py。
 
-conftest 里把 ensure_model、recognize 换成了假的（测试不联网、不下模型）；
+conftest 里把 ensure_model、listen 换成了假的（测试不联网、不下模型）；
 这里在模块导入时就拿到了真函数，测的是它们本身。
 """
 
@@ -12,12 +13,9 @@ from typing import ClassVar
 import numpy as np
 import pytest
 
-from tests.conftest import write_track
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.impl import whisper_cpp
-from vidoc.split.speech.impl.whisper_cpp import download, ensure_model, load, recognize
-
-SECONDS = 3
+from vidoc.split.speech.impl.whisper_cpp import download, ensure_model, languages, listen
 
 
 def _blob(tmp_path: Path, data: bytes) -> tuple[str, int, str]:
@@ -25,27 +23,6 @@ def _blob(tmp_path: Path, data: bytes) -> tuple[str, int, str]:
     src.parent.mkdir()
     src.write_bytes(data)
     return src.as_uri(), len(data), hashlib.sha256(data).hexdigest()
-
-
-def test_load_gives_16k_mono_float_samples(tmp_path: Path) -> None:
-    t = np.arange(SECONDS * 22_050) / 22_050
-    samples = load(write_track(tmp_path / "track.wav", 0.5 * np.sin(2 * np.pi * 440 * t)))
-    assert samples.dtype == np.float32 and samples.ndim == 1
-    assert abs(len(samples) - SECONDS * whisper_cpp.SAMPLE_RATE) < 100
-    assert float(np.abs(samples).max()) == pytest.approx(0.5, abs=0.02)
-
-
-def test_load_keeps_the_timeline(tmp_path: Path) -> None:
-    """音轨第 0 个采样是画面的 0:00：换采样率之后，1 秒处的一下还在 1 秒，识别的时间不用再校正。"""
-    samples = np.zeros(SECONDS * 22_050)
-    samples[22_050 : 22_050 + 220] = 0.9
-    loaded = load(write_track(tmp_path / "track.wav", samples))
-    onset = int(np.argmax(np.abs(loaded) > 0.45))
-    assert abs(onset - whisper_cpp.SAMPLE_RATE) <= 16  # 1 毫秒以内
-
-
-def test_load_of_an_empty_track_is_empty(tmp_path: Path) -> None:
-    assert load(write_track(tmp_path / "track.wav", np.zeros(0))).size == 0
 
 
 def test_download_lands_whole_or_not_at_all(tmp_path: Path) -> None:
@@ -139,9 +116,11 @@ class _Segment:
 
 
 class _Whisper:
-    """替代 pywhispercpp 的 Model：记下转写时传进来的参数，给出一句话。"""
+    """替代 pywhispercpp 的 Model：记下转写时传进来的参数和有没有自己认语言，给出几句话。"""
 
     asked: ClassVar[dict[str, object]] = {}
+    detected: ClassVar[int] = 0
+    said: ClassVar[list[_Segment]] = [_Segment(150, 420, "第一句")]
 
     def __init__(self, model: str, **options: object) -> None:
         pass
@@ -149,24 +128,62 @@ class _Whisper:
     def auto_detect_language(
         self, samples: np.ndarray
     ) -> tuple[tuple[str, float], dict[str, float]]:
+        _Whisper.detected += 1
         return ("zh", 0.9), {}
 
     def transcribe(self, samples: np.ndarray, **params: object) -> list[_Segment]:
         _Whisper.asked = params
-        return [_Segment(150, 420, "第一句")]
+        return list(_Whisper.said)
 
 
-def test_text_from_one_window_is_not_carried_into_the_next(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """whisper 每 30 秒一个窗口：默认把前面识别出的字当提示带进下一个窗口，一句错了就一路复读、
-    时间跟着漂（长录音上的实测见架构文档第 5 节）。每个窗口只听它自己。"""
+@pytest.fixture
+def fake_model(monkeypatch: pytest.MonkeyPatch) -> type[_Whisper]:
     import pywhispercpp.model
 
     monkeypatch.setattr(pywhispercpp.model, "Model", _Whisper)
-    language, lines = recognize(np.zeros(16_000, dtype=np.float32), tmp_path / "model.bin")
-    assert _Whisper.asked == {"language": "zh", "n_max_text_ctx": 0}
+    monkeypatch.setattr(_Whisper, "asked", {})
+    monkeypatch.setattr(_Whisper, "detected", 0)
+    monkeypatch.setattr(_Whisper, "said", [_Segment(150, 420, "第一句")])
+    return _Whisper
+
+
+def test_text_from_one_window_is_not_carried_into_the_next(
+    fake_model: type[_Whisper], tmp_path: Path
+) -> None:
+    """whisper 每 30 秒一个窗口：默认把前面识别出的字当提示带进下一个窗口，一句错了就一路复读、
+    时间跟着漂（长录音上的实测见架构文档第 5 节）。每个窗口只听它自己。不给语言就先自己认。"""
+    language, lines = listen(np.zeros(16_000, dtype=np.float32), None, tmp_path / "model.bin")
+    assert fake_model.asked == {"language": "zh", "n_max_text_ctx": 0}
+    assert fake_model.detected == 1
     # whisper.cpp 的时间单位是 10 毫秒
     assert language == "zh" and [(x.start_ms, x.end_ms, x.text) for x in lines] == [
         (1_500, 4_200, "第一句")
     ]
+
+
+def test_a_language_given_is_listened_for_without_guessing(
+    fake_model: type[_Whisper], tmp_path: Path
+) -> None:
+    """whisper 自己认语言只听开头 30 秒：英文开场、韩语采访的片子整片被当成英语。给了就按它听。"""
+    language, _ = listen(np.zeros(16_000, dtype=np.float32), "ko", tmp_path / "model.bin")
+    assert fake_model.asked == {"language": "ko", "n_max_text_ctx": 0}
+    assert fake_model.detected == 0 and language == "ko"
+
+
+def test_lines_that_only_name_a_sound_are_not_speech(
+    fake_model: type[_Whisper], tmp_path: Path
+) -> None:
+    """whisper 把没人说话的段落标成 [BLANK_AUDIO]、(upbeat music)、♪：不是人声，不算句子。"""
+    fake_model.said = [
+        _Segment(0, 100, "[BLANK_AUDIO]"), _Segment(100, 200, " (upbeat music) "),
+        _Segment(200, 300, "♪ ♪"), _Segment(300, 400, "（音乐）"), _Segment(400, 500, "【掌声】"),
+        _Segment(500, 600, "(laughs) 你好"), _Segment(600, 700, "♪ la la ♪"),
+    ]  # fmt: skip
+    _, lines = listen(np.zeros(16_000, dtype=np.float32), None, tmp_path / "model.bin")
+    assert [x.text for x in lines] == ["(laughs) 你好", "♪ la la ♪"]
+
+
+def test_languages_are_the_codes_whisper_knows() -> None:
+    known = languages()
+    assert {"zh", "en", "ko", "ja", "yue"} <= set(known)
+    assert "xx" not in known

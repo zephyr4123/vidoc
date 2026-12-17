@@ -11,6 +11,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import cast
 
 from vidoc import contract_io, installer, pipeline, workspace
 from vidoc.split.frames import contract as frames_contract
@@ -18,7 +19,7 @@ from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.split.sound import contract as sound_contract
 from vidoc.split.speech import contract as speech_contract
-from vidoc.split.speech.contract import SpeechUnavailable
+from vidoc.split.speech.contract import Ask, LanguageUnknown, SpeechUnavailable, Supplies
 from vidoc.timeline.ids import Span, SpanError, check_within, parse_span, span_text, timestamp
 from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio.core import (
@@ -101,9 +102,19 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     au.add_argument(
         "--speech", action="store_true",
-        help="转写（whisper.cpp small，第一次用时下载约 488 MB 的模型）：不写时间段是转写整片，"
-        "转写过就一直带着；写了时间段只把那几段各自单独转写一遍，从写的那一刻开始听，"
-        "结果在名字带 _s 的放大图表里，不留存",
+        help="转写人声：不写时间段是转写整片，转写过就一直带着；写了时间段只把那几段各自单独转写"
+        "一遍，从写的那一刻开始听，结果在名字带 _s 的放大图表里，不留存",
+    )  # fmt: skip
+    au.add_argument(
+        "--engine", choices=speech_contract.ENGINES,
+        help=f"转写用哪个引擎，默认 {speech_contract.DEFAULT_ENGINE}：whisper 在本机离线识别，"
+        "第一次用时下载约 488 MB 的模型；doubao 把要听的音频传到豆包语音（火山引擎）识别，"
+        "按时长计费，密钥放在 ~/.vidoc/keys/doubao.env",
+    )  # fmt: skip
+    au.add_argument(
+        "--language", metavar="代码",
+        help="转写按什么语言听，ISO 639 代码，如 zh、en、ko、ja、yue；不写由引擎自己定："
+        "whisper 听开头 30 秒认一种，doubao 按中英文和几种方言听",
     )  # fmt: skip
     au.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
@@ -121,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         "dir", nargs="?", type=Path,
         help="你所在客户端的全局 skill 目录；在里面建一个叫 vidoc 的软链，卸载时一并删掉",
     )  # fmt: skip
-    un = sub.add_parser("uninstall", help="删掉整个 ~/.vidoc/（程序和全部产物），去掉 PATH")
+    un = sub.add_parser("uninstall", help="删掉整个 ~/.vidoc/（程序、全部产物和密钥），去掉 PATH")
     un.add_argument("--yes", action="store_true", help="确认卸载")
     args = parser.parse_args(argv)
 
@@ -133,7 +144,8 @@ def main(argv: list[str] | None = None) -> int:
             case "frame":
                 return _frame(root, args.video, args.what, args.crop, args.sheet, args.verbose)
             case "audio":
-                return _audio(root, args.video, args.spans, args.grid, args.speech, args.verbose)
+                speech = _speech_ask(args.speech, args.engine, args.language)
+                return _audio(root, args.video, args.spans, args.grid, speech, args.verbose)
             case "list":
                 return _list(root)
             case "rm":
@@ -149,7 +161,8 @@ def main(argv: list[str] | None = None) -> int:
     except _Stop as e:
         print(e, file=sys.stderr)
         return e.code
-    except (SpecError, SpanError, GridError) as e:  # 写法不对，或指向视频里没有的时刻
+    except (SpecError, SpanError, GridError, LanguageUnknown) as e:
+        # 写法不对，或指向视频里没有的时刻
         print(e, file=sys.stderr)
         return 2
 
@@ -212,8 +225,24 @@ def _frame(
     return 0
 
 
+def _speech_ask(speech: bool, engine: str | None, language: str | None) -> Ask | None:
+    """要不要转写、用哪个引擎、按什么语言听。引擎和语言只跟着 --speech 用。"""
+    if not speech:
+        if engine is not None or language is not None:
+            raise _Stop(2, "--engine、--language 是转写用的，要和 --speech 一起写")
+        return None
+    # 引擎名 argparse 已按 choices 核对过
+    name = cast(speech_contract.EngineName, engine or speech_contract.DEFAULT_ENGINE)
+    return Ask(engine=name, language=language)
+
+
 def _audio(
-    root: Path, video: Path, texts: list[str], grid_text: str | None, speech: bool, verbose: bool
+    root: Path,
+    video: Path,
+    texts: list[str],
+    grid_text: str | None,
+    speech: Ask | None,
+    verbose: bool,
 ) -> int:
     _logging(verbose)
     # 写法先全部核对：写错了不必先处理一遍视频
@@ -221,6 +250,8 @@ def _audio(
     grid = parse_grid(grid_text) if grid_text is not None else None
     if grid is not None and not spans:
         raise GridError("--grid 标在放大的一段上：写上要放大的时间段，整分钟就写 0:00..1:00")
+    if speech is not None:
+        pipeline.check_speech(speech)
     # matplotlib 默认把字体缓存写进 ~/.matplotlib/：放进 ~/.vidoc/，随环境一起删
     os.environ["MPLCONFIGDIR"] = str(workspace.chart_cache(root))
     video, fp, workdir = _open(root, video)
@@ -233,11 +264,11 @@ def _audio(
         if not source.has_audio:
             print(f"这个视频没有音轨：{video}")
             return 0
-        models = workspace.models(root)
+        supplies = Supplies(models=workspace.models(root), keys=workspace.keys(root))
         try:
             # 写了时间段，--speech 只单独转写这几段，不转整片
-            audio = pipeline.listen(video, fp, workdir, speech and not spans, models)
-            zoomed = pipeline.zoom(workdir, spans, grid, models if speech else None)
+            audio = pipeline.listen(video, fp, workdir, None if spans else speech, supplies)
+            zoomed = pipeline.zoom(workdir, spans, grid, speech, supplies)
         except SpeechUnavailable as e:
             # 导出的音轨留着：重跑同一条命令时跳过，只补转写和图表
             raise _Stop(4, str(e)) from e
@@ -492,6 +523,9 @@ def _uninstall(root: Path, yes: bool) -> int:
         print(f"会删掉整个 {root}：程序、依赖，以及 {len(dirs)} 个视频的产物（{stored}）；")
         for link in installer.live_links(root):
             print(f"会删掉 vidoc skill 建的软链：{link}")
+        keys = workspace.keys(root)
+        if keys.is_dir() and (held := sorted(p.name for p in keys.iterdir())):
+            print(f"会删掉保存的密钥：{keys}（{'、'.join(held)}）")
         print("原视频不动，并从 shell 配置里去掉 vidoc 加的 PATH。确认卸载：vidoc uninstall --yes")
         return 1
     links = installer.live_links(root)

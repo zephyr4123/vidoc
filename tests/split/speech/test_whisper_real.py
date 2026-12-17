@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 
 from tests.conftest import MakeVideo, export_track
-from vidoc.split.speech.impl.whisper_cpp import load, recognize
+from vidoc.split.speech.impl.pyav_16k import load
+from vidoc.split.speech.impl.whisper_cpp import listen
 
 MODEL = os.environ.get("VIDOC_TEST_WHISPER_MODEL")
 pytestmark = pytest.mark.skipif(
@@ -37,7 +38,7 @@ def test_real_whisper_hears_mandarin(make_video: MakeVideo, tmp_path: Path) -> N
     samples = _spoken(
         make_video, tmp_path, "Eddy (Chinese (China mainland))", "今天天气很好，我们去公园散步。"
     )
-    language, lines = recognize(samples, Path(str(MODEL)))
+    language, lines = listen(samples, None, Path(str(MODEL)))
     said = "".join(line.text for line in lines)
     assert language == "zh"
     assert "天气" in said and "公园" in said, said
@@ -48,7 +49,7 @@ def test_real_whisper_hears_english(make_video: MakeVideo, tmp_path: Path) -> No
     samples = _spoken(
         make_video, tmp_path, "Albert", "The weather is nice today, let us walk in the park."
     )
-    language, lines = recognize(samples, Path(str(MODEL)))
+    language, lines = listen(samples, None, Path(str(MODEL)))
     said = " ".join(line.text for line in lines).lower()
     assert language == "en"
     assert "weather" in said and "park" in said, said

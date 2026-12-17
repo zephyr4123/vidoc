@@ -267,8 +267,9 @@ def speech_status(
     alone_from_ms: int | None = None,
 ) -> str:
     """转写的状态一句话，表和命令输出同一种说法；表里还写这一段有几句（here）。单独转写一段的
-    （alone_from_ms）写明从哪开始听，句子都是这一段的，不再分这一段和全片。whisper 把唱的词标上 ♪，
-    带 ♪ 的句数单独写出来：转写的多半是歌词时，agent 一眼就能看出。"""
+    （alone_from_ms）写明从哪开始听，句子都是这一段的，不再分这一段和全片。引擎把唱的词标上 ♪
+    （whisper 会标），带 ♪ 的句数单独写出来：转写的多半是歌词时，agent 一眼就能看出。引擎不定一种
+    语言（language 为空）就不写语言。"""
     scope = ""
     if alone_from_ms is not None:
         scope, here = f"这一段从 {timestamp(alone_from_ms)} 起单独转写，", None
@@ -278,7 +279,8 @@ def speech_status(
     sung = sum(1 for t in texts if any(mark in t for mark in SUNG))
     if sung:
         count += f"，其中 {sung} 句带 ♪"
-    return f"转写：{scope}{count}（{engine}，语言 {language}）"
+    said_in = "" if language is None else f"，语言 {language}"
+    return f"转写：{scope}{count}（{engine}{said_in}）"
 
 
 class Picture(Enum):

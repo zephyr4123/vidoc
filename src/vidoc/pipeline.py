@@ -25,7 +25,6 @@ from vidoc.split.sound import step as sound_step
 from vidoc.split.sound.impl import pyav_wav
 from vidoc.split.speech import contract as speech_contract
 from vidoc.split.speech import step as speech_step
-from vidoc.split.speech.impl import whisper_cpp
 from vidoc.timeline.ids import Span
 from vidoc.watch.audio import contract as audio_contract
 from vidoc.watch.audio import step as audio_step
@@ -105,13 +104,19 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Pat
     _advance(workdir, fp, on_picture)
 
 
-def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> audio_contract.Audio:
+def listen(
+    video: Path,
+    fp: str,
+    workdir: Path,
+    speech: speech_contract.Ask | None,
+    supplies: speech_contract.Supplies,
+) -> audio_contract.Audio:
     """vidoc audio：导出对齐时间轴的音轨，每分钟画声音图、排逐秒表。调用方先确认有音轨。
 
-    转写只在 speech 为真时跑（models 是模型的目录）；转写过的就记下，之后不加 --speech 也叠在
-    图表上，不重新识别，模型不在也照常出图。取过帧（vidoc prepare）就把画面变化也叠上；不为它
-    先拆画面。"""
-    with_speech = speech or (workdir / speech_contract.FILE).exists()
+    转写只在给了 speech 时跑，用它选的引擎和语言（supplies 是引擎要用的模型、密钥在哪）；转写过的
+    就记下，之后不加 --speech 也叠在图表上，不重新识别，模型、密钥不在也照常出图。换了引擎或语言
+    就重转写。取过帧（vidoc prepare）就把画面变化也叠上；不为它先拆画面。"""
+    with_speech = speech is not None or (workdir / speech_contract.FILE).exists()
     with_picture = (workdir / frames_contract.INFO_FILE).exists()
     steps = [
         _probe(video, fp, workdir),
@@ -124,15 +129,15 @@ def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> a
             lambda: sound_step.run(workdir, video),
         ),
     ]
-    if speech:
-        # 转写排在音轨之后：模型准备不了（如断网）时，导出的音轨留着，重跑时跳过
+    if speech is not None:
+        # 转写排在音轨之后：引擎用不了（如断网、没有密钥）时，导出的音轨留着，重跑时跳过
         steps.append(
             Step(
                 "speech",
                 speech_contract.FILE,
                 (sound_contract.FILE,),
-                whisper_cpp.NAME,
-                lambda: speech_step.run(workdir, models),
+                speech_step.impl(speech),
+                lambda: speech_step.run(workdir, supplies, speech),
             )
         )
     steps.append(
@@ -155,12 +160,24 @@ def listen(video: Path, fp: str, workdir: Path, speech: bool, models: Path) -> a
 
 
 def zoom(
-    workdir: Path, spans: list[Span], grid: Grid | None, models: Path | None
+    workdir: Path,
+    spans: list[Span],
+    grid: Grid | None,
+    speech: speech_contract.Ask | None,
+    supplies: speech_contract.Supplies,
 ) -> list[audio_step.Zoomed]:
-    """把一段声音放大，写了拍网格就标上拍：在 listen 之后。给了 models（--speech）就把每一段单独
-    转写一遍，从写的那一刻开始听，叠在这一段上。不记增量戳，同样的时间段再跑一次覆盖同一个文件。"""
-    alone = None if models is None else [speech_step.alone(workdir, models, s) for s in spans]
+    """把一段声音放大，写了拍网格就标上拍：在 listen 之后。给了 speech（--speech）就用它选的引擎把
+    每一段单独转写一遍，从写的那一刻开始听，叠在这一段上。不记增量戳，同样的时间段再跑一次覆盖同一个
+    文件。"""
+    alone = (
+        None if speech is None else [speech_step.alone(workdir, supplies, speech, s) for s in spans]
+    )
     return audio_step.zoom(workdir, spans, grid, alone)
+
+
+def check_speech(speech: speech_contract.Ask) -> None:
+    """选的引擎认不认给的语言：命令在动手之前核对。"""
+    speech_step.check(speech)
 
 
 def _probe(video: Path, fp: str, workdir: Path) -> Step:

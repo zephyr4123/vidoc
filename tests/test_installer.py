@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import put_key
 from vidoc import installer, workspace
 from vidoc.cli import main
 
@@ -237,6 +238,17 @@ def test_uninstall_removes_downloaded_models(vidoc_home: Path, user_home: Path) 
     """转写模型是 vidoc 自己下载的（~/.vidoc/models/），卸载时一并删掉，不当成别人的东西。"""
     (vidoc_home / workspace.MODELS).mkdir(parents=True)
     (vidoc_home / workspace.MODELS / "ggml-small.bin").write_bytes(b"model")
+    installer.uninstall(vidoc_home)
+    assert not vidoc_home.exists()
+
+
+def test_uninstall_says_it_takes_the_keys_too_then_does(
+    vidoc_home: Path, user_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """密钥放在 ~/.vidoc/keys/：卸载要删整个家目录，确认前写明连密钥一起删。"""
+    put_key(vidoc_home / workspace.KEYS)
+    assert main(["uninstall"]) == 1
+    assert str(vidoc_home / workspace.KEYS) in capsys.readouterr().out
     installer.uninstall(vidoc_home)
     assert not vidoc_home.exists()
 

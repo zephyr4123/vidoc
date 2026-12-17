@@ -1,12 +1,19 @@
 """测试用的小视频：现场用 ffmpeg 生成，只用来验证代码行为，不用来评估切分效果。"""
 
+import base64
+import io
+import json
 import shutil
 import subprocess
+import threading
 import wave
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
+import av
 import numpy as np
 import pytest
 
@@ -15,7 +22,7 @@ from vidoc.split.sound import contract as sound_contract
 from vidoc.split.sound import step as sound_step
 from vidoc.split.speech.contract import SpeechUnavailable
 from vidoc.split.speech.core import Line
-from vidoc.split.speech.impl import whisper_cpp
+from vidoc.split.speech.impl import doubao, whisper_cpp
 
 MakeVideo = Callable[..., Path]
 
@@ -125,8 +132,9 @@ class FakeWhisper:
     unavailable: str | None = None
     models_asked: int = 0
     recognized: int = 0
-    # 每次听了多少个采样（16 kHz）
+    # 每次听了多少个采样（16 kHz）、给了什么语言提示
     heard_samples: list[int] = field(default_factory=list)
+    languages_asked: list[str | None] = field(default_factory=list)
 
 
 @pytest.fixture(autouse=True)
@@ -139,11 +147,107 @@ def fake_whisper(monkeypatch: pytest.MonkeyPatch) -> FakeWhisper:
             raise SpeechUnavailable(fake.unavailable)
         return models / whisper_cpp.MODEL_FILE
 
-    def recognize(samples: np.ndarray, model: Path) -> tuple[str | None, list[Line]]:
+    def listen(
+        samples: np.ndarray, language: str | None, model: Path
+    ) -> tuple[str | None, list[Line]]:
         fake.recognized += 1
         fake.heard_samples.append(samples.size)
-        return fake.language, list(fake.lines)
+        fake.languages_asked.append(language)
+        return language or fake.language, list(fake.lines)
 
     monkeypatch.setattr(whisper_cpp, "ensure_model", ensure_model)
-    monkeypatch.setattr(whisper_cpp, "recognize", recognize)
+    monkeypatch.setattr(whisper_cpp, "listen", listen)
     return fake
+
+
+@dataclass
+class FakeDoubao:
+    """测试里替代豆包语音：本机 127.0.0.1 上的一个小 HTTP 服务，照真接口的样子收提交、答查询
+    （接口见 split/speech/impl/doubao.py）。真服务的识别效果由用户用全局命令实测。"""
+
+    utterances: list[dict[str, Any]] = field(
+        default_factory=lambda: [
+            {"start_time": 100, "end_time": 900, "text": "hello from the fake doubao"}
+        ]
+    )
+    # 回几次"还在处理"之后才给结果
+    busy: int = 1
+    # 设了就在给结果时改回这个状态码、不带结果（模拟静音、处理失败）
+    query_code: str | None = None
+    # 设了就拒绝提交：HTTP 状态、状态码、说明（模拟密钥不对、没开通）
+    refuse: tuple[int, str, str] | None = None
+    submitted: list[dict[str, Any]] = field(default_factory=list)
+    # 每次请求的路径和请求头
+    requests: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    queries: int = 0
+
+    def heard_seconds(self, i: int = -1) -> float:
+        """第 i 次提交传上来的音频有多长：解开 base64 的 MP3 数采样。"""
+        data = base64.b64decode(self.submitted[i]["audio"]["data"])
+        with av.open(io.BytesIO(data), mode="r") as container:
+            stream = container.streams.audio[0]
+            samples = sum(frame.samples for frame in container.decode(stream))
+            return samples / stream.codec_context.sample_rate
+
+
+@pytest.fixture
+def fake_doubao(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeDoubao]:
+    fake = FakeDoubao()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            body = json.loads(raw or b"{}")
+            fake.requests.append((self.path, dict(self.headers)))
+            if self.path.endswith("/submit"):
+                fake.submitted.append(body)
+                if fake.refuse:
+                    self._answer(*fake.refuse, {})
+                else:
+                    self._answer(200, "20000000", "OK", {})
+            elif self.path.endswith("/query"):
+                fake.queries += 1
+                if fake.queries <= fake.busy:
+                    self._answer(200, "20000001", "Processing", {})
+                elif fake.query_code:
+                    self._answer(200, fake.query_code, "not done", {})
+                else:
+                    said = {"text": "", "utterances": fake.utterances}
+                    self._answer(200, "20000000", "OK", {"result": said})
+            else:
+                self._answer(404, "0", "no such path", {})
+
+        def _answer(self, http: int, code: str, message: str, payload: dict[str, Any]) -> None:
+            data = json.dumps(payload).encode()
+            self.send_response(http)
+            self.send_header("X-Api-Status-Code", code)
+            self.send_header("X-Api-Message", message)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_port}/api/v3/auc/bigmodel"
+    monkeypatch.setattr(doubao, "URL", url)
+    monkeypatch.setattr(doubao, "POLL_SECONDS", 0.0)
+    yield fake
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+def put_key(
+    keys: Path, text: str = "VOLC_SPEECH_API_KEY=test-key-123\n", mode: int = 0o600
+) -> Path:
+    """在 keys 目录里放一份豆包语音的密钥文件。"""
+    keys.mkdir(parents=True, exist_ok=True)
+    path = keys / doubao.KEY_FILE
+    path.write_text(text, encoding="utf-8")
+    path.chmod(mode)
+    return path

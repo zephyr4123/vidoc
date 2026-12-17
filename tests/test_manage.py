@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import only_video
+from tests.conftest import only_video, put_key
 from vidoc.cli import main
 
 
@@ -79,6 +79,17 @@ def test_clean_needs_yes(
     assert work.name in capsys.readouterr().out
     assert main(["clean", "--yes"]) == 0
     assert list((vidoc_home / "videos").iterdir()) == []
+
+
+def test_clearing_products_never_touches_the_keys(plain_mp4: Path, vidoc_home: Path) -> None:
+    """密钥和产物都在 ~/.vidoc/ 里：清产物（rm、clean）不能把密钥一起删了。"""
+    key = put_key(vidoc_home / "keys")
+    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["rm", only_video(vidoc_home).name]) == 0
+    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["clean", "--yes"]) == 0
+    assert key.read_text(encoding="utf-8") == "VOLC_SPEECH_API_KEY=test-key-123\n"
+    assert key.stat().st_mode & 0o777 == 0o600
 
 
 def test_bad_input_leaves_no_video_dir(

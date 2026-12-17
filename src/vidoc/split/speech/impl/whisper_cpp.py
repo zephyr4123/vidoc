@@ -1,11 +1,14 @@
-"""转写的当前实现：whisper.cpp（经 pywhispercpp）加 small 模型，本机离线识别，自动识别语言。
+"""本地引擎：whisper.cpp（经 pywhispercpp）加 small 模型，本机离线识别。
 
-- 读声音这一步导出的音轨（第 0 个采样就是画面的 0:00），用 PyAV 换成 whisper 要的 16 kHz
-  单声道浮点；识别出的时间就是画面时间，这里不再校正。
+- 听的是 16 kHz 单声道浮点（转写这一步从音轨换好、截好要听的一段）；时间从这一段的开头算。
+- 不给语言就先自己认：只听开头 30 秒认一种，整段按它转写（英文开场、韩语采访的片子会整片被当成
+  英语）；给了就按它听。
 - 每 30 秒一个窗口，只听它自己，不把前面识别出的字当提示带进来：默认带着，一句错了就一路复读、
   时间跟着漂（长录音上的实测见架构文档第 5 节）。
   不开 whisper.cpp 自带的 VAD：它把人声段拼起来转写再把时间换算回去，静音前后的句子会被拉长、
   跨过整段静音，唱的歌词也当成不是人声全部丢掉（见架构文档 8.2 第 9 条）。
+- 没人说话的地方 whisper 写一个标注（[BLANK_AUDIO]、(upbeat music)、♪），去掉标注就空了的句子
+  不算人声。
 - 模型只在真要转写时才下载，放进 ~/.vidoc/models/。不用 pywhispercpp 自带的下载：它默认存到
   系统的应用数据目录，直接写正式文件名（中断会留下半截文件被当成模型），也不查 HTTP 状态。
 """
@@ -14,15 +17,15 @@ import hashlib
 import http.client
 import logging
 import os
+import re
 import urllib.request
+from collections.abc import Collection
 from pathlib import Path
 
-import av
 import numpy as np
 
-from vidoc.split.speech.contract import SpeechUnavailable
+from vidoc.split.speech.contract import SpeechUnavailable, Supplies
 from vidoc.split.speech.core import Line
-from vidoc.timeline.ids import Span
 
 log = logging.getLogger(__name__)
 
@@ -32,35 +35,23 @@ NAME = f"whisper.cpp {MODEL_FILE}"
 MODEL_URL = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{MODEL_FILE}"
 MODEL_SIZE = 487_601_967
 MODEL_SHA256 = "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
-SAMPLE_RATE = 16_000
 _CHUNK = 1 << 20
+# 没人说话的段落 whisper 写成一个标注：[BLANK_AUDIO]、(upbeat music)、（音乐）、♪……去掉它们就空了
+_ANNOTATION = re.compile(r"\([^)]*\)|\[[^\]]*\]|（[^）]*）|【[^】]*】|[♪♫\s]")
 
 
-def transcribe(track: Path, models: Path, window: Span | None) -> tuple[str | None, list[Line]]:
-    """识别出的语言和句子，时间是全片的。window：只听这一段、从它的起点开始（单独转写一段）；
-    不给就听整条音轨。要听的是空的就什么都没有，不必准备模型。"""
-    samples = load(track)
-    offset = 0
-    if window is not None:
-        offset = window.start_ms
-        samples = samples[offset * SAMPLE_RATE // 1000 : window.end_ms * SAMPLE_RATE // 1000]
-    if samples.size == 0:
-        return None, []
-    language, lines = recognize(samples, ensure_model(models))
-    return language, [Line(x.start_ms + offset, x.end_ms + offset, x.text) for x in lines]
+def languages() -> Collection[str]:
+    """whisper.cpp 认的语言代码（ISO 639，如 zh、en、ko、yue）。"""
+    from pywhispercpp.model import Model
+
+    return Model.available_languages()
 
 
-def load(track: Path) -> np.ndarray:
-    """对齐好的音轨换成 16 kHz 单声道 float32，第 0 个采样仍是画面的 0:00。"""
-    resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
-    chunks: list[np.ndarray] = []
-    with av.open(str(track)) as container:
-        for frame in container.decode(audio=0):
-            chunks.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(frame))
-    chunks.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(None))
-    if not chunks:
-        return np.zeros(0, dtype=np.float32)
-    return np.concatenate(chunks).astype(np.float32, copy=False)
+def recognize(
+    samples: np.ndarray, language: str | None, supplies: Supplies
+) -> tuple[str | None, list[Line]]:
+    """按什么语言听的和听到的句子，时间相对 samples 的开头。模型不在就先下载。"""
+    return listen(samples, language, ensure_model(supplies.models))
 
 
 def ensure_model(models: Path) -> Path:
@@ -110,8 +101,8 @@ def download(url: str, dest: Path, size: int, sha256: str) -> None:
         raise
 
 
-def recognize(samples: np.ndarray, model: Path) -> tuple[str | None, list[Line]]:
-    """识别人声：先认语言（whisper 看开头 30 秒），再按这个语言转写。时间相对 samples 的开头。
+def listen(samples: np.ndarray, language: str | None, model: Path) -> tuple[str | None, list[Line]]:
+    """识别人声：没给语言就先认（whisper 看开头 30 秒），再按这个语言转写。时间相对 samples 的开头。
 
     whisper.cpp 自己的日志、进度和释放模型时的那一行都不打到终端：stdout、stderr 只留命令的输出。
     pywhispercpp 连带原生库加载要一会儿，到这里才加载，其他命令不受拖累。
@@ -120,9 +111,11 @@ def recognize(samples: np.ndarray, model: Path) -> tuple[str | None, list[Line]]
     from pywhispercpp.utils import redirect_stderr
 
     whisper = Model(str(model), redirect_whispercpp_logs_to=None, print_progress=False)
-    (language, _), _ = whisper.auto_detect_language(samples)
+    if language is None:
+        (language, _), _ = whisper.auto_detect_language(samples)
     segments = whisper.transcribe(samples, language=language, n_max_text_ctx=0)
     with redirect_stderr(to=None):
         del whisper
     # whisper.cpp 的时间单位是 10 毫秒
-    return language, [Line(s.t0 * 10, s.t1 * 10, s.text) for s in segments]
+    said = [Line(s.t0 * 10, s.t1 * 10, s.text) for s in segments]
+    return language, [line for line in said if _ANNOTATION.sub("", line.text)]
