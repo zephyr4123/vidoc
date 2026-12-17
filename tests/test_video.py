@@ -109,3 +109,19 @@ def test_a_file_whose_jumps_land_late_is_decoded_from_the_start_once(
     targets = [round(i * 9_900 / 29) for i in range(30)]
     video.shown_at(path, 0, targets, lambda raw: None)
     assert decoded <= total + 1  # 从头解一遍，加上第一次跳转试出落点不能用时解的那一帧
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_frame_times_from_packets_are_the_times_of_the_decoded_frames(
+    make_video: MakeVideo, name: str
+) -> None:
+    """只拆包得到的显示时间，和从头解出的每一帧一样：整片、从每一帧刚过一点点起的一段都对。没有索引
+    的 TS 跳转常落在非关键帧上，存放在落点之前的帧会漏，要从头拆。"""
+    path = make_video(name, *CASES[name])
+    times = [f.ms for f in video.frames(path, 0)]
+    assert video.frame_times(path, 0, 0, times[-1] + 1_000) == times
+    for i, ms in enumerate(times):
+        end = ms + 400
+        shown = [t for t in times if t <= end][i:]
+        assert video.frame_times(path, 0, ms + 3, end)[-len(shown) :] == shown, ms
+        assert video.frame_times(path, 0, ms + 3, end)[0] <= ms

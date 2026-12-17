@@ -82,6 +82,26 @@ def shown_at[T](
     return [got[ms] for ms in targets]
 
 
+def frame_times(path: Path, stream_index: int, start_ms: int, end_ms: int) -> list[int]:
+    """start_ms 那一刻屏幕上的那一帧起，到 end_ms 为止，每一帧开始显示的时间，按先后。
+
+    只拆包不解码：时间来自包上的时间戳，和解出的帧用同一套换算，取帧（frames）记下的也是这个数。
+    先跳到 start_ms 之前最近的关键帧再拆；落点不是关键帧、或晚于 start_ms（没有索引的 TS 常这样），
+    存放在落点之前的帧就会漏，改为从头拆。过了 end_ms 再拆到下一个关键帧为止，开放 GOP 里存放在后、
+    显示在前的帧也收得到。预滚帧（时间为负）不显示，不算。
+    """
+    if start_ms > 0:
+        with av.open(str(path)) as container:
+            stream = _stream(container, stream_index)
+            if _jump(container, stream, start_ms):
+                landed, times = _packet_times(container, stream, end_ms)
+                if landed is not None and landed <= start_ms:
+                    return times
+                log.info("拆包的落点不能用（%s），改为从头拆 ms=%d", landed, start_ms)
+    with av.open(str(path)) as container:
+        return _packet_times(container, _stream(container, stream_index), end_ms)[1]
+
+
 def upright(
     frame: av.VideoFrame, rotation: int, width: int, height: int, interpolation: str = "AREA"
 ) -> np.ndarray:
@@ -182,6 +202,31 @@ def _key_times(path: Path, stream_index: int, start_ms: int, end_ms: int) -> lis
                 break
             keys.append(ms)
         return sorted(keys)
+
+
+def _packet_times(
+    container: av.container.InputContainer, stream: av.VideoStream, end_ms: int
+) -> tuple[int | None, list[int]]:
+    """从当前位置往后拆包，到 end_ms 之后的第二个关键帧为止：落点（拆到的第一个包是关键帧时它的
+    时间，不是关键帧为空），和不晚于 end_ms 的显示时间，排好去重。"""
+    landed: int | None = None
+    times = set()
+    keys_after = 0
+    for n, packet in enumerate(container.demux(stream)):
+        if packet.size == 0:
+            continue  # 拆到头时的空包
+        if packet.pts is None:
+            raise ValueError("有一帧没有时间戳，无法定位")
+        ms = _ms(stream, packet.pts)
+        if n == 0 and packet.is_keyframe:
+            landed = ms
+        if packet.is_keyframe and ms > end_ms:
+            keys_after += 1
+            if keys_after == 2:
+                break
+        if 0 <= ms <= end_ms:
+            times.add(ms)
+    return landed, sorted(times)
 
 
 def _runs(wanted: list[int], keys: list[int]) -> list[list[int]]:

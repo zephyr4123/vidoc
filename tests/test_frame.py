@@ -40,29 +40,44 @@ def _taken(out: str) -> dict[str, tuple[str, Path]]:
     return parsed
 
 
-def test_frame_prepares_a_new_video_then_takes_full_size_frames(
+def test_frame_takes_full_size_frames_without_the_per_second_browse(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["frame", str(plain_mp4), "0:01", "0:01.5"]) == 0
+    """取帧只要取材：不拆整片、不出主线图和地图。"""
+    assert main(["frame", str(plain_mp4), "0:01.5", "0:00..0:01"]) == 0
     work = only_video(vidoc_home)
-    out = capsys.readouterr().out
-    assert str(work / "README.md") in out  # 没处理过：先处理了，告诉 agent 地图在哪
-
-    taken = _taken(out)
-    second = json.loads((work / ".state/frames.json").read_text(encoding="utf-8"))["seconds"][1]
-    desc, path = taken["0:01"]  # 主线格：第 1 秒的最后一帧
-    assert path.parent == work / "detail" and path.is_file()
-    assert Image.open(path).size == (320, 240)
-    assert np.abs(_pixels(path) - _decoded(plain_mp4, second["frame"])).mean() < 4
+    taken = _taken(capsys.readouterr().out)
     desc, path = taken["0:01.5"]  # 30 帧/秒：1.5 秒整正好是第 45 帧
     assert desc == "0:01.50" and path.name == "t00001500.jpg"
+    assert path.parent == work / "detail" and Image.open(path).size == (320, 240)
     assert np.abs(_pixels(path) - _decoded(plain_mp4, 45)).mean() < 4
+    assert taken["0:00..0:01"][0] == "0:00.00 至 0:00.967，共 30 帧，全取"
+    assert sorted(p.name for p in work.iterdir()) == [".state", "detail"]
+    assert not (work / ".state" / "frames.json").exists()
+
+
+def test_cells_are_taken_once_the_video_is_browsed(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """格子编号是逐秒浏览的产物：没跑过就停下（退出码 2），说清它从哪来、不经过它怎么取这一秒。"""
+    assert main(["frame", str(plain_mp4), "0:01", "0:01.5"]) == 2
+    err = capsys.readouterr().err
+    assert "0:01：格子编号" in err and "0:01..0:02" in err and "0:01.00" in err
+    assert not (only_video(vidoc_home) / "detail").exists()  # 有一个不对，就一个都不取
+
+    assert main(["prepare", str(plain_mp4)]) == 0
+    assert main(["frame", str(plain_mp4), "0:01"]) == 0
+    work = only_video(vidoc_home)
+    second = json.loads((work / ".state/frames.json").read_text(encoding="utf-8"))["seconds"][1]
+    _, path = _taken(capsys.readouterr().out)["0:01"]  # 主线格：第 1 秒的最后一帧
+    assert np.abs(_pixels(path) - _decoded(plain_mp4, second["frame"])).mean() < 4
 
 
 def test_a_printed_time_written_back_takes_the_same_frame(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """打印出的时间原样写回，取到的是同一帧：30 帧/秒的帧不落在 10 毫秒上，不能截掉。"""
+    assert main(["prepare", str(plain_mp4)]) == 0
     assert main(["frame", str(plain_mp4), "0:00"]) == 0
     desc, path = _taken(capsys.readouterr().out)["0:00"]
     assert desc == "0:00.967"  # 第 0 秒的最后一帧：第 29 帧，29/30 秒
@@ -162,6 +177,7 @@ def test_sheet_puts_the_single_frames_into_one_image(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """散在各处的几个时刻一次看完：按写的顺序拼成一张；一段时间照旧各成一张。"""
+    assert main(["prepare", str(plain_mp4)]) == 0
     args = ["frame", str(plain_mp4), "0:00.5", "0:01", "0:02.25", "0:00..0:01", "--sheet"]
     for _ in range(2):  # 同样一组时刻再取一次，覆盖同一个文件
         assert main(args) == 0
@@ -184,6 +200,7 @@ def test_sheet_puts_the_single_frames_into_one_image(
 def test_a_cropped_sheet_keeps_cells_at_the_cropped_size(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    assert main(["prepare", str(plain_mp4)]) == 0
     args = ["frame", str(plain_mp4), "0:00.5", "0:01", "--sheet", "--crop", "0.25,0.5,0.75,1"]
     assert main(args) == 0
     desc, path = _taken(capsys.readouterr().out)["0:00.5 0:01"]
@@ -226,6 +243,7 @@ def test_unreadable_specs_fail_before_any_work(
 def test_specs_outside_the_video_take_nothing(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str], spec: str, reason: str
 ) -> None:
+    assert main(["prepare", str(plain_mp4)]) == 0
     assert main(["frame", str(plain_mp4), "0:01", spec]) == 2
     assert reason in capsys.readouterr().err
     assert not (only_video(vidoc_home) / "detail").exists()  # 有一个不对，就一个都不取
@@ -240,27 +258,27 @@ def test_frame_keeps_products_made_with_another_budget(plain_mp4: Path, vidoc_ho
     assert {p: p.read_bytes() for p in state.rglob("*") if p.is_file()} == before
 
 
-def test_products_without_frame_times_ask_for_prepare_before_spans(
+def test_spans_are_the_same_with_or_without_the_recorded_frame_times(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """旧版 vidoc 处理的视频没记下逐帧时间：一段时间里有哪些帧要靠它算，先说清要重跑 prepare，
-    不自己按默认设置重算（格子编号要和 agent 读过的地图一致）；单帧照取。照提示重跑就好了：
-    代码变了，取帧这一步的增量戳对不上，会重跑并补上逐帧时间。"""
+    """一段时间里有哪些帧：没跑过逐秒浏览当场拆包，跑过就用它逐帧记下的时间，是同一个数，取出的
+    是同一张图。旧版留下的、没有逐帧时间的产物也照样能取。"""
+    args = ["frame", str(plain_mp4), "0:00.4..0:02.6"]
+    assert main(args) == 0
+    work = only_video(vidoc_home)
+    unbrowsed = _taken(capsys.readouterr().out)["0:00.4..0:02.6"]
+    first = unbrowsed[1].read_bytes()
     assert main(["prepare", str(plain_mp4)]) == 0
-    state = only_video(vidoc_home) / ".state"
-    (state / "info.json").unlink()
-    (state / "stamps/frames.json").write_text("旧版 vidoc 的戳")
-    capsys.readouterr()
-    assert main(["frame", str(plain_mp4), "0:01", "0:00..0:02"]) == 2
-    err = capsys.readouterr().err
-    assert f"vidoc prepare {plain_mp4}" in err
-    assert main(["frame", str(plain_mp4), "0:01"]) == 0
-
-    assert main(["prepare", str(plain_mp4)]) == 0
-    assert main(["frame", str(plain_mp4), "0:00..0:02"]) == 0
+    assert main(args) == 0
+    browsed = _taken(capsys.readouterr().out)["0:00.4..0:02.6"]
+    assert browsed == unbrowsed and browsed[1].read_bytes() == first
+    (work / ".state" / "info.json").unlink()
+    assert main(args) == 0
+    assert _taken(capsys.readouterr().out)["0:00.4..0:02.6"] == unbrowsed
 
 
 def test_taking_the_same_thing_again_does_not_pile_up(plain_mp4: Path, vidoc_home: Path) -> None:
+    assert main(["prepare", str(plain_mp4)]) == 0
     for _ in range(2):
         assert main(["frame", str(plain_mp4), "0:01", "0:01.0", "0:00..0:01"]) == 0
     detail = only_video(vidoc_home) / "detail"

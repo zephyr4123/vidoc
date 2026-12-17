@@ -17,7 +17,7 @@ def run(workdir: Path, guide: Path) -> str:
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     sheets = contract_io.read(workdir / grid_contract.FILE, grid_contract.Sheets)
     v = source.picture()
-    width, height = (v.height, v.width) if v.rotation % 180 else (v.width, v.height)
+    width, height = v.upright
     picture = core.Picture(
         codec=v.codec,
         profile=v.profile,

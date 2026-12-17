@@ -21,9 +21,7 @@ def run(workdir: Path, budget: int) -> out.Frames:
     source = contract_io.read(workdir / probe.FILE, probe.Source)
     picture = source.picture()
     rotation = picture.rotation
-    width, height = picture.width, picture.height
-    if rotation % 180:
-        width, height = height, width
+    width, height = picture.upright
     aw, ah = impl.analysis_size(width, height)
 
     meter = impl.InfoMeter(aw, ah)

@@ -1,7 +1,7 @@
 """步骤顺序（写死）与增量判断：输入指纹、参数、实现、代码都没变的步骤直接跳过。
 
-两条链：prepare 是画面到地图；声音（vidoc audio）按需跑，从同一份取材出发，不进地图。音频文件
-只走声音这条。看细节（vidoc frame）和放大一段声音不在链里：agent 按需取，也经这里调用。
+每条命令都从取材出发。两条链：prepare 是画面到地图；声音（vidoc audio）按需跑，不进地图。音频文件
+只走声音这条。看细节（vidoc frame）和放大一段声音不在链里：agent 按需取，只要取材，也经这里调用。
 """
 
 import functools
@@ -59,11 +59,23 @@ class Step:
     run: Callable[[], object]
 
 
+def probe(video: Path, fp: str, workdir: Path, *, picture: bool) -> probe_contract.Source:
+    """取材：每条命令都从这里出发，产物写进 workdir。fp 是 video 的内容指纹，由调用方算好传入。
+    picture：这条命令要画面，音频文件就停下（UnsupportedInput）。"""
+    _advance(workdir, fp, [_probe(video, fp, workdir)])
+    source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
+    if picture and not source.has_picture:
+        raise probe_contract.UnsupportedInput(
+            f"{video.name} 是音频文件，没有画面可拆：看声音用 vidoc audio"
+        )
+    return source
+
+
 def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Path) -> None:
-    """把 video 处理到 until 这一步，产物写进 workdir。fp 是 video 的内容指纹，由调用方算好传入；
-    guide 是 agent 的读法（skill），地图开头指向它。音频文件没有画面可拆，取材之后停下。"""
+    """把 video 的画面处理到 until 这一步，产物写进 workdir；guide 是 agent 的读法（skill），地图
+    开头指向它。音频文件没有画面可拆，取材之后停下。"""
+    probe(video, fp, workdir, picture=True)
     steps = [
-        _probe(video, fp, workdir),
         Step(
             "frames",
             frames_contract.FILE,
@@ -97,14 +109,7 @@ def run(video: Path, fp: str, workdir: Path, budget: int, until: str, guide: Pat
     names = [s.name for s in steps]
     if until not in names:
         raise ValueError(f"未知步骤 {until}，可选 {names}")
-    probe, *on_picture = steps[: names.index(until) + 1]
-    _advance(workdir, fp, [probe])
-    source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
-    if on_picture and not source.has_picture:
-        raise probe_contract.UnsupportedInput(
-            f"{video.name} 是音频文件，没有画面可拆：看声音用 vidoc audio"
-        )
-    _advance(workdir, fp, on_picture)
+    _advance(workdir, fp, steps[: names.index(until) + 1])
 
 
 def listen(
@@ -187,7 +192,7 @@ def speech_key(engine: str) -> speech_contract.Key | None:
 
 
 def _probe(video: Path, fp: str, workdir: Path) -> Step:
-    """两条链都从取材出发。"""
+    """取材这一步：每条命令都从它出发。"""
     return Step(
         "probe",
         probe_contract.FILE,
@@ -215,16 +220,12 @@ def _advance(workdir: Path, fp: str, steps: list[Step]) -> None:
         stamp_file.write_text(stamp)
 
 
-def prepared(workdir: Path) -> bool:
-    """处理过（有取帧结果）就算，不看增量戳：vidoc frame 用现有产物、不按默认设置重算，
-    格子编号才和 agent 读过的地图对得上（哪怕当时换过 --budget）。"""
-    return (workdir / frames_contract.FILE).exists()
-
-
 def take(
     video: Path, workdir: Path, specs: list[Spec], crop: Crop | None, sheet: bool
 ) -> list[detail_step.Taken]:
-    """vidoc frame：从原视频取细节。不记增量戳：同样的请求再取一次就是覆盖同一个文件。"""
+    """vidoc frame：从原视频取细节，只要取材。格子编号用现有的逐秒浏览结果，不按默认设置重算，
+    才和 agent 读过的地图对得上（哪怕当时换过 --budget）。不记增量戳：同样的请求再取一次就是覆盖
+    同一个文件。"""
     return detail_step.run(workdir, video, specs, crop, sheet)
 
 

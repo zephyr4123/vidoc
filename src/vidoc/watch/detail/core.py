@@ -170,10 +170,18 @@ def pixels(crop: Crop, width: int, height: int) -> Box:
     return Box(left, top, right, bottom)
 
 
-def resolve(spec: Spec, kept: Mapping[int, Kept], duration_ms: int) -> Instant | Span:
-    """换成原视频上的时刻，并核对都在视频里。格子换成那一格那一帧的时间，取那一刻显示的就是它。"""
+def resolve(spec: Spec, kept: Mapping[int, Kept] | None, duration_ms: int) -> Instant | Span:
+    """换成原视频上的时刻，并核对都在视频里。格子换成那一格那一帧的时间，取那一刻显示的就是它。
+    kept：逐秒浏览留下的帧，没跑过为空，格子编号就无从换算。"""
     match spec:
         case Cell(second, n):
+            if kept is None:
+                whole = f"{second_id(second)}..{second_id(second + 1)}"
+                raise SpecError(
+                    f"{name(spec)}：格子编号（主线格、补充格）是逐秒浏览 vidoc prepare 的产物，"
+                    f"这个视频还没有。这一秒的连续画面写 {whole}，某一刻写精确时间，"
+                    f"如 {timestamp(second * 1000)}"
+                )
             if second not in kept:
                 last = second_id(max(kept))
                 raise SpecError(f"{name(spec)}：视频里没有这一秒，只有 0:00 到 {last}")

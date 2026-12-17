@@ -34,6 +34,11 @@ class VideoStream(BaseModel):
     primaries: str | None
     transfer: str | None
 
+    @property
+    def upright(self) -> tuple[int, int]:
+        """转正后的宽高：要转 90° 或 270° 的，宽高对调。"""
+        return (self.height, self.width) if self.rotation % 180 else (self.width, self.height)
+
 
 class AudioStream(BaseModel):
     index: int

@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         epilog="WHAT 的写法（可以写多个）：\n"
         + "\n".join(f"  {example:<12}{name}：{what}" for example, name, what in WAYS),
     )
-    fr.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；没处理过会先处理")
+    fr.add_argument("video", type=Path, help="本地视频文件，和 prepare 的一样；不必先 prepare")
     fr.add_argument("what", nargs="+", metavar="WHAT", help="取什么，写法见下")
     fr.add_argument("--crop", metavar="左,上,右,下", help=CROP_HELP)
     fr.add_argument("--sheet", action="store_true", help=SHEET_HELP)
@@ -186,7 +186,8 @@ def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) 
     video, fp, workdir = _open(root, video)
     until = "index" if command == "prepare" else "replay"
     with _products(workdir):
-        _run(root, video, fp, workdir, budget, until)
+        with _checked(workdir):
+            pipeline.run(video, fp, workdir, budget, until, workspace.guide(root))
         print(f"产物目录：{workdir}")
         print(f"给 AI 的入口：{workdir / index_contract.FILE}")
         if until == "replay":
@@ -205,15 +206,8 @@ def _frame(
         check_sheet(specs)
     video, fp, workdir = _open(root, video)
     with _products(workdir):
-        if not pipeline.prepared(workdir):
-            _run(root, video, fp, workdir, pipeline.DEFAULT_BUDGET, "index")
-            print(f"这个视频第一次处理，给 AI 的入口：{workdir / index_contract.FILE}")
-        elif (
-            any(isinstance(s, Span) for s in specs)
-            and not (workdir / frames_contract.INFO_FILE).exists()
-        ):
-            old = "这个视频是旧版 vidoc 处理的，没记下逐帧时间"
-            raise _Stop(2, f"{old}；取一段时间前先重跑：vidoc prepare {video}")
+        with _checked(workdir):
+            pipeline.probe(video, fp, workdir, picture=True)
         taken = pipeline.take(video, workdir, specs, region, sheet)
     for t in taken:
         times = [timestamp(ms) for ms in t.shown]
@@ -285,8 +279,8 @@ def _audio(
     video, fp, workdir = _open(root, video)
     with _products(workdir):
         # 只看声音不必先拆画面：取材就够了
-        _run(root, video, fp, workdir, pipeline.DEFAULT_BUDGET, "probe")
-        source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
+        with _checked(workdir):
+            source = pipeline.probe(video, fp, workdir, picture=False)
         for span in spans:
             check_within(span, source.duration_ms)
         if not source.has_audio:
@@ -392,14 +386,15 @@ def _products(workdir: Path) -> Iterator[None]:
         raise _Stop(3, f"{e}\n删掉这个视频的产物后重跑：vidoc rm {workdir.name}") from e
 
 
-def _run(root: Path, video: Path, fp: str, workdir: Path, budget: int, until: str) -> None:
-    """跑处理流程到 until；输入不合格就停下，退出码 2。"""
+@contextmanager
+def _checked(workdir: Path) -> Iterator[None]:
+    """取材时输入不合格就停下（退出码 2），不留下这次新建的目录。"""
     fresh = not workdir.exists()
     try:
-        pipeline.run(video, fp, workdir, budget, until, workspace.guide(root))
+        yield
     except UnsupportedInput as e:
         if fresh and workdir.exists():
-            workspace.remove(workdir)  # 不合格的输入不留下空目录
+            workspace.remove(workdir)
         raise _Stop(2, f"输入不符合要求：{e}") from e
 
 
