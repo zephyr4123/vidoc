@@ -4,8 +4,8 @@
     |-- bin/vidoc               全局命令，PATH 里只加这一个目录
     |-- env/                    程序本身：私有 uv、独立的 Python、vidoc 和依赖、下载和字体缓存
     |-- source                  从哪装的
-    |-- skill/                  agent 的读法 SKILL.md 和声音的看法 audio.md，随版本更新；
-    |                           各客户端 skill 目录里的软链指向这里
+    |-- skill/                  agent 的读法 SKILL.md、声音的看法 audio.md、转写的读法
+    |                           speech.md，随版本更新；各客户端 skill 目录里的软链指向这里
     |-- skill-links             vidoc skill 建过的软链，卸载时按它删
     |-- models/                 转写模型，第一次用 whisper 转写（vidoc speech）时才下载
     |-- config.toml             设置：转写的默认引擎、默认语言；可以没有（见 config）

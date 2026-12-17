@@ -1,5 +1,5 @@
-"""skill/ 是 agent 的读法：SKILL.md 每次都读，audio.md 问到声音才读。写的命令、写法、
-路径规则必须和代码一致。"""
+"""skill/ 是 agent 的读法：SKILL.md 每次都读，audio.md 问到声音才读，speech.md 读转写时才读。
+写的命令、写法、路径规则必须和代码一致。"""
 
 import re
 from pathlib import Path
@@ -9,11 +9,12 @@ import pytest
 from vidoc import workspace
 from vidoc.cli import main
 from vidoc.split.sound.contract import RATE
+from vidoc.split.speech import core as speech_core
 from vidoc.split.speech import step as speech_step
 from vidoc.split.speech.contract import Ask
 from vidoc.split.speech.impl import doubao
 from vidoc.timeline.ids import parse_span, timestamp
-from vidoc.watch.audio.contract import TRANSCRIPTS, minute_files, zoom_files
+from vidoc.watch.audio.contract import TRANSCRIPTS, minute_files, transcript_file, zoom_files
 from vidoc.watch.audio.core import (
     COLUMNS,
     HIGH_HZ,
@@ -34,6 +35,7 @@ from vidoc.watch.grid.contract import extra_file
 SKILL = Path(__file__).parents[1] / "skill"
 GUIDE = (SKILL / "SKILL.md").read_text(encoding="utf-8")
 AUDIO = (SKILL / "audio.md").read_text(encoding="utf-8")
+SPEECH = (SKILL / "speech.md").read_text(encoding="utf-8")
 
 
 def test_guide_opens_with_the_skill_header_every_client_reads() -> None:
@@ -67,7 +69,8 @@ def test_guide_carries_what_used_to_be_repeated_in_every_map() -> None:
 
 def test_guide_leaves_token_costs_out() -> None:
     """干活的 AI 不需要知道 token：各家模型算法不同，写进去它只会乱猜。"""
-    assert "token" not in GUIDE.lower()
+    for page in (GUIDE, SPEECH):
+        assert "token" not in page.lower()
 
 
 def test_guide_sends_sound_questions_to_vidoc_audio_and_its_page() -> None:
@@ -87,7 +90,8 @@ def test_guide_names_the_engines_and_languages_the_command_takes() -> None:
     assert doubao.KEY is not None
     assert f"`~/.vidoc/{workspace.KEYS}/doubao.env`" in GUIDE
     assert f"`{doubao.KEY.variable}=…`" in GUIDE
-    for engine, code in re.findall(r"(?:--engine ([a-z]+) )?--language ([a-z]+)", GUIDE):
+    written = GUIDE + SPEECH
+    for engine, code in re.findall(r"(?:--engine ([a-z]+) )?--language ([a-z]+)", written):
         speech_step.check(Ask(engine=engine or speech_step.DEFAULT_ENGINE, language=code))
 
 
@@ -97,7 +101,8 @@ def test_guide_lays_out_tools_and_costs_without_a_route() -> None:
     也不用跟着改。"""
     for word in ("先跑", "默认用", "优先", "不要", "地图 → 全貌图"):
         assert word not in GUIDE, word
-    assert "不要" not in AUDIO and "先跑" not in AUDIO
+    for page in (AUDIO, SPEECH):
+        assert "不要" not in page and "先跑" not in page
     for command in ("info", "frame", "browse", "audio", "speech"):
         assert f"| `vidoc {command} <" in GUIDE, command
     assert re.search(r"每分钟约 [0-9.]+ 秒", GUIDE) is None
@@ -113,13 +118,23 @@ def test_guide_offers_the_whole_video_overview() -> None:
     assert (span.start_ms, span.end_ms) == (0, 3_138_837)
 
 
-def test_transcript_is_read_from_the_guide_alone() -> None:
-    """只看人声的会话不必读 audio.md：转写全文在哪、怎么读，SKILL.md 写全，audio.md 不再重复。"""
-    assert f"`{TRANSCRIPTS}/`" in GUIDE and "### 读转写" in GUIDE
-    for note in ("画面上的字是原文", "没转出来不等于没人说、没人唱", "带 ♪ 的是唱的"):
-        assert note in GUIDE, note
-    assert "画面上的字是原文" not in AUDIO and "♪" not in AUDIO
-    assert "单独转写" not in AUDIO  # 只听一段是 vidoc speech 的事，读法在 SKILL.md
+def test_transcript_is_read_from_its_own_page() -> None:
+    """转写全文怎么读在 speech.md，和 audio.md 同一种做法：SKILL.md 只留选引擎时要的事实和一句指向，
+    不碰转写的问题（动效、录屏）不必每次读进来；audio.md 也不重复（第七轮试用：SKILL 涨到 7.7k 字，
+    读转写占约 1.3k）。"""
+    assert f"`{TRANSCRIPTS}/`" in GUIDE
+    assert "和本文件同一目录的 `speech.md`（不在视频目录里）" in GUIDE
+    notes = ("画面上的字是原文", "没转出来不等于没人说、没人唱", "带 ♪ 的是唱的", "## 单独转写一段")
+    for note in notes:
+        assert note in SPEECH and note not in GUIDE and note not in AUDIO, note
+    assert "单独转写" not in AUDIO  # 只听一段是 vidoc speech 的事
+    for engine, language, span in (
+        ("whisper", None, None),
+        ("doubao", "ko", None),
+        ("whisper", None, parse_span("1:29..1:55")),
+    ):
+        name = transcript_file(speech_core.key(engine, language, span))
+        assert f"`{name.removeprefix(f'{TRANSCRIPTS}/')}`" in SPEECH, name
 
 
 def test_audio_files_are_named_where_the_client_decides_to_load_the_skill() -> None:

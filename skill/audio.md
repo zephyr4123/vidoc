@@ -1,6 +1,6 @@
 # 看声音：vidoc audio 的图、表和音轨
 
-看声音的图表时才读这一页；时间怎么写回 `vidoc frame`、转写怎么读，见 SKILL.md。
+看声音的图表时才读这一页；时间怎么写回 `vidoc frame` 见 SKILL.md，转写怎么读见同一目录的 `speech.md`。
 
 ## 产物
 
