@@ -262,17 +262,18 @@ def test_info_on_an_audio_file_says_it_has_no_picture(
     assert not any(line.startswith("画面：") for line in lines)
 
 
-def test_commands_that_need_a_picture_point_an_audio_file_to_vidoc_audio(
+def test_commands_that_need_a_picture_name_what_an_audio_file_can_use(
     song_mp3: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """音频文件没有画面可拆：browse、frame 停下（退出码 2），指向 vidoc audio，不留下产物目录。"""
+    """音频文件没有画面可拆：browse、frame 停下（退出码 2），写明能用哪几条，不留下产物目录。"""
     for command in (["browse", str(song_mp3)], ["frame", str(song_mp3), "0:01"]):
         assert main(command) == 2
         err = capsys.readouterr().err
-        assert "没有画面" in err and "vidoc audio" in err, err
+        assert "没有画面" in err and "vidoc info、vidoc audio、vidoc speech" in err, err
         assert not (vidoc_home / "videos").exists() or not any((vidoc_home / "videos").iterdir())
     # 先看过声音的，取材的结果留着给 vidoc audio 用
     assert main(["audio", str(song_mp3)]) == 0
+    assert "\n新文件：0:03.00 · 没有画面（音频文件） · 音轨 1 条 · " in capsys.readouterr().out
     assert main(["browse", str(song_mp3)]) == 2
     assert (only_video(vidoc_home) / "audio" / "track.wav").exists()
     capsys.readouterr()

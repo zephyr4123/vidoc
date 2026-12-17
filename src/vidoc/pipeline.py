@@ -70,7 +70,8 @@ def probe(video: Path, fp: str, workdir: Path, *, picture: bool) -> probe_contra
     source = contract_io.read(workdir / probe_contract.FILE, probe_contract.Source)
     if picture and not source.has_picture:
         raise probe_contract.UnsupportedInput(
-            f"{video.name} 是音频文件，没有画面可拆：看声音用 vidoc audio"
+            f"{video.name} 是音频文件，没有画面可拆；"
+            "音频文件能用 vidoc info、vidoc audio、vidoc speech"
         )
     return source
 

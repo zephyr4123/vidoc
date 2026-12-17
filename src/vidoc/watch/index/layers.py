@@ -20,6 +20,8 @@ class Cost:
     note: str = ""
     # 转写的哪个引擎（--engine 的名字）
     engine: str | None = None
+    # 耗时跟解码的帧数走：per_minute 是 FRAMES_PER_SECOND 的画面每分钟要几秒，按帧率折算
+    by_frames: bool = False
 
 
 @dataclass(frozen=True)
@@ -30,13 +32,15 @@ class Layer:
     costs: tuple[Cost, ...]
 
 
-# 耗时是 2026-12-16 在开发机上量的，换台机器会不同，只当量级看。52 分钟的课：逐秒浏览 3 分 13 秒，
-# 第一次看声音（导出音轨、画图）约 31 秒，whisper 转写 1 分 36 秒；豆包是 40 分钟的纪录片
-# 191–225 秒（含排队）
+# 耗时是 2026-12-16 在开发机上量的，换台机器会不同，只当量级看。52 分钟的课：第一次看声音（导出
+# 音轨、画图）约 31 秒，whisper 转写 1 分 36 秒；豆包是 40 分钟的纪录片 191–225 秒（含排队）。
+# 逐秒浏览要解码、量整片的每一帧：52 分钟、27.85 帧/秒的课 3 分 13 秒，1:55、60 帧/秒的宣传片
+# 14 秒，折成 30 帧/秒每分钟各约 4.0、3.7 秒
+FRAMES_PER_SECOND = 30
 BROWSE = Layer(
     "逐秒浏览", "vidoc browse",
     "整片每一秒的画面和变化：主线图、补充图，和这份地图最后的逐秒表",
-    (Cost("", 3.7),),
+    (Cost("", 3.8, by_frames=True),),
 )  # fmt: skip
 CHARTS = Layer(
     "声音图表", "vidoc audio",
@@ -107,11 +111,16 @@ class Have:
 
 @dataclass(frozen=True)
 class Shape:
-    """看这个视频能有哪几层：片长、有没有画面、有没有音轨。"""
+    """看这个视频能有哪几层、各要多久：片长、画面的帧率、有没有音轨。"""
 
     duration_ms: int
-    picture: bool
+    # 画面的平均帧率；没有画面（音频文件）为空
+    fps: float | None
     sound: bool
+
+    @property
+    def picture(self) -> bool:
+        return self.fps is not None
 
 
 def listed(have: Have) -> list[str]:
@@ -132,7 +141,8 @@ def listed(have: Have) -> list[str]:
         lines.append(f"- 音轨：`audio/track.wav`，声音图表和转写都从它来，{_mb(have.track)}")
     if have.transcripts:
         lines.append("- 转写：" + "；".join(_said(s) for s in have.transcripts))
-    if (o := have.overlaid) is not None:
+    # 声音图表叠的那一份：有图表才说；旧版留下、没有单独全文的，只有这一行提到它
+    if (o := have.overlaid) is not None and (have.charts or not o.file):
         lines.append(
             f"- 声音图表叠的转写：`{o.file}`"
             if o.file
@@ -150,7 +160,7 @@ def listed(have: Have) -> list[str]:
 
 def wanting(shape: Shape, have: Have) -> list[str]:
     """地图里"还没有"的一节，一层一行：哪条命令出、要多久、能给什么。"""
-    return [f"- {offer(layer, shape.duration_ms)}：{layer.gives}" for layer in _gaps(shape, have)]
+    return [f"- {offer(layer, shape)}：{layer.gives}" for layer in _gaps(shape, have)]
 
 
 def summary(shape: Shape, have: Have) -> list[str]:
@@ -166,7 +176,7 @@ def summary(shape: Shape, have: Have) -> list[str]:
         short.append(f"细节 {have.details} 张")
     lines = [f"已有：{'、'.join(short)}"]
     if gaps := _gaps(shape, have):
-        lines.append("还没有：" + "；".join(offer(layer, shape.duration_ms) for layer in gaps))
+        lines.append("还没有：" + "；".join(offer(layer, shape) for layer in gaps))
     return lines
 
 
@@ -177,19 +187,26 @@ def status(command: str, shape: Shape, have: Have) -> str | None:
         return None
     gaps = []
     if have.overlaid is None:
-        gaps.append(f"{offer(SPEECH, shape.duration_ms)}，表里会多出句子")
+        gaps.append(f"{offer(SPEECH, shape)}，表里会多出句子")
     if shape.picture and not have.picture_changes:
-        gaps.append(f"{offer(BROWSE, shape.duration_ms)}，表里会多出画面变化列")
+        gaps.append(f"{offer(BROWSE, shape)}，表里会多出画面变化列")
     return "还没有：" + "；".join(gaps) if gaps else None
 
 
-def offer(layer: Layer, duration_ms: int) -> str:
-    """一层的名字、命令和按片长估的耗时，如"逐秒浏览 vidoc browse（约 3 分钟）"。"""
+def offer(layer: Layer, shape: Shape) -> str:
+    """一层的名字、命令和估的耗时，如"逐秒浏览 vidoc browse（约 3 分钟）"：按片长估，逐秒浏览再按
+    帧率折算。"""
     costs = " · ".join(
-        f"{c.how}{about(c.per_minute * duration_ms / 60_000)}{f'，{c.note}' if c.note else ''}"
-        for c in layer.costs
+        f"{c.how}{about(_seconds(c, shape))}{f'，{c.note}' if c.note else ''}" for c in layer.costs
     )
     return f"{layer.name} {layer.command}（{costs}）"
+
+
+def _seconds(cost: Cost, shape: Shape) -> float:
+    seconds = cost.per_minute * shape.duration_ms / 60_000
+    if cost.by_frames and shape.fps is not None:
+        seconds *= shape.fps / FRAMES_PER_SECOND
+    return seconds
 
 
 def about(seconds: float) -> str:

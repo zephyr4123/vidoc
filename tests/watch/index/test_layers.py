@@ -10,7 +10,7 @@ NOTHING = Have(
     browsed=None, picture_changes=False, charts=None, track=None, transcripts=(),
     overlaid=None, details=0, detail_size=0,
 )  # fmt: skip
-LECTURE = Shape(duration_ms=3_138_837, picture=True, sound=True)
+LECTURE = Shape(duration_ms=3_138_837, fps=27.85, sound=True)
 WHISPER = Said("speech/whisper.md", "whisper.cpp ggml-small.bin", "zh", 516)
 
 
@@ -37,11 +37,23 @@ def test_a_new_video_shows_every_layer_with_its_cost() -> None:
     ]
 
 
+def test_browsing_is_estimated_by_the_frames_it_decodes() -> None:
+    """逐秒浏览要解码整片的每一帧：同样长的片子，60 帧/秒的要 30 帧/秒的两倍（1:55、60 帧/秒的
+    宣传片实测 14 秒）；声音这几层只看片长。"""
+    promo = Shape(duration_ms=115_605, fps=60, sound=True)
+    assert layers.offer(layers.BROWSE, promo) == "逐秒浏览 vidoc browse（约 10 秒）"
+    slow = Shape(duration_ms=600_000, fps=30, sound=True)
+    fast = Shape(duration_ms=600_000, fps=60, sound=True)
+    assert layers.offer(layers.BROWSE, slow) == "逐秒浏览 vidoc browse（约 40 秒）"
+    assert layers.offer(layers.BROWSE, fast) == "逐秒浏览 vidoc browse（约 1.5 分钟）"
+    assert layers.offer(layers.CHARTS, slow) == layers.offer(layers.CHARTS, fast)
+
+
 def test_layers_a_file_cannot_have_are_not_offered() -> None:
     """音频文件没有逐秒浏览；没有音轨的视频没有声音图表和转写。"""
-    song = Shape(duration_ms=180_000, picture=False, sound=True)
+    song = Shape(duration_ms=180_000, fps=None, sound=True)
     assert "逐秒浏览" not in layers.summary(song, NOTHING)[1]
-    mute = Shape(duration_ms=180_000, picture=True, sound=False)
+    mute = Shape(duration_ms=180_000, fps=30, sound=False)
     assert layers.summary(mute, NOTHING)[1] == "还没有：逐秒浏览 vidoc browse（约 10 秒）"
 
 

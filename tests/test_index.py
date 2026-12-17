@@ -21,9 +21,11 @@ def test_the_map_lists_what_each_command_left(
     assert "\n- 逐秒浏览 vidoc browse（不到 10 秒）：整片每一秒的画面和变化" in readme
     assert "## 逐秒" not in readme
     assert main(["speech", str(plain_mp4)]) == 0
-    assert main(["audio", str(plain_mp4)]) == 0
     readme = (work / "README.md").read_text(encoding="utf-8")
     assert "\n- 转写：`speech/whisper.md`（whisper.cpp " in readme
+    assert "声音图表叠的转写" not in readme  # 还没有声音图表
+    assert main(["audio", str(plain_mp4)]) == 0
+    readme = (work / "README.md").read_text(encoding="utf-8")
     assert "\n- 声音图表叠的转写：`speech/whisper.md`\n" in readme
     assert "\n- 声音图表：每分钟一张图和一张逐秒表，共 1 分钟（`audio/m0000.png` 起，" in readme
     assert "vidoc speech（" not in readme and "vidoc audio（" not in readme

@@ -67,9 +67,7 @@ def key(root: Path, name: str, variable: str, source: str) -> str:
     """name 引擎的密钥：keys/<name>.env 里 variable 那一行的值。source：去哪里申请，没有密钥时
     写在提示里。文件可以带整行注释、export 和引号，编辑器存成带 BOM 的也行。"""
     path = workspace.keys(root) / f"{name}.env"
-    how = (
-        f"一行 {variable}=…，chmod 600 {path}；vidoc 不从命令行读密钥（命令行参数别人用 ps 看得到）"
-    )
+    how = f"一行 {variable}=…，chmod 600 {path}；命令行参数别人用 ps 看得到，vidoc 不从命令行读密钥"
     try:
         if not path.is_file():
             raise KeyUnavailable(

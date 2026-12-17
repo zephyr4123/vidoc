@@ -226,7 +226,7 @@ def _process(root: Path, video: Path, budget: int, command: str, verbose: bool) 
         with _checked(workdir):
             pipeline.run(video, fp, workdir, budget, until)
         print(f"产物目录：{workdir}")
-        print(f"给 AI 的入口：{workdir / index_contract.FILE}")
+        print(f"地图：{workdir / index_contract.FILE}")
         if until == "replay":
             _summarize(workdir)
         reminders = ["prepare 已改名 browse，旧名以后去掉"] if command == "prepare" else []
