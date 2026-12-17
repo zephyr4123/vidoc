@@ -49,5 +49,17 @@ def test_load_cuts_out_the_span_heard(tmp_path: Path) -> None:
     assert abs(int(np.argmax(np.abs(loaded) > 0.45)) - rate // 2) <= rate // 1000
 
 
+@pytest.mark.parametrize("rate", [16_000, None])
+def test_a_span_is_what_the_whole_track_has_there(tmp_path: Path, rate: int | None) -> None:
+    """只听一段时解到段尾就停、只留这一段：和整条解完再截出来的逐字节相同，whisper 听到的不变。"""
+    noise = np.random.default_rng(0).uniform(-0.5, 0.5, SECONDS * RATE)
+    track = write_track(tmp_path / "t.wav", noise)
+    whole, got = load(track, WHOLE, rate)
+    for span in (Span(0, 1), Span(1_234, 2_345), Span(2_900, 9_000)):
+        part, _ = load(track, span, rate)
+        cut = whole[span.start_ms * got // 1000 : span.end_ms * got // 1000]
+        assert part.tobytes() == cut.tobytes(), span
+
+
 def test_load_of_an_empty_track_is_empty(tmp_path: Path) -> None:
     assert load(write_track(tmp_path / "t.wav", np.zeros(0)), WHOLE)[0].size == 0
