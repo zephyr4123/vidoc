@@ -30,7 +30,6 @@ from vidoc.watch.audio.core import (
 from vidoc.watch.audio.impl.tempo import HIGH_BPM, KEEP, LOW_BPM
 from vidoc.watch.detail.core import CROP_EXAMPLE, MAX_CELLS, WAYS
 from vidoc.watch.grid.contract import extra_file
-from vidoc.watch.index import layers
 
 SKILL = Path(__file__).parents[1] / "skill"
 GUIDE = (SKILL / "SKILL.md").read_text(encoding="utf-8")
@@ -93,16 +92,16 @@ def test_guide_names_the_engines_and_languages_the_command_takes() -> None:
 
 
 def test_guide_lays_out_tools_and_costs_without_a_route() -> None:
-    """工具箱：每条命令给什么、怎么来、代价，客观写出，不定先后、不劝不拦（系统纲领）。代价和地图、
-    命令输出用的能力表同一个数。"""
+    """工具箱：每条命令给什么、怎么来、代价，客观写出，不定先后、不劝不拦（系统纲领）。代价只写
+    量级：按这个视频估的耗时由能力表算、写在 info、地图和首次概况里，SKILL 不抄它的数，调了参数
+    也不用跟着改。"""
     for word in ("先跑", "默认用", "优先", "不要", "地图 → 全貌图"):
         assert word not in GUIDE, word
     assert "不要" not in AUDIO and "先跑" not in AUDIO
     for command in ("info", "frame", "browse", "audio", "speech"):
         assert f"| `vidoc {command} <" in GUIDE, command
-    for layer in (layers.BROWSE, layers.CHARTS, layers.SPEECH):
-        for cost in layer.costs:
-            assert f"每分钟约 {round(cost.per_minute, 1):g} 秒" in GUIDE, (layer.name, cost.how)
+    assert re.search(r"每分钟约 [0-9.]+ 秒", GUIDE) is None
+    assert "估的耗时，写在 `vidoc info`、地图和第一次的概况里" in GUIDE
 
 
 def test_guide_offers_the_whole_video_overview() -> None:
