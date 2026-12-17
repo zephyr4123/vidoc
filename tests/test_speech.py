@@ -501,19 +501,24 @@ def test_the_map_names_the_transcript_the_charts_were_drawn_with(
 def test_a_transcript_record_from_an_older_vidoc_does_not_stop_the_charts(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """叠在图表上的转写记录是旧版 vidoc 的格式、读不了：图表照画、不叠它，地图写明是旧版的。"""
+    """转写的记录格式旧了（叠在图表上的和存下的同一个契约，一起旧）：图表照画、不叠它；地图、info
+    都说转写是读不了的旧版记录，不算已有，也不算还没有，同样的请求再跑时重转。"""
     assert main(["speech", str(plain_mp4)]) == 0
     work = only_video(vidoc_home)
-    (work / ".state" / "speech.json").write_text(json.dumps({"version": 0}), encoding="utf-8")
+    for record in (work / ".state" / "speech.json", work / ".state" / "speech" / "whisper.json"):
+        record.write_text(json.dumps({"version": 0}), encoding="utf-8")
     capsys.readouterr()
     assert main(["audio", str(plain_mp4)]) == 0
+    out = capsys.readouterr().out
     assert "hello" not in (work / "audio" / "m0000.md").read_text(encoding="utf-8")
+    assert "还没有：转写" not in out
     readme = (work / "README.md").read_text(encoding="utf-8")
-    assert "声音图表叠的转写" not in readme
-    assert (
-        "\n- 转写：留下的记录是旧版 vidoc 的格式，读不了；vidoc speech 再跑一次时按新版重写"
-        in readme
-    )
+    assert "声音图表叠的转写" not in readme and "- 转写：" not in readme.split("## 读不了")[0]
+    remade = "vidoc speech 同样的请求再跑一次时重转"
+    assert f"\n## 读不了的旧版记录\n\n- 转写：`speech/whisper.md`（{remade}）\n" in readme
+    assert main(["info", str(plain_mp4)]) == 0
+    out = capsys.readouterr().out
+    assert f"\n读不了的旧版记录：转写（{remade}）\n" in out and "转写 1 份" not in out
 
 
 def test_the_old_transcript_under_audio_is_cleared_when_the_charts_are_redrawn(

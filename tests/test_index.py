@@ -97,10 +97,9 @@ def test_a_record_left_by_an_older_vidoc_does_not_stop_other_commands(
     assert "\n视频：0:03.00 · 320×240" in out
     assert err == ""
     readme = (work / "README.md").read_text(encoding="utf-8")
-    assert (
-        "\n- 声音图表：留下的记录是旧版 vidoc 的格式，读不了；vidoc audio 再跑一次时按新版重写"
-        in (readme)
-    )
+    had = readme.split("## 已有")[1].split("\n## ")[0]
+    assert "- 声音图表" not in had  # 不算已有
+    assert "\n## 读不了的旧版记录\n\n- 声音图表（vidoc audio 再跑一次时按新版重写）\n" in readme
     assert "vidoc audio（" not in readme  # 不算还没有
 
     assert main(["info", str(plain_mp4)]) == 0

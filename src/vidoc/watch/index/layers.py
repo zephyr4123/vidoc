@@ -30,6 +30,8 @@ class Layer:
     command: str
     gives: str
     costs: tuple[Cost, ...]
+    # 留下的记录读不了时，什么时候按新版重写
+    again: str = "再跑一次时按新版重写"
 
 
 # 耗时是 2026-12-16 在开发机上量的，换台机器会不同，只当量级看。52 分钟的课：第一次看声音（导出
@@ -54,6 +56,8 @@ SPEECH = Layer(
         Cost("whisper 本地", 1.84, engine="whisper"),
         Cost("豆包云端", 5.0, "音频要上传", engine="doubao"),
     ),
+    # 转写按请求一份一份存：只有同样的请求（引擎、语言、时间段）才覆盖那一份
+    "同样的请求再跑一次时重转",
 )  # fmt: skip
 
 
@@ -83,8 +87,8 @@ class Said:
 
     # 全文（相对视频目录）；旧版留下的整片转写没有存档、没有单独的全文，为空
     file: str | None
-    # 用的引擎（带模型或服务）；存下的句子读不了时为空
-    engine: str | None
+    # 用的引擎（带模型或服务）
+    engine: str
     language: str | None
     sentences: int
 
@@ -99,14 +103,18 @@ class Have:
     charts: Charted | None
     # 导出的音轨占的字节；还没导出为空
     track: int | None
+    # 读得了的转写
     transcripts: tuple[Said, ...]
     # 声音图表上叠的整片转写，是 transcripts 里的一份：画图时叠上的才算，之后才转写的要等重画
     overlaid: Said | None
     details: int
     # 细节占的字节
     detail_size: int
-    # 留下的记录是旧版 vidoc 的格式、读不了的层：这条命令照常做，那一层再跑一次时按新版重写
+    # 留下的记录是旧版 vidoc 的格式、读不了，这一层又没有读得了的：这条命令照常做，那一层再跑时
+    # 按新版重写。一层只在已有、读不了、还没有其中一种里，由清单一处定下
     stale: tuple[Layer, ...] = ()
+    # 存下的句子读不了的那几份转写的全文（相对视频目录）：有读得了的，转写就算已有，这几份是细节
+    stale_transcripts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -140,15 +148,24 @@ def listed(have: Have) -> list[str]:
     if have.track is not None:
         lines.append(f"- 音轨：`audio/track.wav`，声音图表和转写都从它来，{megabytes(have.track)}")
     if have.transcripts:
-        lines.append("- 转写：" + "；".join(_said(s) for s in have.transcripts))
+        said = "；".join(_said(s) for s in have.transcripts)
+        if have.stale_transcripts:
+            said += f"；读不了的旧版：{_files(have.stale_transcripts)}（{_remade(SPEECH)}）"
+        lines.append(f"- 转写：{said}")
     if (o := have.overlaid) is not None:
         lines.append(f"- 声音图表叠的转写：{f'`{o.file}`' if o.file else '旧版留下的整片转写'}")
     if have.details:
         lines.append(f"- 细节：`detail/` 里 {have.details} 张，{megabytes(have.detail_size)}")
-    lines += [
-        f"- {layer.name}：留下的记录是旧版 vidoc 的格式，读不了；{_remade(layer)}"
-        for layer in have.stale
-    ]
+    return lines
+
+
+def unreadable(have: Have) -> list[str]:
+    """地图里"读不了的旧版记录"一节，一层一行，和 vidoc info、list 那一行同一种说法；转写再列出
+    是哪几份。"""
+    lines = []
+    for layer in have.stale:
+        files = have.stale_transcripts if layer is SPEECH else ()
+        lines.append(f"- {layer.name}{f'：{_files(files)}' if files else ''}（{_remade(layer)}）")
     return lines
 
 
@@ -185,7 +202,11 @@ def kept(have: Have) -> list[str]:
 
 
 def _remade(layer: Layer) -> str:
-    return f"{layer.command} 再跑一次时按新版重写"
+    return f"{layer.command} {layer.again}"
+
+
+def _files(files: tuple[str, ...]) -> str:
+    return "、".join(f"`{f}`" for f in files)
 
 
 def status(command: str, shape: Shape, have: Have) -> str | None:
@@ -194,7 +215,7 @@ def status(command: str, shape: Shape, have: Have) -> str | None:
     if command != "audio":
         return None
     gaps = []
-    if have.overlaid is None:
+    if have.overlaid is None and SPEECH not in have.stale:
         gaps.append(f"{offer(SPEECH, shape)}，表里会多出句子")
     if shape.picture and not have.picture_changes:
         gaps.append(f"{offer(BROWSE, shape)}，表里会多出画面变化列")
@@ -240,11 +261,8 @@ def _gaps(shape: Shape, have: Have) -> list[Layer]:
 
 
 def _said(s: Said) -> str:
-    if s.engine is None:
-        facts = "存下的句子是旧版 vidoc 的格式，读不了；同样的请求再转写时重转"
-    else:
-        language = f"，语言 {s.language}" if s.language else ""
-        facts = f"{s.engine}{language}，{s.sentences} 句"
+    language = f"，语言 {s.language}" if s.language else ""
+    facts = f"{s.engine}{language}，{s.sentences} 句"
     return f"`{s.file}`（{facts}）" if s.file else f"整片，{facts}；旧版留下的，没有单独的全文"
 
 

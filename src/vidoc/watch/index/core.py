@@ -119,6 +119,8 @@ def render(
         "",
         *layers.listed(have),
     ]
+    if stale := layers.unreadable(have):
+        lines += ["", "## 读不了的旧版记录", "", *stale]
     if gaps := layers.wanting(shape(video), have):
         lines += ["", "## 还没有", "", *gaps]
     if mains:

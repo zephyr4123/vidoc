@@ -101,6 +101,7 @@ def inventory(workdir: Path) -> tuple[layers.Have, grid_contract.Sheets | None]:
             size=_size(workdir / audio_contract.DIR) - (track_size or 0),
         )
     transcripts: list[layers.Said] = []
+    old_transcripts: list[str] = []
     kept: dict[str, speech_contract.Speech] = {}
     for path in sorted((workdir / speech_contract.ARCHIVE).glob("*.json")):
         try:
@@ -108,8 +109,7 @@ def inventory(workdir: Path) -> tuple[layers.Have, grid_contract.Sheets | None]:
             transcripts.append(_said(path.stem, kept[path.stem]))
         except ContractError as e:
             log.info("%s 读不了，同样的请求再转写时重转：%s", path, e)
-            file = audio_contract.transcript_file(path.stem)
-            transcripts.append(layers.Said(file, None, None, 0))
+            old_transcripts.append(audio_contract.transcript_file(path.stem))
     # 最近一次整片转写：有存档就是存档里的那份；旧版只留下它、没有存档的，也算一份
     whole = None
     if in_use := readable(speech_contract.FILE, speech_contract.Speech, layers.SPEECH):
@@ -117,6 +117,11 @@ def inventory(workdir: Path) -> tuple[layers.Have, grid_contract.Sheets | None]:
         whole = _said(key, in_use)
         if key is None:
             transcripts.append(whole)
+    # 转写按份存：有一份读得了就算已有；一份都读不了，这一层才是读不了的旧版记录
+    if transcripts and layers.SPEECH in stale:
+        stale.remove(layers.SPEECH)
+    elif not transcripts and old_transcripts and layers.SPEECH not in stale:
+        stale.append(layers.SPEECH)
     # 声音图表叠的：画图时叠上的才算，之后才转写的要等重画
     drawn = audio is not None and audio_contract.drawn(audio, workdir)
     details = sorted((workdir / detail_contract.DIR).glob(detail_contract.IMAGES))
@@ -130,6 +135,7 @@ def inventory(workdir: Path) -> tuple[layers.Have, grid_contract.Sheets | None]:
         details=len(details),
         detail_size=sum(p.stat().st_size for p in details),
         stale=tuple(stale),
+        stale_transcripts=tuple(old_transcripts),
     )
     return have, sheets
 

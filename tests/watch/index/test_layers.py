@@ -98,29 +98,56 @@ def test_the_listing_says_where_each_layer_is_what_made_it_and_its_size() -> Non
 
 
 def test_a_transcript_left_by_an_older_vidoc_is_named_as_such() -> None:
-    """旧版留下的整片转写没有存档、没有单独的全文：照实写，也算一份；存下的读不了也照实写。"""
+    """旧版留下的整片转写没有存档、没有单独的全文：照实写，也算一份。"""
     old = Said(None, "whisper.cpp ggml-small.bin", "en", 516)
-    broken = Said("speech/whisper-ko.md", None, None, 0)
     charts = Charted(minutes=1, first="audio/m0000.png", zooms=0, size=1_000)
-    have = Have(
-        **{**NOTHING.__dict__, "charts": charts, "transcripts": (broken, old), "overlaid": old}
-    )
+    have = Have(**{**NOTHING.__dict__, "charts": charts, "transcripts": (old,), "overlaid": old})
     assert layers.listed(have)[2:] == [
-        "- 转写：`speech/whisper-ko.md`（存下的句子是旧版 vidoc 的格式，读不了；"
-        "同样的请求再转写时重转）；整片，whisper.cpp ggml-small.bin，语言 en，516 句；"
-        "旧版留下的，没有单独的全文",
+        "- 转写：整片，whisper.cpp ggml-small.bin，语言 en，516 句；旧版留下的，没有单独的全文",
         "- 声音图表叠的转写：旧版留下的整片转写",
     ]
-    assert layers.summary(LECTURE, have)[0] == "已有：基本信息、声音图表、转写 2 份"
+    assert layers.summary(LECTURE, have)[0] == "已有：基本信息、声音图表、转写 1 份"
 
 
 def test_a_layer_whose_record_is_from_an_older_vidoc_is_neither_had_nor_missing() -> None:
+    """一层只在已有、读不了的旧版记录、还没有其中一种里；地图单列一节，和 info、list 同一种说法。"""
     have = Have(**{**NOTHING.__dict__, "stale": (layers.CHARTS,)})
-    assert layers.listed(have)[-1] == (
-        "- 声音图表：留下的记录是旧版 vidoc 的格式，读不了；vidoc audio 再跑一次时按新版重写"
-    )
+    assert layers.listed(have) == ["- 基本信息：上面几行"]
+    assert layers.unreadable(have) == ["- 声音图表（vidoc audio 再跑一次时按新版重写）"]
     assert "声音图表" not in "".join(layers.wanting(LECTURE, have))
     assert layers.summary(LECTURE, have)[:2] == [
         "已有：基本信息",
         "读不了的旧版记录：声音图表（vidoc audio 再跑一次时按新版重写）",
     ]
+
+
+def test_transcripts_are_stale_only_when_none_of_them_can_be_read() -> None:
+    """转写按请求一份一份存，只有同样的请求才重转。一份都读不了：这一层是读不了的旧版记录，地图
+    列出是哪几份；声音图表的状态行不再说转写还没有。"""
+    old = ("speech/whisper.md", "speech/doubao-ko.md")
+    have = Have(**{**NOTHING.__dict__, "stale": (layers.SPEECH,), "stale_transcripts": old})
+    remade = "vidoc speech 同样的请求再跑一次时重转"
+    assert layers.summary(LECTURE, have)[1] == f"读不了的旧版记录：转写（{remade}）"
+    assert layers.unreadable(have) == [
+        f"- 转写：`speech/whisper.md`、`speech/doubao-ko.md`（{remade}）"
+    ]
+    assert "转写" not in "".join(layers.wanting(LECTURE, have))
+    assert "转写" not in (layers.status("audio", LECTURE, have) or "")
+
+
+def test_transcripts_that_can_be_read_make_the_layer_had() -> None:
+    """有读得了的就算已有，份数只数读得了的；读不了的那几份是细节，只在地图的那一行里写明。"""
+    have = Have(
+        **{
+            **NOTHING.__dict__,
+            "transcripts": (WHISPER,),
+            "stale_transcripts": ("speech/doubao.md",),
+        }
+    )
+    assert layers.summary(LECTURE, have)[0] == "已有：基本信息、转写 1 份"
+    assert not layers.summary(LECTURE, have)[1].startswith("读不了")
+    assert layers.listed(have)[1] == (
+        "- 转写：`speech/whisper.md`（whisper.cpp ggml-small.bin，语言 zh，516 句）；读不了的旧版："
+        "`speech/doubao.md`（vidoc speech 同样的请求再跑一次时重转）"
+    )
+    assert layers.unreadable(have) == []
