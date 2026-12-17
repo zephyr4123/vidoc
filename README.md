@@ -65,6 +65,7 @@ vidoc audio 视频.mp4 --speech
 vidoc audio 视频.mp4 --speech --engine doubao --language ko
                            # 换成云端的豆包语音转写、按韩语听：音频传到火山引擎，按时长计费；
                            # 密钥放在 ~/.vidoc/keys/doubao.env（一行 VOLC_SPEECH_API_KEY=…，权限 600）；
+                           # 默认引擎、默认语言可以写进 ~/.vidoc/config.toml 的 [speech]（engine、language）；
                            # Key 在豆包语音控制台新建、开通录音文件识别 2.0（火山方舟的 ARK Key 用不了）
 vidoc audio 视频.mp4 0:16.4..0:18 --grid 112.81@0:00.401
                            # 把选定的节拍候选标回放大的表和图上：表里一列"拍"，图上画拍线

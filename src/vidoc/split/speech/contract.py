@@ -33,11 +33,20 @@ class Ask:
 
 
 @dataclass(frozen=True)
+class Key:
+    """云端引擎要的密钥：密钥文件里那一行的变量名，和去哪里申请（没有密钥时写在提示里）。"""
+
+    variable: str
+    source: str
+
+
+@dataclass(frozen=True)
 class Supplies:
-    """引擎要用的东西在 ~/.vidoc/ 里的位置：本地引擎的模型，云端引擎的密钥。"""
+    """引擎要用的东西：本地引擎的模型放在哪；云端引擎的密钥，由调用方从设置层（vidoc.config）取来，
+    不要密钥的引擎为空。"""
 
     models: Path
-    keys: Path
+    key: str | None
 
 
 class Sentence(BaseModel):

@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from vidoc import contract_io, installer, pipeline, workspace
+from vidoc import config, contract_io, installer, pipeline, workspace
 from vidoc.split.frames import contract as frames_contract
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
@@ -106,14 +106,15 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     au.add_argument(
         "--engine", choices=pipeline.SPEECH_ENGINES,
-        help=f"转写用哪个引擎，默认 {pipeline.DEFAULT_SPEECH_ENGINE}：whisper 在本机离线识别，"
-        "第一次用时下载约 488 MB 的模型；doubao 把要听的音频传到豆包语音（火山引擎）识别，"
-        "按时长计费，密钥放在 ~/.vidoc/keys/doubao.env",
+        help="转写用哪个引擎；不写用 ~/.vidoc/config.toml 里 [speech] 的 engine，没设是 "
+        f"{pipeline.DEFAULT_SPEECH_ENGINE}。whisper 在本机离线识别，第一次用时下载约 488 MB 的"
+        "模型；doubao 把要听的音频传到豆包语音（火山引擎）识别，按时长计费，密钥放在 "
+        "~/.vidoc/keys/doubao.env",
     )  # fmt: skip
     au.add_argument(
         "--language", metavar="代码",
-        help="转写按什么语言听，ISO 639 代码，如 zh、en、ko、ja；不写由引擎自己定："
-        "whisper 听开头 30 秒认一种，doubao 按中英文和几种方言听",
+        help="转写按什么语言听，ISO 639 代码，如 zh、en、ko、ja；不写用 config.toml 里 [speech] "
+        "的 language，没设由引擎自己定：whisper 听开头 30 秒认一种，doubao 按中英文和几种方言听",
     )  # fmt: skip
     au.add_argument("-v", "--verbose", action="store_true", help="打印每一步的日志")
     sub.add_parser("list", help="列出处理过的视频：原视频、时长、图的张数、占用、地图在哪")
@@ -131,7 +132,9 @@ def main(argv: list[str] | None = None) -> int:
         "dir", nargs="?", type=Path,
         help="你所在客户端的全局 skill 目录；在里面建一个叫 vidoc 的软链，卸载时一并删掉",
     )  # fmt: skip
-    un = sub.add_parser("uninstall", help="删掉整个 ~/.vidoc/（程序、全部产物和密钥），去掉 PATH")
+    un = sub.add_parser(
+        "uninstall", help="删掉整个 ~/.vidoc/（程序、全部产物、设置和密钥），去掉 PATH"
+    )
     un.add_argument("--yes", action="store_true", help="确认卸载")
     args = parser.parse_args(argv)
 
@@ -143,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
             case "frame":
                 return _frame(root, args.video, args.what, args.crop, args.sheet, args.verbose)
             case "audio":
-                speech = _speech_ask(args.speech, args.engine, args.language)
+                speech = _speech_ask(root, args.speech, args.engine, args.language)
                 return _audio(root, args.video, args.spans, args.grid, speech, args.verbose)
             case "list":
                 return _list(root)
@@ -160,10 +163,14 @@ def main(argv: list[str] | None = None) -> int:
     except _Stop as e:
         print(e, file=sys.stderr)
         return e.code
-    except (SpecError, SpanError, GridError, LanguageUnknown) as e:
-        # 写法不对，或指向视频里没有的时刻
+    except (SpecError, SpanError, GridError, LanguageUnknown, config.ConfigError) as e:
+        # 写法不对，或指向视频里没有的时刻；设置文件写得不对
         print(e, file=sys.stderr)
         return 2
+    except config.KeyUnavailable as e:
+        # 云端引擎的密钥没放好：在动手之前停下，什么都没做
+        print(e, file=sys.stderr)
+        return 4
 
 
 class _Stop(Exception):
@@ -224,13 +231,38 @@ def _frame(
     return 0
 
 
-def _speech_ask(speech: bool, engine: str | None, language: str | None) -> Ask | None:
-    """要不要转写、用哪个引擎、按什么语言听。引擎和语言只跟着 --speech 用。"""
+def _speech_ask(root: Path, speech: bool, engine: str | None, language: str | None) -> Ask | None:
+    """要不要转写、用哪个引擎、按什么语言听：命令里写了的为准，没写的用设置层的默认值，再没有就是
+    内置的引擎、由引擎自己认语言。引擎和语言只跟着 --speech 用；引擎认不认这个语言，动手之前核对。
+    """
     if not speech:
         if engine is not None or language is not None:
             raise _Stop(2, "--engine、--language 是转写用的，要和 --speech 一起写")
         return None
-    return Ask(engine=engine or pipeline.DEFAULT_SPEECH_ENGINE, language=language)
+    defaults = config.load(root).speech
+    chosen = engine or defaults.engine or pipeline.DEFAULT_SPEECH_ENGINE
+    if chosen not in pipeline.SPEECH_ENGINES:
+        raise config.ConfigError(
+            f"{workspace.config(root)} 里 speech.engine 写的 {chosen} 不是能用的引擎："
+            f"{'、'.join(pipeline.SPEECH_ENGINES)}"
+        )
+    ask = Ask(engine=chosen, language=language or defaults.language)
+    try:
+        pipeline.check_speech(ask)
+    except LanguageUnknown as e:
+        if language is None:  # 语言来自设置文件：说清是哪里写的
+            raise config.ConfigError(f"{workspace.config(root)} 里 speech.language：{e}") from e
+        raise
+    return ask
+
+
+def _supplies(root: Path, ask: Ask | None) -> Supplies:
+    """引擎要用的：模型放在哪；云端引擎的密钥在动手之前从设置层取，没放好就停下（退出码 4）。"""
+    need = None if ask is None else pipeline.speech_key(ask.engine)
+    if ask is None or need is None:
+        return Supplies(models=workspace.models(root), key=None)
+    secret = config.key(root, ask.engine, need.variable, need.source)
+    return Supplies(models=workspace.models(root), key=secret)
 
 
 def _audio(
@@ -247,8 +279,7 @@ def _audio(
     grid = parse_grid(grid_text) if grid_text is not None else None
     if grid is not None and not spans:
         raise GridError("--grid 标在放大的一段上：写上要放大的时间段，整分钟就写 0:00..1:00")
-    if speech is not None:
-        pipeline.check_speech(speech)
+    supplies = _supplies(root, speech)
     # matplotlib 默认把字体缓存写进 ~/.matplotlib/：放进 ~/.vidoc/，随环境一起删
     os.environ["MPLCONFIGDIR"] = str(workspace.chart_cache(root))
     video, fp, workdir = _open(root, video)
@@ -261,7 +292,6 @@ def _audio(
         if not source.has_audio:
             print(f"这个视频没有音轨：{video}")
             return 0
-        supplies = Supplies(models=workspace.models(root), keys=workspace.keys(root))
         try:
             # 写了时间段，--speech 只单独转写这几段，不转整片
             audio = pipeline.listen(video, fp, workdir, supplies, None if spans else speech)
@@ -523,6 +553,8 @@ def _uninstall(root: Path, yes: bool) -> int:
         keys = workspace.keys(root)
         if keys.is_dir() and (held := sorted(p.name for p in keys.iterdir())):
             print(f"会删掉保存的密钥：{keys}（{'、'.join(held)}）")
+        if workspace.config(root).exists():
+            print(f"会删掉设置：{workspace.config(root)}")
         print("原视频不动，并从 shell 配置里去掉 vidoc 加的 PATH。确认卸载：vidoc uninstall --yes")
         return 1
     links = installer.live_links(root)

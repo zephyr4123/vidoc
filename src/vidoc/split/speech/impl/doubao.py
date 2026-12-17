@@ -7,11 +7,10 @@
 - 请求的开关照试用里实测过的那一组：数字规整、标点、按句给时间、分说话人（说话人先不进契约）。
 - 不给语言时豆包只认中英文和几种方言，别的语言会被编成中英文而且不报错；给了就按它听（ko 写成
   ko-KR）。
-- 密钥只从 ~/.vidoc/keys/doubao.env 读（一行 VOLC_SPEECH_API_KEY=…，可以带 export、引号和
-  整行注释），组和其他人有任何权限就不用（600、400 都行）。不读环境变量，不经命令行参数；密钥只放进
-  请求头，不进日志和错误信息。
-- 没有密钥、断网、被拒（密钥不对、没开通、额度用完）、处理失败、等太久，都以 SpeechUnavailable
-  停下，写明原因。
+- 密钥由调用方从设置层取来（~/.vidoc/keys/doubao.env 里 VOLC_SPEECH_API_KEY 那一行，见
+  vidoc.config），只放进请求头，不进日志和错误信息。
+- 断网、被拒（密钥不对、没开通、额度用完）、处理失败、等太久，都以 SpeechUnavailable 停下，
+  写明原因。
 """
 
 import base64
@@ -19,19 +18,17 @@ import http.client
 import io
 import json
 import logging
-import re
 import time
 import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Collection
-from pathlib import Path
 from typing import Any
 
 import av
 import numpy as np
 
-from vidoc.split.speech.contract import SpeechUnavailable, Supplies
+from vidoc.split.speech.contract import Key, SpeechUnavailable, Supplies
 from vidoc.split.speech.core import Line
 from vidoc.split.speech.impl.pyav_16k import SAMPLE_RATE
 
@@ -40,8 +37,10 @@ log = logging.getLogger(__name__)
 NAME = "豆包语音 录音文件识别 2.0，云端"
 URL = "https://openspeech.bytedance.com/api/v3/auc/bigmodel"
 RESOURCE = "volc.seedasr.auc"
-KEY_FILE = "doubao.env"
-KEY_NAME = "VOLC_SPEECH_API_KEY"
+KEY: Key | None = Key(
+    variable="VOLC_SPEECH_API_KEY",
+    source="在豆包语音控制台建一个 API Key（火山方舟的 ARK Key 用不了）",
+)
 BIT_RATE = 48_000
 POLL_SECONDS = 3.0
 # 40 分钟的片子实测 191–225 秒（含排队）；等这么久还没转完就停下，重跑同一条命令会重新提交
@@ -67,7 +66,9 @@ def recognize(
     samples: np.ndarray, language: str | None, supplies: Supplies
 ) -> tuple[str | None, list[Line]]:
     """按什么语言听的（给了才有）和听到的句子，时间相对 samples 的开头。"""
-    key = _read_key(supplies.keys / KEY_FILE)
+    key = supplies.key
+    if key is None:
+        raise RuntimeError("豆包语音要密钥：调用方应先从设置层取来，放进 supplies.key")
     audio: dict[str, str] = {"data": base64.b64encode(_encode(samples)).decode(), "format": "mp3"}
     if language is not None:
         audio["language"] = LANGUAGES[language]
@@ -105,37 +106,6 @@ def recognize(
                 "稍后重跑同一条命令会重新提交"
             )
         time.sleep(POLL_SECONDS)
-
-
-def _read_key(path: Path) -> str:
-    """密钥文件里的 VOLC_SPEECH_API_KEY。没有文件、组或其他人有权限、读不了、里面没有这一行、写法
-    不对，都停下说清怎么办；提示里不带文件的内容。"""
-    how = f"一行 {KEY_NAME}=…，chmod 600 {path}；不要写在命令行里"
-    try:
-        if not path.is_file():
-            raise SpeechUnavailable(
-                "没有豆包语音的密钥：在豆包语音控制台建一个 API Key（火山方舟的 ARK Key 用不了），"
-                f"写进 {path}（目录不在就先 mkdir -m 700 -p {path.parent}；{how}）"
-            )
-        if path.stat().st_mode & 0o077:
-            raise SpeechUnavailable(f"{path} 组或其他人有权限，没有用它：chmod 600 {path}")
-        text = path.read_text(encoding="utf-8-sig")
-    except OSError as e:
-        raise SpeechUnavailable(f"读不了 {path}：{e.strerror}") from e
-    except UnicodeDecodeError as e:
-        raise SpeechUnavailable(f"{path} 不是 UTF-8 文本（{how}）") from e
-    for raw in text.splitlines():
-        line = raw.strip().removeprefix("export ").strip()
-        name, sep, value = line.partition("=")
-        if sep and name.strip() == KEY_NAME and (key := value.strip().strip("\"'")):
-            # 行尾注释、中文引号会混进密钥，发出去才被拒或在请求头里出错：在这里就说清
-            if not re.fullmatch(r"[!-~]+", key):
-                raise SpeechUnavailable(
-                    f"{path} 里的密钥有空格或非 ASCII 字符（行尾注释？中文引号？）："
-                    f"一行只写 {KEY_NAME}=密钥"
-                )
-            return key
-    raise SpeechUnavailable(f"{path} 里没有豆包语音的密钥（{how}）")
 
 
 def _encode(samples: np.ndarray) -> bytes:

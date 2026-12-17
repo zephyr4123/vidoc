@@ -488,16 +488,58 @@ def test_a_language_the_engine_does_not_know_stops_before_any_work(
     assert not vidoc_home.exists(), "写法不对，什么都没做"
 
 
-def test_cloud_engine_without_a_key_stops_with_code_4_and_keeps_the_track(
+def test_cloud_engine_without_a_key_stops_before_any_work(
     plain_mp4: Path,
     vidoc_home: Path,
     fake_doubao: FakeDoubao,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """密钥在动手之前从设置层取：没放好就停下（退出码 4），什么都没导出、什么都没上传。"""
     assert main(["audio", str(plain_mp4), "--speech", "--engine", "doubao"]) == 4
-    assert str(vidoc_home / "keys" / doubao.KEY_FILE) in capsys.readouterr().err
+    assert str(vidoc_home / "keys" / "doubao.env") in capsys.readouterr().err
     assert fake_doubao.requests == []
-    audio = only_video(vidoc_home) / "audio"
-    assert (audio / "track.wav").exists() and not (audio / "m0000.md").exists()
+    assert not (vidoc_home / "videos").exists()
     put_key(vidoc_home / "keys")
     assert main(["audio", str(plain_mp4), "--speech", "--engine", "doubao"]) == 0
+
+
+def test_defaults_come_from_the_settings_file(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    fake_whisper: FakeWhisper,
+    fake_doubao: FakeDoubao,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """没写 --engine、--language 用 config.toml 的默认值；命令里写了的为准。"""
+    put_key(vidoc_home / "keys")
+    (vidoc_home / "config.toml").write_text(
+        '[speech]\nengine = "doubao"\nlanguage = "ko"\n', encoding="utf-8"
+    )
+    assert main(["audio", str(plain_mp4), "--speech"]) == 0
+    assert fake_doubao.submitted[0]["audio"]["language"] == "ko-KR"
+    assert main(["audio", str(plain_mp4), "--speech", "--engine", "whisper"]) == 0
+    assert fake_whisper.languages_asked == ["ko"]
+    assert len(fake_doubao.submitted) == 1
+
+
+@pytest.mark.parametrize(
+    ("settings", "said"),
+    [
+        ('[speech]\nengine = "qwen"\n', "qwen 不是能用的引擎"),
+        ('[speech]\nlanguage = "xx"\n', "speech.language"),
+        ('[speech]\nengin = "doubao"\n', "speech.engin 不认识"),
+    ],
+)
+def test_settings_written_wrong_stop_before_any_work(
+    plain_mp4: Path,
+    vidoc_home: Path,
+    capsys: pytest.CaptureFixture[str],
+    settings: str,
+    said: str,
+) -> None:
+    vidoc_home.mkdir()
+    (vidoc_home / "config.toml").write_text(settings, encoding="utf-8")
+    assert main(["audio", str(plain_mp4), "--speech"]) == 2
+    err = capsys.readouterr().err
+    assert said in err and str(vidoc_home / "config.toml") in err
+    assert not (vidoc_home / "videos").exists()

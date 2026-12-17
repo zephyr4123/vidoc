@@ -29,6 +29,8 @@ class Engine(Protocol):
 
     # 写进 speech.json 和增量戳：换了引擎（或模型）就重转写
     NAME: str
+    # 要的密钥（云端引擎）；本地引擎为空
+    KEY: out.Key | None
 
     def languages(self) -> Collection[str]:
         """认的语言代码（ISO 639）。"""

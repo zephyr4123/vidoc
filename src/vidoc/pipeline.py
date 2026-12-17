@@ -181,6 +181,11 @@ def check_speech(ask: speech_contract.Ask) -> None:
     speech_step.check(ask)
 
 
+def speech_key(engine: str) -> speech_contract.Key | None:
+    """这个引擎要不要密钥、要哪一个：命令在动手之前从设置层取来。"""
+    return speech_step.ENGINES[engine].KEY
+
+
 def _probe(video: Path, fp: str, workdir: Path) -> Step:
     """两条链都从取材出发。"""
     return Step(

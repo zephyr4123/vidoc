@@ -24,13 +24,15 @@ from pathlib import Path
 
 import numpy as np
 
-from vidoc.split.speech.contract import SpeechUnavailable, Supplies
+from vidoc.split.speech.contract import Key, SpeechUnavailable, Supplies
 from vidoc.split.speech.core import Line
 
 log = logging.getLogger(__name__)
 
 MODEL_FILE = "ggml-small.bin"
 NAME = f"whisper.cpp {MODEL_FILE}"
+# 本机离线，不要密钥
+KEY: Key | None = None
 # whisper.cpp 官方转换好的模型；大小和 SHA-256 取自 Hugging Face 上这个文件的记录，下载完逐一核对
 MODEL_URL = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{MODEL_FILE}"
 MODEL_SIZE = 487_601_967

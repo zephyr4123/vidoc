@@ -8,8 +8,9 @@
     |                           各客户端 skill 目录里的软链指向这里
     |-- skill-links             vidoc skill 建过的软链，卸载时按它删
     |-- models/                 转写模型，第一次 vidoc audio --speech 时才下载
+    |-- config.toml             设置：转写的默认引擎、默认语言；可以没有（见 config）
     |-- keys/                   云端转写引擎的密钥（doubao.env），只给本人读（600）；
-    |                           vidoc rm、clean 只清 videos/，碰不到它，卸载时一并删掉
+    |                           vidoc rm、clean 只清 videos/，碰不到它和设置，卸载时一并删掉
     `-- videos/
         `-- <文件名>-<指纹前 8 位>/   一个视频的地图、主线图、补充图、声音，程序自用的在 .state/
 
@@ -25,6 +26,7 @@ from pathlib import Path
 VIDEOS = "videos"
 SKILL = "skill"
 MODELS = "models"
+CONFIG = "config.toml"
 KEYS = "keys"
 # 目录名里带的指纹位数：撞上的概率可以忽略；万一撞上，增量戳里有完整指纹，
 # 所有步骤会重跑，不会把两个视频的产物混在一起
@@ -48,9 +50,13 @@ def models(root: Path) -> Path:
     return root / MODELS
 
 
+def config(root: Path) -> Path:
+    """设置文件：默认值和开关。只由 config 读。"""
+    return root / CONFIG
+
+
 def keys(root: Path) -> Path:
-    """云端引擎的密钥放在这里，不读环境变量、不散在 ~/.config 等处：vidoc 只认 ~/.vidoc/ 这一处。
-    每个引擎一个文件，只给本人读（600）。"""
+    """云端引擎的密钥放在这里，每个引擎一个文件，只给本人读（600）。只由 config 读。"""
     return root / KEYS
 
 

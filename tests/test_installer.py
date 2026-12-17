@@ -242,13 +242,15 @@ def test_uninstall_removes_downloaded_models(vidoc_home: Path, user_home: Path) 
     assert not vidoc_home.exists()
 
 
-def test_uninstall_says_it_takes_the_keys_too_then_does(
+def test_uninstall_says_it_takes_the_keys_and_settings_too_then_does(
     vidoc_home: Path, user_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """密钥放在 ~/.vidoc/keys/：卸载要删整个家目录，确认前写明连密钥一起删。"""
+    """密钥和设置都在 ~/.vidoc/ 里：卸载要删整个家目录，确认前写明连它们一起删。"""
     put_key(vidoc_home / workspace.KEYS)
+    (vidoc_home / workspace.CONFIG).write_text('[speech]\nengine = "doubao"\n', encoding="utf-8")
     assert main(["uninstall"]) == 1
-    assert str(vidoc_home / workspace.KEYS) in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert str(vidoc_home / workspace.KEYS) in out and str(vidoc_home / workspace.CONFIG) in out
     installer.uninstall(vidoc_home)
     assert not vidoc_home.exists()
 

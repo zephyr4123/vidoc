@@ -258,7 +258,7 @@ def put_key(
 ) -> Path:
     """在 keys 目录里放一份豆包语音的密钥文件。"""
     keys.mkdir(parents=True, exist_ok=True)
-    path = keys / doubao.KEY_FILE
+    path = keys / "doubao.env"
     path.write_text(text, encoding="utf-8")
     path.chmod(mode)
     return path

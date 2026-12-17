@@ -83,8 +83,9 @@ def test_guide_names_the_engines_and_languages_the_command_takes() -> None:
     """SKILL 写的引擎、密钥文件、语言例子，和命令认的一致：改了引擎或密钥位置，这里先报错。"""
     for engine in speech_step.ENGINES:
         assert engine in GUIDE
-    assert f"`~/.vidoc/{workspace.KEYS}/{doubao.KEY_FILE}`" in GUIDE
-    assert f"`{doubao.KEY_NAME}=…`" in GUIDE
+    assert doubao.KEY is not None
+    assert f"`~/.vidoc/{workspace.KEYS}/doubao.env`" in GUIDE
+    assert f"`{doubao.KEY.variable}=…`" in GUIDE
     for engine, code in re.findall(r"(?:--engine ([a-z]+) )?--language ([a-z]+)", GUIDE):
         speech_step.check(Ask(engine=engine or speech_step.DEFAULT_ENGINE, language=code))
 

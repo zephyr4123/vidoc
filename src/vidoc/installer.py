@@ -28,7 +28,8 @@ MARK_END = "# <<< vidoc <<<"
 # 家目录里 vidoc 自己会建的东西，加上 Finder 打开过目录会留下的元数据；
 # 卸载前核对，多出别的就不删，防止 VIDOC_HOME 指错地方时误删
 OWNED = {
-    "bin", "env", workspace.VIDEOS, workspace.SKILL, workspace.MODELS, workspace.KEYS,
+    "bin", "env", workspace.VIDEOS, workspace.SKILL, workspace.MODELS, workspace.CONFIG,
+    workspace.KEYS,
     SOURCE_FILE, LINKS_FILE, ".DS_Store",
 }  # fmt: skip
 
