@@ -365,32 +365,24 @@ def test_settings_written_wrong_stop_before_any_work(
     assert not (vidoc_home / "videos").exists()
 
 
-def test_the_old_audio_speech_still_works_and_says_where_it_went(
+def test_the_old_audio_speech_is_gone(
     plain_mp4: Path,
     vidoc_home: Path,
     fake_whisper: FakeWhisper,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """旧写法留一个周期：audio --speech 先转写、再看声音，提醒转写拆到了 vidoc speech。"""
-    assert main(["audio", str(plain_mp4), "0:01..0:02", "--speech", "--language", "ko"]) == 0
-    out = capsys.readouterr().out
-    assert out.count("用时 ") == 1
-    assert "提醒：转写拆成了 vidoc speech，audio --speech 以后去掉" in out
-    work = only_video(vidoc_home)
-    assert (work / "speech" / "whisper-ko-r00001000-00002000.md").exists()
-    assert (work / "audio" / "r00001000-00002000.md").exists()
-    assert main(["audio", str(plain_mp4), "--speech"]) == 0
-    assert "hello" in (work / "audio" / "m0000.md").read_text(encoding="utf-8")
-
-
-def test_the_old_audio_speech_checks_the_grid_before_transcribing(
-    plain_mp4: Path, vidoc_home: Path, fake_whisper: FakeWhisper
-) -> None:
-    """旧写法：拍网格写错了、或没写要放大的一段，转写之前就停下，什么都没识别、没建目录。"""
-    assert main(["audio", str(plain_mp4), "--speech", "--grid", "120@0:00"]) == 2
-    assert main(["audio", str(plain_mp4), "0:01..0:02", "--speech", "--grid", "快"]) == 2
+    """旧写法 audio --speech 弃用过一个版本后去掉：转写只有 vidoc speech 一个入口。audio 不认
+    --speech、--engine、--language，按不认识的参数停下，什么都不识别、不建目录。"""
+    with pytest.raises(SystemExit) as stop:
+        main(["audio", "--help"])
+    assert stop.value.code == 0
+    assert "--speech" not in (shown := capsys.readouterr().out) and "--engine" not in shown
+    for extra in (["--speech"], ["--engine", "whisper"], ["--language", "ko"]):
+        with pytest.raises(SystemExit) as stop:
+            main(["audio", str(plain_mp4), *extra])
+        assert stop.value.code == 2
     assert fake_whisper.recognized == 0
-    assert not (vidoc_home / "videos").exists()
+    assert not vidoc_home.exists(), "写法不对，什么都没做"
 
 
 def test_the_same_span_written_twice_is_heard_once(
@@ -522,15 +514,6 @@ def test_a_transcript_record_from_an_older_vidoc_does_not_stop_the_charts(
         "\n- 转写：留下的记录是旧版 vidoc 的格式，读不了；vidoc speech 再跑一次时按新版重写"
         in readme
     )
-
-
-def test_engine_and_language_on_audio_point_to_vidoc_speech(
-    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    for extra in (["--engine", "doubao"], ["--language", "ko"]):
-        assert main(["audio", str(plain_mp4), *extra]) == 2
-        assert "vidoc speech" in capsys.readouterr().err
-    assert not vidoc_home.exists(), "写法不对，什么都没做"
 
 
 def test_the_old_transcript_under_audio_is_cleared_when_the_charts_are_redrawn(

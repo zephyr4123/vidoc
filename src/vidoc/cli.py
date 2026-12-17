@@ -118,9 +118,6 @@ def main(argv: list[str] | None = None) -> int:
         help="在放大的每一段上标出你选定的拍网格：表里多一列\"拍\"、图上画拍线；写法和节拍候选"
         "打印的 BPM、第 0 拍一样，如 112.81@0:00.401",
     )  # fmt: skip
-    # 转写拆成了 vidoc speech；旧写法留一个周期，不列在帮助里
-    au.add_argument("--speech", action="store_true", help=argparse.SUPPRESS)
-    _speech_options(au, shown=False)
     sp = command(
         "speech",
         help="转写人声：时间对齐的句子，一句一行；声音图表里叠的是整片的转写",
@@ -130,7 +127,18 @@ def main(argv: list[str] | None = None) -> int:
         "spans", nargs="*", metavar="起..止",
         help="只转写这几段，各自从写的那一刻开始听，如 1:29..1:54；可以写多个；不写是整片",
     )  # fmt: skip
-    _speech_options(sp, shown=True)
+    sp.add_argument(
+        "--engine", choices=pipeline.SPEECH_ENGINES,
+        help="用哪个引擎；不写用 ~/.vidoc/config.toml 里 [speech] 的 engine，没设是 "
+        f"{pipeline.DEFAULT_SPEECH_ENGINE}。whisper 在本机离线识别，第一次用时下载约 488 MB 的"
+        "模型；doubao 把要听的音频传到豆包语音（火山引擎）识别，按时长计费，密钥放在 "
+        "~/.vidoc/keys/doubao.env",
+    )  # fmt: skip
+    sp.add_argument(
+        "--language", metavar="代码",
+        help="按什么语言听，ISO 639 代码，如 zh、en、ko、ja；不写用 config.toml 里 [speech] "
+        "的 language，没设由引擎自己定：whisper 听开头 30 秒认一种，doubao 按中英文和几种方言听",
+    )  # fmt: skip
     command("list", help="列出处理过的视频：原视频、时长、已有的、占用、地图在哪")
     rm = command("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
     rm.add_argument("names", nargs="+", metavar="NAME")
@@ -162,12 +170,7 @@ def main(argv: list[str] | None = None) -> int:
                 ask = _speech_ask(root, args.engine, args.language)
                 return _speech(root, args.video, args.spans, ask)
             case "audio":
-                legacy = None
-                if args.speech:  # 旧写法：先转写，再看声音
-                    legacy = _speech_ask(root, args.engine, args.language)
-                elif args.engine is not None or args.language is not None:
-                    raise _Stop(2, "--engine、--language 是转写用的：vidoc speech")
-                return _audio(root, args.video, args.spans, args.grid, legacy)
+                return _audio(root, args.video, args.spans, args.grid)
             case "list":
                 return _list(root)
             case "rm":
@@ -295,23 +298,6 @@ def _taken(texts: list[str], specs: list[Spec], sheet: bool, taken: list[pipelin
         print(f"{' '.join(texts[i] for i in t.specs)} → {desc}  {t.file}")
 
 
-def _speech_options(parser: argparse.ArgumentParser, *, shown: bool) -> None:
-    """转写的引擎和语言。shown：列在帮助里（audio 上的旧写法不列）。"""
-    parser.add_argument(
-        "--engine", choices=pipeline.SPEECH_ENGINES,
-        help="用哪个引擎；不写用 ~/.vidoc/config.toml 里 [speech] 的 engine，没设是 "
-        f"{pipeline.DEFAULT_SPEECH_ENGINE}。whisper 在本机离线识别，第一次用时下载约 488 MB 的"
-        "模型；doubao 把要听的音频传到豆包语音（火山引擎）识别，按时长计费，密钥放在 "
-        "~/.vidoc/keys/doubao.env" if shown else argparse.SUPPRESS,
-    )  # fmt: skip
-    parser.add_argument(
-        "--language", metavar="代码",
-        help="按什么语言听，ISO 639 代码，如 zh、en、ko、ja；不写用 config.toml 里 [speech] "
-        "的 language，没设由引擎自己定：whisper 听开头 30 秒认一种，doubao 按中英文和几种方言听"
-        if shown else argparse.SUPPRESS,
-    )  # fmt: skip
-
-
 def _speech_ask(root: Path, engine: str | None, language: str | None) -> Ask:
     """用哪个引擎、按什么语言听：命令里写了的为准，没写的用设置层的默认值，再没有就是内置的引擎、
     由引擎自己认语言。引擎认不认这个语言，动手之前核对。"""
@@ -372,15 +358,8 @@ def _transcribe(root: Path, o: _Opened, texts: list[str], spans: list[Span], ask
         o.reminders.append(f"已把要听的音频传到{cloud}识别")
 
 
-def _audio(
-    root: Path,
-    video: Path,
-    texts: list[str],
-    grid_text: str | None,
-    legacy: Ask | None,
-) -> int:
-    """legacy：旧写法 audio --speech，先转写写了的几段（没写就是整片），再看声音。"""
-    # 写法先全部核对：写错了不必先处理一遍视频，也不必先转写
+def _audio(root: Path, video: Path, texts: list[str], grid_text: str | None) -> int:
+    # 写法先全部核对：写错了不必先处理一遍视频
     spans = [parse_span(text) for text in texts]
     grid = parse_grid(grid_text) if grid_text is not None else None
     if grid is not None and not spans:
@@ -393,9 +372,6 @@ def _audio(
         if not o.source.has_audio:
             print(f"这个视频没有音轨：{o.video}")
             return 0
-        if legacy is not None:
-            _transcribe(root, o, texts, spans, legacy)
-            o.reminders.append("转写拆成了 vidoc speech，audio --speech 以后去掉")
         _listened(o, spans, grid, texts, pipeline.listen(o.video, o.fp, o.workdir))
     return 0
 
