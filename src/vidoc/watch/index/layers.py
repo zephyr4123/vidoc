@@ -129,16 +129,16 @@ def listed(have: Have) -> list[str]:
     if b := have.browsed:
         lines.append(
             f"- 逐秒浏览：主线图 {b.mains} 张、补充图 {b.extras} 张（`main/`、`extra/`，"
-            f"预算 {b.budget}，{_mb(b.size)}），逐秒的表在最后"
+            f"预算 {b.budget}，{megabytes(b.size)}），逐秒的表在最后"
         )
     if c := have.charts:
         zoomed = f"；放大过 {c.zooms} 段（`audio/r…`）" if c.zooms else ""
         lines.append(
             f"- 声音图表：每分钟一张图和一张逐秒表，共 {c.minutes} 分钟（`{c.first}` 起，"
-            f"{_mb(c.size)}）{zoomed}"
+            f"{megabytes(c.size)}）{zoomed}"
         )
     if have.track is not None:
-        lines.append(f"- 音轨：`audio/track.wav`，声音图表和转写都从它来，{_mb(have.track)}")
+        lines.append(f"- 音轨：`audio/track.wav`，声音图表和转写都从它来，{megabytes(have.track)}")
     if have.transcripts:
         lines.append("- 转写：" + "；".join(_said(s) for s in have.transcripts))
     # 声音图表叠的那一份：有图表才说；旧版留下、没有单独全文的，只有这一行提到它
@@ -149,7 +149,7 @@ def listed(have: Have) -> list[str]:
             else f"- 声音图表叠的转写：整片，{_said(o)}；旧版留下的，没有单独的全文"
         )
     if have.details:
-        lines.append(f"- 细节：`detail/` 里 {have.details} 张，{_mb(have.detail_size)}")
+        lines.append(f"- 细节：`detail/` 里 {have.details} 张，{megabytes(have.detail_size)}")
     lines += [
         f"- {layer.name}：留下的记录是旧版 vidoc 的格式，读不了；"
         f"{layer.command} 再跑一次时按新版重写"
@@ -240,5 +240,6 @@ def _said(s: Said) -> str:
     return f"`{s.file}`（{facts}）" if s.file else facts
 
 
-def _mb(size: int) -> str:
+def megabytes(size: int) -> str:
+    """字节数写成 MB，十进制：和码率同一个口径（1 MB = 1,000,000 字节），地图、命令输出都用它。"""
     return f"{size / 1_000_000:.1f} MB"

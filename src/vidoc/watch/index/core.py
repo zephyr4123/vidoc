@@ -185,7 +185,7 @@ def facts(video: Video) -> list[str]:
     return [
         overview,
         # 大小和码率同一个十进制口径，拿这一行的数验算对得上
-        f"文件：{video.container} · {video.size_bytes / 1_000_000:.1f} MB"
+        f"文件：{video.container} · {layers.megabytes(video.size_bytes)}"
         f" · 平均 {_bits(video.size_bytes * 8_000 // video.duration_ms)}",
         *([f"画面：{_picture(shape.picture)}"] if shape else []),
         _tracks(video.tracks, video.used),

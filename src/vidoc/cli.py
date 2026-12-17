@@ -44,6 +44,7 @@ from vidoc.watch.detail.core import (
 )
 from vidoc.watch.index import contract as index_contract
 from vidoc.watch.index import core as index_core
+from vidoc.watch.index.layers import megabytes
 from vidoc.watch.replay import contract as replay_contract
 
 
@@ -447,7 +448,7 @@ def _audio_file(source: probe_contract.Source) -> str:
     写法；大小和码率同一个十进制口径。"""
     used = next(a for a in source.audio if a.index == source.sound_index)
     track = index_core.track_text(index_core.Track(**used.model_dump(exclude={"index"})))
-    text = f"{source.container} · {track} · {source.size_bytes / 1_000_000:.1f} MB"
+    text = f"{source.container} · {track} · {megabytes(source.size_bytes)}"
     if len(source.audio) > 1:
         text += f"（共 {len(source.audio)} 条音轨，用第 {source.audio.index(used) + 1} 条）"
     return f"原文件：{text}"
@@ -525,7 +526,8 @@ def _list(root: Path) -> int:
     if not sized:
         print(f"还没有处理过视频（{root / workspace.VIDEOS} 下没有产物）")
         return 0
-    print(f"{root / workspace.VIDEOS}：{len(sized)} 个视频，共占 {_mb(sum(s for _, s in sized))}")
+    total = megabytes(sum(s for _, s in sized))
+    print(f"{root / workspace.VIDEOS}：{len(sized)} 个视频，共占 {total}")
     for d, size in sized:
         print()
         print(d.name)
@@ -539,13 +541,17 @@ def _describe(video_dir: Path, size: int) -> list[str]:
     能怎么删。"""
     redo = f"删掉重跑：vidoc rm {video_dir.name}"
     if not (video_dir / probe_contract.FILE).exists():
-        return [f"没有 {probe_contract.FILE}（取材没做完）；{redo}", f"占用 {_mb(size)}"]
+        return [f"没有 {probe_contract.FILE}（取材没做完）；{redo}", f"占用 {megabytes(size)}"]
     try:
         where, facts = pipeline.listing(video_dir)
     except contract_io.ContractError as e:
         return [f"{e}", redo]
     readme = video_dir / index_contract.FILE
-    return [where, f"{facts} · 占用 {_mb(size)}", *([f"地图：{readme}"] if readme.exists() else [])]
+    return [
+        where,
+        f"{facts} · 占用 {megabytes(size)}",
+        *([f"地图：{readme}"] if readme.exists() else []),
+    ]
 
 
 def _rm(root: Path, names: list[str]) -> int:
@@ -566,7 +572,7 @@ def _clean(root: Path, yes: bool) -> int:
     if not sized:
         print("没有可删的产物")
         return 0
-    total = _mb(sum(s for _, s in sized))
+    total = megabytes(sum(s for _, s in sized))
     if not yes:
         print(f"会删掉 {len(sized)} 个视频的产物，共 {total}（原视频不动）：")
         for d, _ in sized:
@@ -636,7 +642,7 @@ def _skill(root: Path, skills_dir: Path | None) -> int:
 def _uninstall(root: Path, yes: bool) -> int:
     if not yes:
         dirs = workspace.video_dirs(root)
-        stored = _mb(sum(workspace.size(d) for d in dirs))
+        stored = megabytes(sum(workspace.size(d) for d in dirs))
         print(f"会删掉整个 {root}：程序、依赖，以及 {len(dirs)} 个视频的产物（{stored}）；")
         for link in installer.live_links(root):
             print(f"会删掉 vidoc skill 建的软链：{link}")
@@ -657,10 +663,6 @@ def _uninstall(root: Path, yes: bool) -> int:
         print(f"已删掉软链：{link}")
     print(f"已卸载：删掉了 {root}，并去掉了 shell 配置里的 PATH")
     return 0
-
-
-def _mb(size: int) -> str:
-    return f"{size / (1 << 20):.1f} MB"
 
 
 if __name__ == "__main__":
