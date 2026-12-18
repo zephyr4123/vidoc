@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo.svg" alt="vidoc" width="240">
+  </picture>
+</p>
+
 # vidoc
 
 给 Claude Code、Codex 等 AI agent 一组看本地视频和音频的命令，不靠视频多模态模型：基本信息、取原画面、按秒排好的拼图、声音图表、转写，按问题组合；每一格都标着时间，看不清的能回到原画面。速度、成本、准确度上的效果，以后用公平的 benchmark 测过再说。
