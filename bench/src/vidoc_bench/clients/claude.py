@@ -24,6 +24,7 @@ from vidoc_bench.record import (
     as_dict,
     as_dicts,
     clip,
+    content_parts,
     count,
     stdout_events,
 )
@@ -33,12 +34,14 @@ EFFORT = "xhigh"
 CONFIG_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 KEYCHAINS = Path.home() / "Library" / "Keychains"
 SUBAGENT_TOOLS = {"Agent", "Task"}
+# 开跑时用户配置目录里有哪些 skill：核对有没有漏进来，重读时按当时的名单
+HOST_SKILLS = "host-user-skills.json"
 
 
 class Claude:
     name = "claude"
-    # 配置目录沿用本机的，不在这次的 HOME 里
-    state: tuple[str, ...] = ("home/Library/Keychains",)
+    # 配置目录沿用本机的，不在这次的 HOME 里；cc-socks 是 Claude Code 在 /tmp 放消息 socket 的地方
+    state: tuple[str, ...] = ("home/Library/Keychains", "shared-tmp/cc-socks")
     warm: tuple[str, ...] = ()
 
     def preflight(self) -> None:
@@ -47,6 +50,7 @@ class Claude:
             raise RuntimeError(f"Claude Code 在 {CONFIG_DIR} 下没登录，先在本机登录")
 
     def prepare(self, run: RunDir, arm: Arm) -> None:
+        (run.raw / HOST_SKILLS).write_text(json.dumps(user_skills(), ensure_ascii=False))
         (run.home / "Library").mkdir(mode=0o700)
         (run.home / "Library" / "Keychains").symlink_to(KEYCHAINS)
         skill = arm.skill(run)
@@ -93,26 +97,30 @@ class Claude:
 
     def parse(self, run: RunDir, arm: Arm) -> Trajectory:
         traj = Trajectory()
-        calls: dict[str, Step] = {}
-        for t, ev in stdout_events(run.raw):
+        calls: dict[str, tuple[Step, dict[str, object]]] = {}
+        per_message: dict[str, dict[str, object]] = {}  # 没有 result 事件时兜底用
+        final = False
+        for t, ev in stdout_events(run.stdout, run.times):
             kind = ev.get("type")
             if kind == "system" and ev.get("subtype") == "init":
                 traj.model = str(ev.get("model", ""))
                 traj.loaded = _loaded(ev)
             elif kind == "assistant":
                 msg = as_dict(ev.get("message"))
+                per_message[str(msg.get("id"))] = as_dict(msg.get("usage"))
                 if ev.get("parent_tool_use_id"):
                     traj.problems.append("有子 agent 的输出")
                 for block in as_dicts(msg.get("content")):
                     btype = block.get("type")
                     if btype == "tool_use":
+                        given = as_dict(block.get("input"))
                         step = Step(
                             t,
                             "tool",
                             str(block.get("name")),
-                            clip(json.dumps(block.get("input"), ensure_ascii=False)),
+                            clip(json.dumps(given, ensure_ascii=False)),
                         )
-                        calls[str(block.get("id"))] = step
+                        calls[str(block.get("id"))] = (step, given)
                         traj.steps.append(step)
                         if block.get("name") in SUBAGENT_TOOLS:
                             traj.problems.append("派了子 agent")
@@ -126,19 +134,26 @@ class Claude:
                 for block in as_dicts(as_dict(ev.get("message")).get("content")):
                     if block.get("type") != "tool_result":
                         continue
-                    called = calls.get(str(block.get("tool_use_id")))
-                    if called is None:
+                    found = calls.get(str(block.get("tool_use_id")))
+                    if found is None:
                         continue
+                    called, given = found
+                    called.t = t  # 和另三家一样记做完的时刻
                     called.error = bool(block.get("is_error"))
-                    texts, images = _result_parts(block.get("content"))
-                    called.output = clip(" ".join(texts))
-                    if images:
-                        source = as_dict(json.loads(_input_json(called)) if called.input else {})
-                        called.images = [str(source.get("file_path", "内联图片"))] * images
+                    text, images = content_parts(block.get("content"))
+                    called.output = clip(text)
+                    called.images = [str(given.get("file_path", ""))] * images
             elif kind == "result":
+                final = True
                 traj.answer = str(ev.get("result", ""))
                 traj.usage = _usage(as_dict(ev.get("modelUsage")))
-        traj.problems += _check(traj.loaded, arm.skill(run) is not None)
+                if ev.get("is_error") or ev.get("subtype") != "success":
+                    traj.problems.append(
+                        f"Claude Code 结束状态 {ev.get('subtype')}（{ev.get('terminal_reason')}）"
+                    )
+        if not final:
+            traj.usage = _usage_from_messages(per_message)
+        traj.problems += _check(traj.loaded, arm.skill(run) is not None, _host_skills(run))
         return traj
 
 
@@ -186,7 +201,15 @@ def _loaded(init: dict[str, object]) -> dict[str, list[str]]:
     }
 
 
-def _check(loaded: dict[str, list[str]], with_vidoc: bool) -> list[str]:
+def _host_skills(run: RunDir) -> list[str]:
+    """开跑时记下的用户 skill 名单；早先的结果没记，退回读本机现在的。"""
+    path = run.raw / HOST_SKILLS
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else user_skills()
+
+
+def _check(loaded: dict[str, list[str]], with_vidoc: bool, host_skills: list[str]) -> list[str]:
+    """Claude 独有的核对：用户配置目录里的东西有没有关干净。
+    vidoc skill 在不在由 runner 统一核对。"""
     problems = []
     if not loaded:
         return ["没读到 init 事件，核对不了加载了什么"]
@@ -196,42 +219,32 @@ def _check(loaded: dict[str, list[str]], with_vidoc: bool) -> list[str]:
     if extra:
         problems.append(f"加载了不是自带的插件：{extra}")
     offered = set(loaded.get("skills", [])) | set(loaded.get("slash_commands", []))
-    mine = set(user_skills())
-    leaked = sorted((offered & mine) - ({"vidoc"} if with_vidoc else set()))
+    leaked = sorted((offered & set(host_skills)) - ({"vidoc"} if with_vidoc else set()))
     if leaked:
         problems.append(f"用户的 skill 没关掉：{leaked}")
-    if with_vidoc and "vidoc" not in offered:
-        problems.append("装 vidoc 的组里没有 vidoc skill")
     return problems
 
 
 def _usage(model_usage: dict[str, object]) -> Usage:
-    u = Usage(note="实时输出里没有单列 thinking token，含在 output 里")
+    u = Usage(note="reasoning 是 thinkingTokens，按 Anthropic 的口径含在 output 里")
+    u.reasoning = 0
     for per_model in model_usage.values():
         m = as_dict(per_model)
         u.input += count(m.get("inputTokens"))
         u.output += count(m.get("outputTokens"))
         u.cache_read += count(m.get("cacheReadInputTokens"))
         u.cache_write += count(m.get("cacheCreationInputTokens"))
+        u.reasoning += count(m.get("thinkingTokens"))
     return u
 
 
-def _result_parts(content: object) -> tuple[list[str], int]:
-    if isinstance(content, str):
-        return [content], 0
-    texts, images = [], 0
-    for item in as_dicts(content):
-        if item.get("type") == "image":
-            images += 1
-        elif item.get("type") == "text":
-            texts.append(str(item.get("text", "")))
-    return texts, images
-
-
-def _input_json(step: Step) -> str:
-    """step.input 可能被截断过；截断的读不出路径就返回空对象。"""
-    try:
-        json.loads(step.input)
-        return step.input
-    except json.JSONDecodeError:
-        return "{}"
+def _usage_from_messages(per_message: dict[str, dict[str, object]]) -> Usage:
+    """没有 result 事件（超时被结束、崩溃）：按每条消息最后一次报的用量累加。
+    输入和缓存是准的；output 是流式中途的快照，偏少，推理不单列。"""
+    u = Usage(note="没有 result 事件：按每条消息累加，output 偏少，推理不单列")
+    for m in per_message.values():
+        u.input += count(m.get("input_tokens"))
+        u.output += count(m.get("output_tokens"))
+        u.cache_read += count(m.get("cache_read_input_tokens"))
+        u.cache_write += count(m.get("cache_creation_input_tokens"))
+    return u

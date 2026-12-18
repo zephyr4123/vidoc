@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from vidoc_bench.env import toolbox
+from vidoc_bench.env.layout import CACHE
 
 # 四家同一句：子 agent 的用量和轨迹各家记法不同、有的记不全，统一要求不派
 NO_SUBAGENT = "不要派任何子 agent（subagent），所有工作由你自己完成。"
@@ -13,15 +14,12 @@ NO_SUBAGENT = "不要派任何子 agent（subagent），所有工作由你自己
 @dataclass(frozen=True)
 class Task:
     name: str
-    video: Path  # 原视频；每次运行拷一份进工作目录
+    video: Path  # 原视频；每次运行克隆一份进工作目录
     filename: str  # 工作目录里的文件名，中性，不带来源和答案
     question: str
 
     def prompt(self) -> str:
         return f"{self.question}\n\n视频文件：当前目录下的 {self.filename}\n\n{NO_SUBAGENT}"
-
-
-CACHE = Path(__file__).resolve().parents[2] / ".cache"
 
 
 def smoke() -> Task:

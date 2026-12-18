@@ -3,6 +3,8 @@
 型号和档位待定，冒烟先用 Seed 2.2 Turbo。
 
 --agent-dir 指到这次的 HOME 里；pi 装在评测目录的 node_modules（不装进全局）。
+pi 把自己包目录里的文档路径写进系统提示，评测目录的路径带 vidoc、通向别的运行的结果：
+包目录克隆一份到中性路径（TOOLS_ROOT），用 PI_PACKAGE_DIR 指过去。
 模型经火山方舟的 OpenAI 兼容接口接入，models.json 里只写 $ARK_API_KEY 的引用，
 key 启动时从 ~/.config/ark.env 读进环境变量，不进命令行参数、不落盘。
 """
@@ -12,8 +14,9 @@ import re
 from pathlib import Path
 
 from vidoc_bench.clients.base import Launch
+from vidoc_bench.env import files
 from vidoc_bench.env.arm import Arm
-from vidoc_bench.env.layout import RunDir
+from vidoc_bench.env.layout import BENCH, TOOLS_ROOT, RunDir
 from vidoc_bench.record import (
     Step,
     Trajectory,
@@ -21,6 +24,7 @@ from vidoc_bench.record import (
     as_dict,
     as_dicts,
     clip,
+    content_parts,
     count,
     stdout_events,
 )
@@ -30,7 +34,8 @@ PROVIDER = "ark"
 BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
 KEY_FILE = Path.home() / ".config" / "ark.env"
 KEY_NAME = "ARK_API_KEY"
-PI = Path(__file__).resolve().parents[3] / "node_modules" / ".bin" / "pi"
+PI = BENCH / "node_modules" / ".bin" / "pi"
+PACKAGE = BENCH / "node_modules" / "@earendil-works" / "pi-coding-agent"
 
 
 class Pi:
@@ -75,17 +80,17 @@ class Pi:
             f"{PROVIDER}/{MODEL}",
             prompt,
         ]
-        return Launch(argv=argv, env={KEY_NAME: _key()})
+        return Launch(argv=argv, env={KEY_NAME: _key(), "PI_PACKAGE_DIR": str(_neutral_package())})
 
     def cleanup(self, run: RunDir) -> None:
         pass  # key 只在环境变量里，磁盘上没有要拆的
 
     def parse(self, run: RunDir, arm: Arm) -> Trajectory:
         traj = Trajectory(model=MODEL)
-        args: dict[str, str] = {}
+        args: dict[str, dict[str, object]] = {}
         u = Usage(note="reasoning 是 pi 报的 reasoning，含在 output 里")
         u.reasoning = 0
-        for t, ev in stdout_events(run.raw):
+        for t, ev in stdout_events(run.stdout, run.times):
             kind = ev.get("type")
             if kind == "message_end":
                 msg = as_dict(ev.get("message"))
@@ -109,33 +114,38 @@ class Pi:
                             Step(t, "thinking", output=clip(str(block.get("thinking"))))
                         )
             elif kind == "tool_execution_start":
-                args[str(ev.get("toolCallId"))] = json.dumps(ev.get("args"), ensure_ascii=False)
+                args[str(ev.get("toolCallId"))] = as_dict(ev.get("args"))
             elif kind == "tool_execution_end":
-                content = as_dicts(as_dict(ev.get("result")).get("content"))
-                texts = " ".join(str(c.get("text", "")) for c in content if c.get("type") == "text")
-                images = sum(1 for c in content if c.get("type") == "image")
-                given = args.get(str(ev.get("toolCallId")), "")
-                path = str(as_dict(json.loads(given) if given else {}).get("path", "内联图片"))
+                text, images = content_parts(as_dict(ev.get("result")).get("content"))
+                given = args.get(str(ev.get("toolCallId")), {})
+                path = given.get("path")
+                # 模型给的路径相对工作目录
+                seen = str(run.work / path) if isinstance(path, str) and path else ""
                 traj.steps.append(
                     Step(
                         t,
                         "tool",
                         str(ev.get("toolName")),
-                        clip(given),
-                        clip(texts),
-                        [path] * images,
+                        clip(json.dumps(given, ensure_ascii=False)),
+                        clip(text),
+                        [seen] * images,
                         error=bool(ev.get("isError")),
                     )
                 )
             elif kind == "agent_end" and ev.get("willRetry"):
                 traj.problems.append("pi 结束时说还要重试")
         traj.usage = u
-        with_vidoc = arm.skill(run) is not None
-        if with_vidoc and "vidoc" not in traj.loaded.get("skills", []):
-            traj.problems.append("装 vidoc 的组里没有 vidoc skill")
-        if not with_vidoc and "vidoc" in traj.loaded.get("skills", []):
-            traj.problems.append("不装 vidoc 的组里出现了 vidoc skill")
         return traj
+
+
+def _neutral_package() -> Path:
+    """pi 的包目录在中性路径下的克隆（APFS 克隆不占空间）；按版本分目录，升级 pi 后自动换新。"""
+    version = json.loads((PACKAGE / "package.json").read_text(encoding="utf-8"))["version"]
+    dest = TOOLS_ROOT / f"pi-coding-agent-{version}"
+    if not dest.exists():
+        TOOLS_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+        files.clone(PACKAGE, dest)
+    return dest
 
 
 def _skills(system: dict[str, object]) -> list[str]:

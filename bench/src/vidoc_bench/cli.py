@@ -9,10 +9,8 @@ from pathlib import Path
 from vidoc_bench import runner
 from vidoc_bench.clients import CLIENTS
 from vidoc_bench.env.arm import ARMS
-from vidoc_bench.env.layout import RUNS_ROOT, RunDir
+from vidoc_bench.env.layout import RESULTS_ROOT, RUNS_ROOT, RunDir
 from vidoc_bench.task import TASKS
-
-RESULTS_ROOT = Path(__file__).resolve().parents[2] / "results"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -31,7 +29,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--arm", choices=sorted(ARMS), required=True)
     p.add_argument("--timeout", type=int, default=600, help="秒，超时算没答出来")
     p.add_argument("--runs-root", type=Path, default=RUNS_ROOT)
-    p.add_argument("--results-root", type=Path, default=RESULTS_ROOT)
+    p.add_argument(
+        "--results-root",
+        type=Path,
+        default=RESULTS_ROOT,
+        help="归档到 <这里>/<题目>/<家>-<组>-<编号>/；一轮一个目录时指到 results/<轮次>",
+    )
 
     r = sub.add_parser("reparse", help="对着归档的原始记录重读，重写统一格式和汇总")
     r.add_argument("result", type=Path)
@@ -53,9 +56,9 @@ def main(argv: list[str] | None = None) -> int:
         print(dest)
         return 0
     run = RunDir(args.result)
-    summary = json.loads((run.raw / runner.SUMMARY).read_text(encoding="utf-8"))
-    runner.summarize(CLIENTS[summary["client"]], ARMS[summary["arm"]], run, summary)
-    print(run.raw / runner.SUMMARY)
+    facts = json.loads(run.facts.read_text(encoding="utf-8"))
+    runner.summarize(CLIENTS[facts["client"]], ARMS[facts["arm"]], run)
+    print(run.summary)
     return 0
 
 

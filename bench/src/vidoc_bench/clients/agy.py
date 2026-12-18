@@ -1,8 +1,10 @@
 """c 组：Antigravity CLI（agy）+ Gemini 4 Neon，xhigh。
 
-HOME 指到这次运行里，本机的全局规则、skill、插件、记忆都读不到；登录把令牌文件软链过来（agy 认
-~/.gemini/antigravity-cli/ 下的令牌文件，不看钥匙串）。agy 写令牌时会把软链换成自己的文件，本机那份
-不动；收尾时这份令牌删掉，不跟着结果归档。
+HOME 指到这次运行里，本机的全局规则、skill、插件、记忆都读不到。
+登录：agy 先读钥匙串里的令牌（日志 ChainedAuth: authenticated via keyring）。那份令牌一小时过期，
+过期了每次运行都要刷新，写回钥匙串又卡满 5 秒超时，退回写 HOME 下的令牌文件。所以客户端启动要
+多花几秒到十几秒，耗时以第一条事件（init，登录之后才发）为起点就不受影响。令牌文件也软链过来
+作后备；agy 写令牌时会把软链换成自己的文件，本机那份不动；收尾时删掉，不跟着结果归档。
 vidoc 的 skill 在 ~/.gemini/config/skills.json 里登记：软链进 ~/.gemini/config/skills/ 的 skill
 只有描述生效、读不到正文（架构文档 1.2）。
 """
@@ -30,6 +32,7 @@ class Agy:
     warm: tuple[str, ...] = ()
 
     def preflight(self) -> None:
+        _binary()
         if not (Path.home() / TOKEN).exists():
             raise RuntimeError(f"本机没有 ~/{TOKEN}，agy 没登录")
 
@@ -45,11 +48,8 @@ class Agy:
             (config / "skills.json").write_text(json.dumps(entries))
 
     def launch(self, run: RunDir, arm: Arm, prompt: str) -> Launch:
-        agy = shutil.which("agy")
-        if agy is None:
-            raise RuntimeError("本机找不到 agy")
         argv = [
-            agy,
+            _binary(),
             "-p",
             prompt,
             "--output-format",
@@ -68,7 +68,10 @@ class Agy:
     def parse(self, run: RunDir, arm: Arm) -> Trajectory:
         traj = Trajectory()
         texts: dict[int, list[str]] = {}
-        for t, ev in stdout_events(run.raw):
+        per_step = Usage()  # 没有 result 事件时兜底：每步做完时报的用量
+        per_step.reasoning = 0
+        final = False
+        for t, ev in stdout_events(run.stdout, run.times):
             kind = ev.get("event")
             if kind == "init":
                 init = as_dict(ev.get("init"))
@@ -76,24 +79,39 @@ class Agy:
                 tools = init.get("tools")
                 traj.loaded = {"tools": sorted(map(str, tools)) if isinstance(tools, list) else []}
             elif kind == "step_update":
-                _step(traj, t, as_dict(ev.get("step_update")), texts)
+                su = as_dict(ev.get("step_update"))
+                _step(traj, t, su, texts)
+                if su.get("state") == "DONE":
+                    _add(per_step, as_dict(su.get("usage")))
             elif kind == "result":
+                final = True
                 result = as_dict(ev.get("result"))
                 traj.answer = str(result.get("response", ""))
                 if result.get("status") != "SUCCESS":
                     traj.problems.append(f"agy 结束状态 {result.get('status')}")
-                u = as_dict(result.get("usage"))
-                traj.usage = Usage(
-                    input=count(u.get("input_tokens")),
-                    cache_read=count(u.get("cache_read_tokens")),
-                    output=count(u.get("output_tokens")),
-                    reasoning=count(u.get("thinking_tokens")),
-                    note="reasoning 是 thinking_tokens，含在 output 里（total = input + output）；"
-                    "不报缓存写入",
-                )
-        if not traj.answer:
-            traj.problems.append("没有 result 事件，没拿到最终回答")
+                traj.usage = Usage(reasoning=0)
+                _add(traj.usage, as_dict(result.get("usage")))
+        if not final:
+            traj.usage = per_step
+            traj.usage.note = "；".join(
+                filter(None, ("没有 result 事件，按每步报的用量累加", per_step.note))
+            )
         return traj
+
+
+def _binary() -> str:
+    agy = shutil.which("agy")
+    if agy is None:
+        raise RuntimeError("本机找不到 agy")
+    return agy
+
+
+def _add(u: Usage, usage: dict[str, object]) -> None:
+    u.input += count(usage.get("input_tokens"))
+    u.cache_read += count(usage.get("cache_read_tokens"))
+    u.output += count(usage.get("output_tokens"))
+    u.reasoning = (u.reasoning or 0) + count(usage.get("thinking_tokens"))
+    u.note = "reasoning 是 thinking_tokens，含在 output 里（total = input + output）；不报缓存写入"
 
 
 def _step(

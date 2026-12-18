@@ -11,14 +11,13 @@
 
 import logging
 import shutil
-import subprocess
-from pathlib import Path
 
-from vidoc_bench.env.layout import RunDir
+from vidoc_bench.env import files
+from vidoc_bench.env.layout import CACHE, RunDir
 
 log = logging.getLogger(__name__)
 
-STORE = Path(__file__).resolve().parents[3] / ".cache" / "clients"
+STORE = CACHE / "clients"
 
 
 def lay(client: str, paths: tuple[str, ...], run: RunDir) -> list[str]:
@@ -29,9 +28,7 @@ def lay(client: str, paths: tuple[str, ...], run: RunDir) -> list[str]:
         if not src.exists():
             log.info("%s 的底座里还没有 %s，这次运行自己下", client, rel)
             continue
-        dst = run.root / rel
-        dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        subprocess.run(["/bin/cp", "-cR", str(src), str(dst)], check=True)
+        files.clone(src, run.root / rel)
         laid.append(rel)
     return laid
 

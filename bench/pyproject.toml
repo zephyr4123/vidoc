@@ -56,20 +56,11 @@ layers = [
 name = "runner 只认 Client 接口，不认具体哪一家：新接一家只加一个适配器"
 type = "forbidden"
 source_modules = ["vidoc_bench.runner"]
-forbidden_modules = [
-    "vidoc_bench.clients.claude",
-    "vidoc_bench.clients.codex",
-    "vidoc_bench.clients.agy",
-    "vidoc_bench.clients.pi",
-]
+forbidden_modules = ["vidoc_bench.clients"]
+ignored_imports = ["vidoc_bench.runner -> vidoc_bench.clients.base"]
 
 [[tool.importlinter.contracts]]
-name = "各家适配器互不依赖"
+name = "各家适配器互不依赖（新接的一家自动算进来）"
 type = "independence"
-modules = [
-    "vidoc_bench.clients.claude",
-    "vidoc_bench.clients.codex",
-    "vidoc_bench.clients.agy",
-    "vidoc_bench.clients.pi",
-]
-
+modules = ["vidoc_bench.clients.*"]
+ignored_imports = ["vidoc_bench.clients.* -> vidoc_bench.clients.base"]

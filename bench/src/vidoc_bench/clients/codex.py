@@ -4,6 +4,9 @@ CODEX_HOME 指到这次的 HOME 里，本机的 AGENTS.md、config.toml、插件
 登录把 auth.json 软链过来。Codex 只在访问令牌到期前 5 分钟内刷新，刷新时写新文件再改名，
 旧令牌随即作废（refresh_token_reused）：所以开跑前要求令牌还有足够时间；万一跑的时候刷新了，
 收尾时把新的 auth.json 写回本机，本机的登录接着用。
+
+轨迹以 --json 为主（命令、MCP、回答、推理）。Codex 把工具调用包在 exec 脚本里，view_image 和
+失败的脚本在 --json 里没有事件，从会话记录（rollout）补：时间按会话记录的绝对时间对齐到开跑时刻。
 """
 
 import base64
@@ -13,6 +16,7 @@ import os
 import re
 import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 
 from vidoc_bench.clients.base import Launch
@@ -23,9 +27,10 @@ from vidoc_bench.record import (
     Trajectory,
     Usage,
     as_dict,
-    as_dicts,
     clip,
+    content_parts,
     count,
+    read_jsonl,
     stdout_events,
 )
 
@@ -36,6 +41,8 @@ EFFORT = "ultra"
 CODEX_HOME = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 AUTH = "auth.json"
 MIN_TOKEN_HOURS = 3
+# 开跑时用户全局 AGENTS.md 的暗号：核对有没有被读进来，重读时按当时的
+HOST_MARKER = "host-agents-md-marker.txt"
 
 
 class Codex:
@@ -48,6 +55,7 @@ class Codex:
     )
 
     def preflight(self) -> None:
+        _binary()
         left = (_expires_at(CODEX_HOME / AUTH) - time.time()) / 3600
         if left < MIN_TOKEN_HOURS:
             raise RuntimeError(
@@ -56,6 +64,7 @@ class Codex:
             )
 
     def prepare(self, run: RunDir, arm: Arm) -> None:
+        (run.raw / HOST_MARKER).write_text(_agents_md_marker(), encoding="utf-8")
         home = run.home / ".codex"
         home.mkdir(mode=0o700)
         (home / AUTH).symlink_to(CODEX_HOME / AUTH)
@@ -66,11 +75,8 @@ class Codex:
             (skills / "vidoc").symlink_to(skill)
 
     def launch(self, run: RunDir, arm: Arm, prompt: str) -> Launch:
-        codex = shutil.which("codex")
-        if codex is None:
-            raise RuntimeError("本机找不到 codex")
         argv = [
-            codex,
+            _binary(),
             "exec",
             "--json",
             "--skip-git-repo-check",
@@ -99,27 +105,51 @@ class Codex:
 
     def parse(self, run: RunDir, arm: Arm) -> Trajectory:
         traj = Trajectory()
-        for t, ev in stdout_events(run.raw):
+        completed = False
+        for t, ev in stdout_events(run.stdout, run.times):
             kind = ev.get("type")
             if kind == "item.completed":
                 _item(traj, t, as_dict(ev.get("item")))
             elif kind == "turn.completed":
+                completed = True
                 _add_usage(traj.usage, as_dict(ev.get("usage")))
             elif kind in ("turn.failed", "error"):
                 traj.problems.append(f"Codex 报错：{clip(json.dumps(ev, ensure_ascii=False), 300)}")
-        rollout = _rollout(run)
-        if rollout is None:
-            traj.problems.append("没找到 Codex 的会话记录（rollout），核对不了加载了什么")
+        found = sorted((run.home / ".codex" / "sessions").rglob("rollout-*.jsonl"))
+        if not found:
+            traj.problems.append(
+                "没找到 Codex 的会话记录（rollout），核对不了加载了什么、看了哪些图"
+            )
             return traj
-        _from_rollout(traj, rollout, arm.skill(run) is not None)
+        rollout, bad = read_jsonl(found[-1])
+        if bad:
+            traj.problems.append(f"Codex 的会话记录有 {bad} 行读不出")
+        started = float(json.loads(run.facts.read_text(encoding="utf-8"))["started_epoch"])
+        _from_rollout(traj, rollout, started, completed)
+        marker_file = run.raw / HOST_MARKER
+        marker = (
+            marker_file.read_text(encoding="utf-8") if marker_file.exists() else _agents_md_marker()
+        )
+        if marker and any(marker in json.dumps(r, ensure_ascii=False) for r in rollout):
+            traj.problems.append("读进了用户的全局 AGENTS.md")
+        traj.steps.sort(key=lambda s: (s.t is None, s.t or 0.0))
         return traj
+
+
+def _binary() -> str:
+    codex = shutil.which("codex")
+    if codex is None:
+        raise RuntimeError("本机找不到 codex")
+    return codex
 
 
 def _item(traj: Trajectory, t: float | None, it: dict[str, object]) -> None:
     kind = str(it.get("type"))
     if kind == "agent_message":
-        traj.answer = str(it.get("text", ""))
+        traj.answer = str(it.get("text", ""))  # 会话记录里有 task_complete 时以它为准
         traj.steps.append(Step(t, "text", output=clip(traj.answer)))
+    elif kind == "error":
+        traj.problems.append(f"Codex 报错：{clip(str(it.get('message', '')), 300)}")
     elif kind == "reasoning":
         traj.steps.append(Step(t, "thinking", output=clip(str(it.get("text", "")))))
     elif kind == "command_execution":
@@ -135,19 +165,15 @@ def _item(traj: Trajectory, t: float | None, it: dict[str, object]) -> None:
             )
         )
     elif kind == "mcp_tool_call":
-        content = as_dict(it.get("result")).get("content")
-        parts = as_dicts(content)
-        texts = " ".join(str(c.get("text", "")) for c in parts if c.get("type") == "text")
-        images = sum(1 for c in parts if c.get("type") == "image")
-        name = f"{it.get('server')}.{it.get('tool')}"
+        text, images = content_parts(as_dict(it.get("result")).get("content"))
         traj.steps.append(
             Step(
                 t,
                 "tool",
-                name,
-                clip(str(it.get("arguments", ""))),
-                clip(texts),
-                [f"{name} 返回的图"] * images,
+                f"{it.get('server')}.{it.get('tool')}",
+                clip(json.dumps(it.get("arguments"), ensure_ascii=False)),
+                clip(text),
+                [""] * images,  # 工具直接返回的图，没有路径
                 error=bool(it.get("error")) or it.get("status") != "completed",
             )
         )
@@ -169,41 +195,71 @@ def _add_usage(u: Usage, usage: dict[str, object]) -> None:
     u.note = "reasoning 是 Codex 报的 reasoning_output_tokens，已含在 output 里"
 
 
-def _rollout(run: RunDir) -> list[dict[str, object]] | None:
-    found = sorted((run.home / ".codex" / "sessions").rglob("rollout-*.jsonl"))
-    if not found:
-        return None
-    lines = found[-1].read_text(encoding="utf-8").splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
-
-
-def _from_rollout(traj: Trajectory, rollout: list[dict[str, object]], with_vidoc: bool) -> None:
-    """模型和档位以会话记录为准；核对加载了哪些 skill、有没有读进用户的全局 AGENTS.md；
-    交给模型的图以会话记录里的 input_image 为准，--json 里没单列的另记一步。"""
+def _from_rollout(
+    traj: Trajectory, rollout: list[dict[str, object]], started: float, completed: bool
+) -> None:
+    """从会话记录取：模型和档位、加载了哪些 skill、实际用的工具接口；补上 --json 里没有的
+    看图和失败的脚本；最终回答；没有 turn.completed 时的用量。最后核对图的张数对不对得上。"""
     text = "\n".join(json.dumps(r, ensure_ascii=False) for r in rollout)
+    skills = sorted(set(re.findall(r"\\n- ([\w:.-]+): ", text)))
+    calls: dict[str, str] = {}
+    interfaces: set[str] = set()
+    given = 0  # 会话记录里交给模型的图
+    last_usage: dict[str, object] = {}
     for r in rollout:
         p = as_dict(r.get("payload"))
-        if r.get("type") == "turn_context":
+        kind = p.get("type")
+        if r.get("type") == "turn_context" and not traj.model:
             traj.model = f"{p.get('model')}（effort {p.get('effort')}）"
-            break
-    skills = sorted(set(re.findall(r"\\n- ([\w:.-]+): ", text)))
+        elif kind in ("custom_tool_call", "function_call"):
+            calls[str(p.get("call_id"))] = str(p.get("input") or p.get("arguments") or "")
+            interfaces.add(f"{kind}:{p.get('name')}")
+        elif kind in ("custom_tool_call_output", "function_call_output"):
+            out, images = _output_parts(p.get("output"))
+            given += images
+            if out.startswith("Script failed"):
+                step = Step(
+                    _at(r, started), "tool", "exec", clip(calls.get(str(p.get("call_id")), ""))
+                )
+                step.output, step.error = clip(out), True
+                traj.steps.append(step)
+        elif kind == "item_completed":
+            item = as_dict(p.get("item"))
+            if item.get("type") == "ImageView":
+                path = str(item.get("path", ""))
+                traj.steps.append(Step(_at(r, started), "tool", "view_image", path, images=[path]))
+        elif kind == "token_count":
+            last_usage = as_dict(as_dict(p.get("info")).get("total_token_usage")) or last_usage
+        elif kind == "task_complete":
+            traj.answer = str(p.get("last_agent_message") or "")
     traj.loaded = {
         "skills": [s for s in skills if not s.startswith("mcp__")],
         "apps": [s for s in skills if s.startswith("mcp__")],
+        "tool_interfaces": sorted(interfaces),
     }
-    if with_vidoc and "vidoc" not in traj.loaded["skills"]:
-        traj.problems.append("装 vidoc 的组里没有 vidoc skill")
-    if not with_vidoc and "vidoc" in traj.loaded["skills"]:
-        traj.problems.append("不装 vidoc 的组里出现了 vidoc skill")
-    marker = _agents_md_marker()
-    if marker and marker in text:
-        traj.problems.append("读进了用户的全局 AGENTS.md")
+    if not completed and last_usage:
+        _add_usage(traj.usage, last_usage)
+        traj.usage.note += "；没有 turn.completed，取会话记录最后一条 token_count"
     shown = sum(len(s.images) for s in traj.steps)
-    extra = text.count('"input_image"') - shown
-    if extra > 0:
-        traj.steps.append(
-            Step(None, "tool", "会话记录里另有交给模型的图", images=["内联图片"] * extra)
-        )
+    if given != shown:
+        traj.problems.append(f"会话记录里交给模型的图 {given} 张，轨迹里认出 {shown} 张")
+
+
+def _output_parts(output: object) -> tuple[str, int]:
+    """会话记录里工具输出的内容块是 input_text / input_image，或者直接是字符串。"""
+    if isinstance(output, str):
+        return output, 0
+    blocks = [b for b in output if isinstance(b, dict)] if isinstance(output, list) else []
+    text = "".join(str(b.get("text", "")) for b in blocks if b.get("type") == "input_text")
+    return text, sum(1 for b in blocks if b.get("type") == "input_image")
+
+
+def _at(record: dict[str, object], started: float) -> float | None:
+    """会话记录的绝对时间 → 距开跑的秒数（和 stdout.times 同一个原点）。"""
+    try:
+        return round(datetime.fromisoformat(str(record.get("timestamp"))).timestamp() - started, 3)
+    except ValueError:
+        return None
 
 
 def _agents_md_marker() -> str:

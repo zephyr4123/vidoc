@@ -1,4 +1,4 @@
-"""PATH 里给 agent 的工具：两组一样，和一台普通开发机差不多。
+"""给 agent 的环境变量和 PATH 里的工具：两组一样，和一台普通开发机差不多。
 
 只从固定的几个目录找，不用评测框架自己的 PATH（那里第一个是框架的 .venv）。
 不给 brew：agent 想装东西只能装进这次运行的 HOME（pip --user、各种缓存），不碰本机。
@@ -13,6 +13,8 @@ import os
 import shlex
 import shutil
 from pathlib import Path
+
+from vidoc_bench.env.layout import RunDir
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +42,20 @@ def stock(bin_dir: Path) -> str:
             continue
         (bin_dir / name).symlink_to(found)
     return os.pathsep.join((str(bin_dir), *SYSTEM))
+
+
+def environ(run: RunDir) -> dict[str, str]:
+    """最小的环境变量：不继承评测框架的环境（里面有框架的 .venv、本机的各种配置和密钥）。"""
+    return {
+        "HOME": str(run.home),
+        "TMPDIR": str(run.tmp) + "/",
+        "PATH": stock(run.bin),
+        "LANG": os.environ.get("LANG", "en_US.UTF-8"),
+        "USER": os.environ.get("USER", ""),
+        "LOGNAME": os.environ.get("LOGNAME", ""),
+        "SHELL": os.environ.get("SHELL", "/bin/zsh"),
+        "TERM": "dumb",
+    }
 
 
 def pin(home: Path, path: str) -> None:
