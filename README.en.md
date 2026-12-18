@@ -73,6 +73,8 @@ Agents can already understand video: extract frames, tile them, read them one by
 
 **A higher ceiling**: once a video is understood precisely, learning its techniques or remaking it follows naturally.
 
+**Video prompt reverse-engineering**: under every great AI video, someone asks for the prompt.<br>With vidoc, an agent recovers it shot by shot: subject, framing, camera, light, rhythm.<br>Hand it to a video model to reproduce the shots.
+
 The cases below are examples of how the pieces combine; more will follow.
 
 ### Ice and Melt (冰与熔)
@@ -84,7 +86,7 @@ The cases below are examples of how the pieces combine; more will follow.
 | Step | How |
 | :--- | :--- |
 | **1. Read** | vidoc reads a Douyin reference: two parts, flash cuts, a cut per beat, cold to warm |
-| **2. Generate** | A storyboard from the reading; the whole film generated with Kling 4.5 Preview |
+| **2. Generate** | Storyboard and prompts reversed from the reading; generated with Kling 4.5 Preview |
 | **3. Cut** | Every shot trimmed to the beat in code; vidoc checks each shot |
 
 - **Reference**: sci-fi montage by 一帧宇宙 on Douyin ([source](https://www.douyin.com/video/7641961008700919066)); only the techniques are borrowed, the content is new; the soundtrack is the reference's original sound
