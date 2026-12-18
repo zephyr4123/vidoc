@@ -13,13 +13,15 @@
 
 <h3>Make Video the Agents' Domain, Once Again.</h3>
 
-Video understanding infrastructure for vision-capable agents<br>Per-second overview · Source-frame recall · Sound on one timeline · One home for every artifact
+Video understanding infrastructure for any agent<br>Per-second sheets · Source frames on demand · Sound charts · Transcripts · One directory per video
+
+[![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![Platform macOS](https://img.shields.io/badge/platform-macOS-black?logo=apple) ![Python 3.13 auto-installed](https://img.shields.io/badge/Python-3.13%20%C2%B7%20auto--installed-3776AB?logo=python&logoColor=white) ![Any agent](https://img.shields.io/badge/agents-any-success) ![No video model required](https://img.shields.io/badge/video%20model-not%20required-orange) [![License MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Positioning](#positioning) · [Benchmark](#benchmark) · [Quick start](#quick-start) · [Commands](#commands) · [Artifacts](#artifacts) · [Principles](#principles) · [Development](#development)
 
 <br>
 
-<img src="docs/assets/hero.en.png" width="92%" alt="A 16-second video processed by vidoc: per-second overview, consecutive source frames and sound charts, all in one directory">
+<img src="docs/assets/hero.en.png" width="92%" alt="A 16-second video processed by vidoc: per-second sheets, consecutive frames and sound charts, stored in one directory">
 
 <p><sub>Sample footage: Douyin template "权威四分屏淘汰入场卡点模板" (<a href="https://www.douyin.com/video/7714743414205485939">source</a>)</sub></p>
 
@@ -33,14 +35,18 @@ Agents such as Claude Code can already understand video: extract frames with FFm
 
 | Today | vidoc |
 | :--- | :--- |
-| **No direction**: no clear starting point; sampling varies from run to run | **One path**: per-second overview, locate, recall the source frame — coarse to fine |
-| **Uniform sampling**: details and brief changes slip through; conclusions rest on guesswork | **Change-driven sampling**: information measured frame by frame; more frames where the picture changes |
-| **Scattered artifacts**: scripts and frames spread across directories; hard to reuse or clean up | **One archive**: one directory per video; list, reuse and remove in one place |
+| **No direction**: no clear starting point; sampling varies from run to run | **Coarse to fine**: browse the whole video second by second, locate the second, then pull the source frames |
+| **Uniform sampling**: details and brief changes slip through; conclusions rest on guesswork | **Change-driven sampling**: new information measured frame by frame; more frames kept where the picture changes |
+| **Scattered artifacts**: scripts and frames spread across directories; hard to reuse or clean up | **Kept together**: one directory per video, easy to view, reuse and remove |
 
 > Writing code is already an agent's instinct. vidoc aims to make video understanding one as well — install and use.
 
-- **Scope**: Claude Code, Codex, Antigravity and any agent that can read images; no video-native multimodal model required
-- **Assistive, not restrictive**: every image and every cell traces back to the source video by index and timestamp; agents remain free to extract frames on their own
+### Features
+
+- **Not tied to any agent**: a command-line tool plus one skill; any agent that can run commands and read images can use it, such as Claude Code, Codex and Antigravity. No video multimodal model required
+- **No fixed pipeline**: instead of a preset pipeline, a set of commands with clear responsibilities that the agent selects and combines per question. Long videos: browse second by second, then locate segment by segment; effect shots: pull consecutive frames directly; music: read the sound charts directly
+- **Any kind of video**: complex editing templates, fast-cut edits, long documentaries, lecture recordings and everyday phone footage, all handled by the same commands
+- **Traceable**: every image and every cell maps back to the source video by index and timestamp; agents remain free to extract frames on their own
 
 <br>
 
@@ -100,8 +106,8 @@ Ask about any local video or audio file, for example:
 | Command | Purpose | Output |
 | :--- | :--- | :--- |
 | `vidoc info` | Basics: duration, picture, codecs, audio tracks, embedded subtitles | Map `README.md` |
-| `vidoc browse` | Per-second overview: one cell per second, extra sheets where the picture changes | `main/` · `extra/` |
-| `vidoc frame` | Source-frame recall: single frames, consecutive frames, crops, whole-video overview | `detail/` |
+| `vidoc browse` | Per-second browsing: one cell per second, extra sheets where the picture changes | `main/` · `extra/` |
+| `vidoc frame` | Source frames: single frames, consecutive frames, crops, whole-video overview | `detail/` |
 | `vidoc audio` | Sound charts: loudness, bands, onsets, tempo candidates | `audio/` |
 | `vidoc speech` | Transcription: local whisper or cloud Doubao, one timed sentence per line | `speech/` |
 | `vidoc replay` | Verification: rebuild what the agent sees into a video, side by side with the original | `replay/` |
@@ -154,7 +160,7 @@ One directory per video, all under `~/.vidoc/videos/`:
 
 - **One timeline**: picture, sound and transcript share one origin and one time notation; any time printed on any artifact goes straight into `vidoc frame`
 - **Incremental reuse**: videos are recognized by content, even after renaming; steps whose input, parameters and code are unchanged are skipped
-- **Map first**: the reading guide is the global skill (`~/.vidoc/skill/SKILL.md`); every map points to it on its first line
+- **Reading guide**: the global skill (`~/.vidoc/skill/SKILL.md`); every map points to it on its first line
 
 <br>
 
@@ -185,6 +191,8 @@ uv run lint-imports      # architecture dependency rules
 VIDOC_TEST_WHISPER_MODEL=~/.vidoc/models/ggml-small.bin uv run pytest tests/split/speech/test_whisper_real.py
 ```
 
+**Releasing**: add a section for the new version to [`CHANGELOG.md`](CHANGELOG.md) and commit it, then run `sh scripts/release.sh X.Y.Z`. The script checks the branch and version, bumps the version, runs every gate, then commits, tags, pushes and creates the GitHub Release; it stops at the first unmet condition.
+
 <br>
 
 <h1 id="docs">📄 Documentation</h1>
@@ -195,3 +203,4 @@ Design documents are in Chinese.
 - [Architecture](docs/design/architecture.md): artifacts and module boundaries, pipeline, frame rules, measurements
 - [Benchmark design](docs/benchmark/design.md): method, conventions and decisions
 - [Benchmark round 1](docs/benchmark/r1.md): full data for four clients and three tasks
+- [Changelog](CHANGELOG.md) · [MIT License](LICENSE)

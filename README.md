@@ -13,13 +13,15 @@
 
 <h3>Make Video the Agents' Domain, Once Again.</h3>
 
-面向视觉 Agent 的视频理解基础设施<br>逐秒全览 · 原画面回溯 · 声画同轴 · 产物归一
+面向任意 Agent 的视频理解基础设施<br>逐秒拼图 · 原画面取帧 · 声音图表 · 语音转写 · 一视频一目录
+
+[![最新版本](https://img.shields.io/badge/%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC-v1.0.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![平台 macOS](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS-black?logo=apple) ![Python 3.13 自动安装](https://img.shields.io/badge/Python-3.13%20%C2%B7%20%E8%87%AA%E5%8A%A8%E5%AE%89%E8%A3%85-3776AB?logo=python&logoColor=white) ![接入任意 Agent](https://img.shields.io/badge/%E6%8E%A5%E5%85%A5-%E4%BB%BB%E6%84%8F%20Agent-success) ![无需视频模型](https://img.shields.io/badge/%E8%A7%86%E9%A2%91%E6%A8%A1%E5%9E%8B-%E6%97%A0%E9%9C%80-orange) [![许可证 MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-green)](LICENSE)
 
 [定位](#positioning) · [实测](#benchmark) · [快速上手](#quick-start) · [命令](#commands) · [产物](#artifacts) · [原理](#principles) · [开发](#development)
 
 <br>
 
-<img src="docs/assets/hero.zh.png" width="92%" alt="一支 16 秒的视频经 vidoc 处理后，归入同一目录的逐秒主线图、连续原画面与声音图表">
+<img src="docs/assets/hero.zh.png" width="92%" alt="一支 16 秒的视频经 vidoc 处理后，存于同一目录的逐秒拼图、连续帧与声音图表">
 
 <p><sub>示例素材：抖音「权威四分屏淘汰入场卡点模板」（<a href="https://www.douyin.com/video/7714743414205485939">原链接</a>）</sub></p>
 
@@ -33,14 +35,18 @@
 
 | 现状 | vidoc |
 | :--- | :--- |
-| **方向缺失**：无从下手，取样方式因次而异 | **统一路径**：逐秒全览、定位、原画面回溯，由粗及细 |
-| **均匀取样**：细节与瞬时变化易遗漏，结论多凭推测 | **按变化取样**：逐帧计量信息量，画面剧变处自动加密 |
-| **产物分散**：脚本与帧图散落各处，难以复用与清理 | **统一归档**：一视频一目录，集中增删查改 |
+| **方向缺失**：无从下手，取样方式因次而异 | **由粗及细**：先逐秒浏览全片，再定位到秒，再取原画面 |
+| **均匀取样**：细节与瞬时变化易遗漏，结论多凭推测 | **按变化取样**：逐帧计量新增信息，画面变化处多留帧 |
+| **产物分散**：脚本与帧图散落各处，难以复用与清理 | **集中存放**：一视频一目录，便于查看、复用与删除 |
 
 > 编写代码已是 Agent 的本能；vidoc 旨在使视频理解同样成为其本能，安装即用。
 
-- **适用范围**：Claude Code、Codex、Antigravity 等一切具备看图能力的 Agent；无需视频多模态模型
-- **辅助而非约束**：每张图、每一格均按编号与时间回溯至原视频，Agent 亦可自行取帧
+### 特性
+
+- **不绑定 Agent**：命令行工具配一份 skill，凡能运行命令、读取图片的 Agent 均可接入，如 Claude Code、Codex、Antigravity；无需视频多模态模型
+- **无固定流程**：不预设处理流水线，而是提供一组职责明确的命令，由 Agent 按问题自行选择与组合。长视频先逐秒浏览、再逐段定位；特效片段直接取连续帧；配乐直接读声音图表
+- **不限视频类型**：复杂剪辑模板、快节奏剪辑成片、长纪录片、课程录像，以及日常随手拍摄，均以同一组命令处理
+- **可回溯**：每张图、每一格均按编号与时间对应原视频，Agent 亦可自行取帧
 
 <br>
 
@@ -100,8 +106,8 @@ sh install.sh
 | 命令 | 用途 | 产物 |
 | :--- | :--- | :--- |
 | `vidoc info` | 基本信息：时长、画面、编码、音轨、内嵌字幕 | 地图 `README.md` |
-| `vidoc browse` | 逐秒全览：每秒一格，画面变化处另出补充图 | `main/` · `extra/` |
-| `vidoc frame` | 原画面回溯：单帧、连续帧、局部裁切、整片全貌 | `detail/` |
+| `vidoc browse` | 逐秒浏览：每秒一格，画面变化处另出补充图 | `main/` · `extra/` |
+| `vidoc frame` | 取原画面：单帧、连续帧、局部裁切、整片全貌 | `detail/` |
 | `vidoc audio` | 声音图表：响度、频段、起音、节拍候选 | `audio/` |
 | `vidoc speech` | 转写：本地 whisper 或云端豆包，逐句附起止时间 | `speech/` |
 | `vidoc replay` | 验证：将 Agent 所见拼回视频，与原片并排对照 | `replay/` |
@@ -154,7 +160,7 @@ vidoc clean --yes
 
 - **一条时间轴**：画面、声音、转写共用同一原点与时间写法；任一产物上的时间可直接传给 `vidoc frame`
 - **增量复用**：同一视频按内容识别，改名亦可；重复运行时，输入、参数与代码均未变化的步骤自动跳过
-- **地图引路**：读法见全局 skill（`~/.vidoc/skill/SKILL.md`），每份地图开头均指向此处
+- **读法**：见全局 skill（`~/.vidoc/skill/SKILL.md`），每份地图开头均指向此处
 
 <br>
 
@@ -185,6 +191,8 @@ uv run lint-imports      # 架构依赖规则
 VIDOC_TEST_WHISPER_MODEL=~/.vidoc/models/ggml-small.bin uv run pytest tests/split/speech/test_whisper_real.py
 ```
 
+**发版**：先在 [`CHANGELOG.md`](CHANGELOG.md) 写好新版本一节并提交，再运行 `sh scripts/release.sh X.Y.Z`。脚本核对分支与版本号，改版本号，跑全部门禁，随后提交、打 tag、推送并创建 GitHub Release；任何一步不满足即停下。
+
 <br>
 
 <h1 id="docs">📄 文档</h1>
@@ -193,3 +201,4 @@ VIDOC_TEST_WHISPER_MODEL=~/.vidoc/models/ggml-small.bin uv run pytest tests/spli
 - [架构](docs/design/architecture.md)：产物与模块边界、流水线、取帧规则、实测依据
 - [横评设计](docs/benchmark/design.md)：测法、口径与决策
 - [横评第一轮](docs/benchmark/r1.md)：四家客户端、三道题的完整数据
+- [更新日志](CHANGELOG.md) · [许可证 MIT](LICENSE)
