@@ -204,6 +204,30 @@ def test_a_cropped_span_is_laid_out_by_the_part(
     assert Image.open(path).size == (layout.width, layout.height)
 
 
+def test_cells_are_set_apart_so_split_screen_lines_are_not_read_as_cell_edges(
+    make_video: MakeVideo, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """分屏、拼贴的片子画面里本身就有分隔线：格与格之间横竖都隔着一道背景色，格子的边界才认得
+    出来（第一轮横评里，四宫格的片子一行 6 帧被读成了 12 列）。"""
+    white = make_video(
+        "white.mp4", "-f", "lavfi", "-i", "color=white:size=320x240:rate=30:duration=1",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    )  # fmt: skip
+    assert main(["frame", str(white), "0:00..0:01"]) == 0
+    _, path = _taken(capsys.readouterr().out)["0:00..0:01"]
+    layout = fit(30, 240 / 320, LIMITS, label_h=draw.label_height(1))
+    sheet = _pixels(path)
+    assert sheet.shape[:2] == (layout.height, layout.width)
+    origins = positions(layout, 30)
+    (x0, y0), (x1, _), (_, y1) = origins[0], origins[1], origins[layout.cols]
+    top, bottom = y0 + layout.label_h, y0 + layout.cell_h
+    assert sheet[top:bottom, x0 : x0 + layout.cell_w].mean() > 240  # 格子里是白的画面
+    between_columns = sheet[top:bottom, x0 + layout.cell_w : x1]
+    between_rows = sheet[bottom:y1, x0 : x0 + layout.cell_w]
+    assert between_columns.size and between_columns.mean() < 80
+    assert between_rows.size and between_rows.mean() < 80
+
+
 @pytest.mark.parametrize("crop", ["0.5,0.2,0.4,0.9", "0,0,1", "0,0,1,2"])
 def test_unreadable_crops_fail_before_any_work(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str], crop: str
