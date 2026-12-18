@@ -23,3 +23,7 @@ jobs:
         run: uv run lint-imports
       - name: 测试
         run: uv run pytest
+      # 横评框架是单独的项目（bench/），格式和代码检查已含在上面的 ruff 里
+      - name: 横评框架的类型检查和依赖规则
+        working-directory: bench
+        run: uv sync --locked && uv run mypy && uv run lint-imports
