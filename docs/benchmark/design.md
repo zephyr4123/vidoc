@@ -71,7 +71,7 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 |---|---|---|---|
 | a Claude Code | 沿用 `CLAUDE_CONFIG_DIR=~/.claude-jivu` | `~/Library/Keychains` 软链进这次的 HOME。登录按配置目录存在钥匙串里，换新配置目录就读不到；Claude Code 又按 HOME 找钥匙串 | 实测：临时 HOME 下不软链显示未登录，软链后显示已登录（max 订阅）。`--bare` 不认订阅登录；`--restricted` 会拿掉执行命令的工具 |
 | b Codex | `CODEX_HOME=home/.codex` | `auth.json` 软链到本机那份 | 冒烟跑通 |
-| c agy | `home/.gemini/` | agy 先读钥匙串里的令牌。那份令牌一小时过期，过期了每次运行都要刷新，写回钥匙串又卡满 5 秒超时，退回写 HOME 下的令牌文件，所以启动多花几秒到十几秒（耗时从第一条事件算起，不受影响，见第 7 节）。令牌文件 `antigravity-oauth-token` 也软链到本机那份作后备；agy 写令牌时会换成自己的文件，收尾时删掉，不跟结果归档 | 冒烟跑通，本机那份没动；agy 日志 `ChainedAuth: authenticated via keyring` |
+| c agy | `home/.gemini/` | agy 先读钥匙串里的令牌，一小时过期，过期就刷新、写回钥匙串。钥匙串按 HOME 找，所以和 a 组一样把 `~/Library/Keychains` 软链进来（环境层的 `toolbox.link_keychains`，两家共用）。不软链时写不回去：macOS 弹窗"a keychain cannot be found"，agy 卡满 5 秒超时后退回写令牌文件，之后每次运行都要再刷新一次。令牌文件 `antigravity-oauth-token` 也软链到本机那份作后备；agy 写令牌时会换成自己的文件，收尾时删掉，不跟结果归档 | 冒烟跑通，本机那份令牌文件没动；agy 日志 `ChainedAuth: authenticated via keyring`。软链后第一次运行刷新的令牌存回了钥匙串，第二次读到的就是没过期的 |
 | d pi | `--agent-dir home/.pi/agent` | 火山方舟的 key 启动时从 `~/.config/ark.env` 读进环境变量；`models.json` 里只写 `$ARK_API_KEY` 的引用，key 不落盘、不进命令行参数 | 冒烟跑通 |
 
 pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全局。
@@ -111,6 +111,7 @@ pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全
 - 运行前用 APFS 克隆（`cp -c`）放进去：瞬间完成，不占额外空间，每次运行各拿一份，互不影响；
 - 运行后把这次的版本挪回底座：客户端更新了缓存，下次就用新的；归档里也不再带这部分；
 - 底座是跑着跑着攒齐的。Codex 的插件在后台下载，一次可能下不全，实测第 3 次才齐。正式跑之前，每家先跑几次探针，跑到汇总里的 `client-warm` 为 0 为止。
+- 底座齐了，Codex 插件自带的 skill（写成"插件:skill"，共 51 个，含教用 `video_understanding` 的 `video-tool`）偶尔还是整批没加载上：试跑的 8 次 Codex 里有 1 次，磁盘上的插件目录和启动参数都一样，原因没查到。同一题两组的条件就不一样了，所以每次核对，没加载上就记进问题清单。
 
 实测：Codex 底座齐了以后，探针运行在底座路径下新增 0 个文件，归档从约 59 MB 降到约 1.3 MB；加载的 skill 和应用与没有底座时完全一样。pi 从第二次起直接复用 Node 的编译缓存。
 
@@ -254,7 +255,7 @@ pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全
 
 要求：模块化、可装载、可并行；用适配器加策略模式，新接一个组合（成熟的商业客户端，或自定义的框架加模型）只需加一个模块。
 
-代码在 `bench/`：单独的 uv 项目，只用标准库，不随 vidoc 安装；唯一的外部依赖是 npm 装的 pi。命令有四个：`smoke` 单跑一格（含环境探针），`round` 跑一轮（每家一条线同时跑），`lane` 是 `round` 起的单条线，`reparse` 对着原始记录重读。
+代码在 `bench/`：单独的 uv 项目，只用标准库，不随 vidoc 安装；唯一的外部依赖是 npm 装的 pi。命令有四个：`smoke` 单跑一格（含环境探针），`round` 跑一轮（每家一条线同时跑），`lane` 是 `round` 起的单条线，`report` 生成一轮的报告，`reparse` 对着原始记录重读。
 
 **一次运行的流程**：
 
@@ -284,6 +285,8 @@ vidoc-bench smoke --client <c> --arm <a> [--task smoke|probe]
    └─ summarize()          client.parse() -> 路径改成相对 -> 统一核对 -> raw/trajectory.json、raw/summary.json
 
 vidoc-bench reparse <结果目录>  ->  summarize()：读法改了，对着原始记录重算
+
+vidoc-bench report <轮次>  ->  results/<轮次>/report.md：每题一节，各家两组并排列数字、工具调用路径、回答
 
 vidoc-bench round <轮次> --tasks <题...> [--clients ...] [--arms ...]
 └─ schedule.round_  每家起一个 lane 进程，等全部结束
@@ -317,7 +320,7 @@ vidoc-bench round <轮次> --tasks <题...> [--clients ...] [--arms ...]
 - **题目** `task.py`：视频加问题，提示四家共用一份；正式的题读 `tasks/*.toml`、核对视频哈希，冒烟和环境探针在代码里合成。
 - **统一格式** `record.py`：每一步记时间、类型、工具、参数摘要、输出摘要、交给模型的图和整段视频音频、是否出错；外加模型、用量、额度、加载了什么、问题清单、最终回答。
 - **新接一家**：加一个适配器，在 `clients/__init__.py` 的登记表里加一行，其余不动。
-- **还没做**：报告；图片的像素。
+- **还没做**：图片的像素。
 
 ## 9. 报告
 
@@ -352,6 +355,7 @@ vidoc-bench round <轮次> --tasks <题...> [--clients ...] [--arms ...]
 ## 11. 待定
 
 1. **素材**：c 日常生活、d 无声说话两类还没有片子；宋浩那支什么时候跑。
+2. **d 组的方舟用量上限**：方舟账号给 Seed 2.1 Pro 开着"安心体验模式"，用到设定的上限后返回 429、模型服务暂停。要在方舟控制台的模型开通页调高或关掉，才能跑 d 组。
 
 ## 12. 此前的零星观测（每组只跑一次，只作背景）
 
