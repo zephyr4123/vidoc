@@ -3,6 +3,7 @@
 这次运行的 work、home、tmp、vidoc-home 整个对比；/tmp 顶层另见 shared_tmp。
 """
 
+import fnmatch
 import subprocess
 from pathlib import Path
 
@@ -34,22 +35,34 @@ def added(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
 
 
 def classify(
-    added: dict[str, dict[str, int]], state: tuple[str, ...], warm: tuple[str, ...]
+    added: dict[str, dict[str, int]],
+    state: tuple[str, ...],
+    warm: tuple[str, ...],
+    scratch: tuple[str, ...],
 ) -> dict[str, dict[str, object]]:
     """各区域的新增里，把客户端自己的东西和系统缓存单拎出来，剩下的才是 agent 干活留下的。
 
     客户端自己的分两类：底座路径下的（client-warm，底座齐了应该是 0，不为 0 说明这次运行还在
-    下载）和每次运行自己的状态（client-state：会话记录、状态库）。路径都写成"区域/前缀"。
+    下载）和每次运行自己的状态（client-state：会话记录、状态库）。状态里客户端划给 agent 的
+    暂存区（client-scratch）算 agent 留下的。路径都写成"区域/前缀"，暂存区可带通配。
     返回每类的文件数和体积。
     """
     warm_prefixes = tuple(f"{w}/" for w in warm) + warm
     state_prefixes = tuple(f"{s}/" for s in state)
-    split: dict[str, dict[str, int]] = {"client-warm": {}, "client-state": {}, "system-cache": {}}
+    scratch_patterns = tuple(f"{s}/*" for s in scratch)
+    split: dict[str, dict[str, int]] = {
+        "client-warm": {},
+        "client-state": {},
+        "client-scratch": {},
+        "system-cache": {},
+    }
     for area, found in added.items():
         split[area] = {}
         for rel, size in found.items():
             key = f"{area}/{rel}"
-            if key.startswith(warm_prefixes):
+            if any(fnmatch.fnmatchcase(key, p) for p in scratch_patterns):
+                split["client-scratch"][key] = size
+            elif key.startswith(warm_prefixes):
                 split["client-warm"][key] = size
             elif key.startswith(state_prefixes):
                 split["client-state"][key] = size

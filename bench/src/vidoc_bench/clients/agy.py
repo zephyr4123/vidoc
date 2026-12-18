@@ -31,6 +31,8 @@ TOKEN = Path(".gemini") / "antigravity-cli" / "antigravity-oauth-token"
 class Agy:
     name = "agy"
     state: tuple[str, ...] = ("home/.gemini", "home/Library/Keychains")
+    # agy 的系统提示让 agent 把抽帧、脚本写进每个会话自己的 scratch，不写这里就会被当成客户端状态
+    scratch: tuple[str, ...] = ("home/.gemini/antigravity-cli/brain/*/scratch",)
     warm: tuple[str, ...] = ()
 
     def preflight(self) -> None:

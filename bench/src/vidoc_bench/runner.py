@@ -104,7 +104,7 @@ def summarize(client: Client, arm: Arm, run: RunDir) -> None:
         "images_viewed": sum(len(s.images) for s in traj.steps),
         "media_read": sum(len(s.media) for s in traj.steps),
         "vidoc_calls": _vidoc_calls(run, traj) if arm.skill(run) is not None else None,
-        "files_added": files.classify(added, client.state, client.warm),
+        "files_added": files.classify(added, client.state, client.warm, client.scratch),
         "problems": traj.problems,
         "answer": traj.answer,
     }

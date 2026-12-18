@@ -42,6 +42,7 @@ class Pi:
     name = "pi"
     # Node 的编译缓存建在 TMPDIR 下
     state: tuple[str, ...] = ("home/.pi", "tmp/node-compile-cache")
+    scratch: tuple[str, ...] = ()
     warm: tuple[str, ...] = ("tmp/node-compile-cache",)
 
     def preflight(self) -> None:

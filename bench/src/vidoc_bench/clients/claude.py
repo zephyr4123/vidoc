@@ -42,6 +42,7 @@ class Claude:
     name = "claude"
     # 配置目录沿用本机的，不在这次的 HOME 里；cc-socks 是 Claude Code 在 /tmp 放消息 socket 的地方
     state: tuple[str, ...] = ("home/Library/Keychains", "shared-tmp/cc-socks")
+    scratch: tuple[str, ...] = ()
     warm: tuple[str, ...] = ()
 
     def preflight(self) -> None:

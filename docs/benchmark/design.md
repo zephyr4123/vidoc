@@ -139,6 +139,7 @@ pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全
   - 系统缓存（`system-cache`）：macOS 自带 Python 的字节码缓存；
   - 其余才算 agent 留下的，按区域列出。
 - 运行目录根上框架没建的东西也算 agent 留下的（区域 `run-root`）：agent 会从工作目录往上一级写，如 Claude 在 `../analysis` 存了 891 个分析文件。运行目录是新建的，根上多出来的都是这次留下的，归档里原样保存，汇总时现算。
+- 客户端划给 agent 的暂存区也算 agent 留下的（区域 `client-scratch`）：agy 让 agent 把抽帧、脚本写进 `~/.gemini/antigravity-cli/brain/<会话>/scratch`，这个目录在客户端状态下面，适配器用 `scratch` 单独声明，否则会被当成客户端自己的状态。
 - 另外对比 `/private/tmp`，因为 agent 可能写死 `/tmp`：新增的条目如果 `/tmp/<名字>` 作为完整的名字出现在实时输出里，就挪进这次运行的 `raw/shared-tmp/`，也算进 agent 留下的；挪走是为了下一次运行看不到它。客户端自己在 `/tmp` 建的（Claude Code 的 `cc-socks`）由适配器声明，不动。几条线同时跑时，同一个名字可能被两次运行同时用着、互相看到对方的文件：还在跑的运行（运行根目录下还没写 `run.json` 的）的输出里也出现这个名字，就复制一份、不挪走；时间上重叠、用了同一个名字的两次运行，都记进问题清单。先跑完的那次记在运行根目录的台账 `shared-tmp-ledger.jsonl` 里，后跑完的对着台账查。
 
 **模型和档位**（从记录里核对，不只看配置）：

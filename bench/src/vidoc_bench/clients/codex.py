@@ -48,6 +48,7 @@ HOST_MARKER = "host-agents-md-marker.txt"
 class Codex:
     name = "codex"
     state: tuple[str, ...] = ("home/.codex",)
+    scratch: tuple[str, ...] = ()
     warm: tuple[str, ...] = (
         "home/.codex/plugins/cache",
         "home/.codex/cache",
