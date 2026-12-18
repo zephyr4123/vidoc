@@ -13,6 +13,10 @@ class ContractError(Exception):
     """作业目录里的文件不符合当前契约：版本过旧或内容损坏。"""
 
 
+class OldVersion(ContractError):
+    """格式版本对不上：旧版 vidoc 留下的。那一步的戳里有代码指纹，再跑就按新版重写。"""
+
+
 def write[M: BaseModel](path: Path, model: M) -> None:
     write_text(path, model.model_dump_json(indent=2))
 
@@ -38,7 +42,7 @@ def read[M: BaseModel](path: Path, model: type[M]) -> M:
     expected = model.model_fields["version"].default
     found = raw.get("version") if isinstance(raw, dict) else None
     if found != expected:
-        raise ContractError(f"{path} 的格式版本是 {found}，当前要求 {expected}")
+        raise OldVersion(f"{path} 的格式版本是 {found}，当前要求 {expected}")
     try:
         return model.model_validate(raw)
     except ValidationError as e:

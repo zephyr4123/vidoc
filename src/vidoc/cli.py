@@ -511,13 +511,16 @@ def _list(root: Path) -> int:
 
 
 def _describe(video_dir: Path, size: int) -> list[str]:
-    """一个视频的产物：原视频、片长、已有的、占多大，地图在哪。取材的记录没有或读不了，说清
-    能怎么删。"""
+    """一个视频的产物：原视频、片长、已有的、占多大，地图在哪。取材的记录是旧版留下的，在原视频
+    上跑一条命令就重写，别的产物不用删；没有或坏了，说清能怎么删。"""
     redo = f"删掉重跑：vidoc rm {video_dir.name}"
     if not (video_dir / probe_contract.FILE).exists():
         return [f"没有 {probe_contract.FILE}（取材没做完）；{redo}", f"占用 {megabytes(size)}"]
     try:
         where, facts = pipeline.listing(video_dir)
+    except contract_io.OldVersion:
+        again = "在原视频上跑一条命令时按新版重写，如 vidoc info <原视频>"
+        return [f"读不了的旧版记录：基本信息（{again}）", f"占用 {megabytes(size)}"]
     except contract_io.ContractError as e:
         return [f"{e}", redo]
     readme = video_dir / index_contract.FILE
