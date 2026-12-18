@@ -19,4 +19,4 @@
 - [Slogan](slogan.md) — README slogan 定为 Make Video the Agents' Domain, Once Again.，不配副标语
 - [README 写法](readme-style.md) — 书面语、名词性短语与短句，直白陈述功能，HTML 排版，中英两份默认中文，emoji 克制，logo 小，表格行不折行
 - [CLI 为第一原则](cli-first.md) — 使用与开发均以 Agent 为第一使用者；固定的开发、调试、发版操作收进 vidoc dev，不写独立脚本
-- [README 案例集](readme-cases.md) — 精确解读后的组合用法展示，含视频提示词逆向的定位；成片经 kineto asset add 托管于 kineto 现有 COS 桶，封面由 vidoc 取帧拼成
+- [README 案例集](readme-cases.md) — 精确解读后的组合用法展示，含视频提示词逆向的定位；左原片右成片并排对照，对照片经 kineto asset add 托管于 kineto 现有 COS 桶，封面由 vidoc 取同一时刻拼成
