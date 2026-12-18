@@ -7,6 +7,7 @@
 import os
 import re
 import stat
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,15 @@ GUIDE_V2 = "---\nname: vidoc\ndescription: 第二版\n---\n"
 def installed(vidoc_home: Path, user_home: Path, fake_uv: Path, source: Path) -> Path:
     assert main(["install", "--from", str(source)]) == 0
     return vidoc_home
+
+
+def test_version_reports_the_version_in_pyproject(capsys: pytest.CaptureFixture[str]) -> None:
+    """发版只改 pyproject.toml 一处，装好的命令报的就是它。"""
+    pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    with pytest.raises(SystemExit) as done:
+        main(["--version"])
+    assert done.value.code == 0
+    assert capsys.readouterr().out.strip() == f"vidoc {pyproject['project']['version']}"
 
 
 def test_install_puts_everything_under_vidoc_home_and_pins_deps(

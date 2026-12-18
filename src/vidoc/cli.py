@@ -12,6 +12,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +58,9 @@ def main(argv: list[str] | None = None) -> int:
         "程序和产物都在 ~/.vidoc/ 里。AI agent 怎么用：运行命令 vidoc skill。",
     )
     parser.add_argument("-v", "--verbose", action="store_true", help=_VERBOSE)
+    parser.add_argument(
+        "--version", action="version", version=f"vidoc {version('vidoc')}", help="打印版本号"
+    )
     # 每条命令也认 -v：写在命令前后都行。命令这一层不给默认值，免得盖掉写在前面的
     verbose = argparse.ArgumentParser(add_help=False)
     verbose.add_argument(
