@@ -5,6 +5,8 @@ description = "把本地视频拆成按秒归属的缩略图和地图，给 AI a
 authors = [
     { name = "Zephyr Huang" }
 ]
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "av>=19.1.0",
