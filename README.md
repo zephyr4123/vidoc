@@ -15,6 +15,17 @@
 
 面向任意 Agent 的视频理解基础设施<br>逐秒拼图 · 原画面取帧 · 声音图表 · 语音转写 · 一视频一目录
 
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/agents-dark.svg">
+  <img src="docs/assets/agents.svg" width="464" alt="适用于 Claude Code、Codex、Antigravity、Pi">
+</picture>
+
+<sub>适用于任意可运行命令、读取图片的 Agent</sub>
+
+<br>
+
 [![最新版本](https://img.shields.io/badge/%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC-v1.0.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![平台 macOS](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS-black?logo=apple) ![Python 3.13 自动安装](https://img.shields.io/badge/Python-3.13%20%C2%B7%20%E8%87%AA%E5%8A%A8%E5%AE%89%E8%A3%85-3776AB?logo=python&logoColor=white) ![接入任意 Agent](https://img.shields.io/badge/%E6%8E%A5%E5%85%A5-%E4%BB%BB%E6%84%8F%20Agent-success) ![无需视频模型](https://img.shields.io/badge/%E8%A7%86%E9%A2%91%E6%A8%A1%E5%9E%8B-%E6%97%A0%E9%9C%80-orange) [![许可证 MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-green)](LICENSE)
 
 [定位](#positioning) · [实测](#benchmark) · [快速上手](#quick-start) · [命令](#commands) · [产物](#artifacts) · [原理](#principles) · [开发](#development)
@@ -31,32 +42,40 @@
 
 <h1 id="positioning">🧭 定位</h1>
 
-以 Claude Code 为代表的 Agent 已具备视频理解能力：借助 FFmpeg 抽帧、拼图，逐图识读。症结不在能否理解，而在以下三点：
+Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下三点：
 
 | 现状 | vidoc |
 | :--- | :--- |
-| **方向缺失**：无从下手，取样方式因次而异 | **由粗及细**：先逐秒浏览全片，再定位到秒，再取原画面 |
-| **均匀取样**：细节与瞬时变化易遗漏，结论多凭推测 | **按变化取样**：逐帧计量新增信息，画面变化处多留帧 |
-| **产物分散**：脚本与帧图散落各处，难以复用与清理 | **集中存放**：一视频一目录，便于查看、复用与删除 |
+| **方向缺失**：无从下手，取样因次而异 | **由粗及细**：逐秒浏览 → 定位到秒 → 取原画面 |
+| **均匀取样**：瞬时变化易遗漏，结论多凭推测 | **按变化取样**：逐帧计量新增信息，变化处多留帧 |
+| **产物分散**：脚本与帧图散落各处 | **集中存放**：一视频一目录，便于查看、复用、删除 |
 
 > 编写代码已是 Agent 的本能；vidoc 旨在使视频理解同样成为其本能，安装即用。
 
+### 设计理念
+
+**CLI 为第一原则**：使用与开发，均以 Agent 为第一使用者。
+
+- **命令即接口**：全部能力以命令提供，人与 Agent 共用同一套
+- **无交互**：不弹窗，不等待输入；批量删除须显式 `--yes`
+- **输出即指引**：每次运行给出产物位置与下一步；出错时退出码非零，原因写明
+- **开发亦然**：测试、门禁、发版同为命令（`vidoc dev`），不另设脚本
+
 ### 特性
 
-- **不绑定 Agent**：命令行工具配一份 skill，凡能运行命令、读取图片的 Agent 均可接入，如 Claude Code、Codex、Antigravity；无需视频多模态模型
-- **无固定流程**：不预设处理流水线，而是提供一组职责明确的命令，由 Agent 按问题自行选择与组合。长视频先逐秒浏览、再逐段定位；特效片段直接取连续帧；配乐直接读声音图表
-- **不限视频类型**：复杂剪辑模板、快节奏剪辑成片、长纪录片、课程录像，以及日常随手拍摄，均以同一组命令处理
-- **可回溯**：每张图、每一格均按编号与时间对应原视频，Agent 亦可自行取帧
+| 不绑定 Agent | 无固定流程 | 不限视频类型 | 可回溯 |
+| :--- | :--- | :--- | :--- |
+| 命令行工具 + skill<br>能运行命令、读取图片<br>无需视频多模态模型 | 一组职责明确的命令<br>由 Agent 按需组合<br>长片、特效、配乐各有其法 | 复杂剪辑模板<br>快节奏剪辑成片<br>长纪录片、课程录像<br>日常随手拍摄 | 每格均标编号与时间<br>任一时间回取原画面 |
 
 <br>
 
 <h1 id="benchmark">📊 实测</h1>
 
-同一道题、同一 Agent，装与未装 vidoc 各运行一次。下图为 Claude Code + Opus 5.5 拆解一支 16 秒剪辑模板的全部工具调用：
+同一道题、同一 Agent，装与未装 vidoc 各运行一次。
 
 <p align="center"><img src="docs/assets/trajectory.zh.svg" width="100%" alt="工具调用时间线：未装 vidoc 时自建处理 33 次，装 vidoc 后 6 次，提前 114 秒答完"></p>
 
-<p><sub>自建处理：不经 vidoc 的 Bash 调用，即自行调用 FFmpeg、编写脚本、整理文件</sub></p>
+<p><sub>Claude Code + Opus 5.5 拆解一支 16 秒剪辑模板的全部工具调用<br>自建处理：不经 vidoc 的 Bash 调用，即自行调用 FFmpeg、编写脚本、整理文件</sub></p>
 
 **Claude Code + Opus 5.5 · 两支高难剪辑短片**
 
@@ -68,8 +87,8 @@
 | 工具出错 | 1 → 0 | 1 → 0 |
 | 新增文件 | 891 个，散落于运行目录 → 88 个，归于 `~/.vidoc` | 347 个，散落于 `/tmp` → 86 个，归于 `~/.vidoc` |
 
-- **Codex + gpt-6.3-astra**：三道题用时均缩短，分别为 −9%、−23%、−7%
-- **完整数据**：四家客户端、三道题，含不占优项，参见[横评报告](docs/benchmark/r1.md)
+- **Codex + gpt-6.3-astra**：三道题用时均缩短（−9%、−23%、−7%）
+- **完整数据**：四家客户端、三道题，含不占优项，见[横评报告](docs/benchmark/r1.md)
 
 <br>
 
@@ -82,11 +101,13 @@ git clone https://github.com/zephyr4123/vidoc.git && cd vidoc
 sh install.sh
 ```
 
-新开终端即可使用全局命令 `vidoc`。无需预装 Python 或 uv；程序、依赖、模型、密钥与全部产物均位于 `~/.vidoc/`。
+- 新开终端即可使用 `vidoc`
+- 无需预装 Python 或 uv
+- 程序、依赖、模型、密钥与产物均位于 `~/.vidoc/`
 
 **2. 接入 Agent**
 
-向 Agent（Claude Code、Codex、Antigravity 等）发送：
+向所用的 Agent 发送：
 
 > 运行 `vidoc skill`，按提示将 vidoc 安装为全局 skill。
 
@@ -96,8 +117,8 @@ sh install.sh
 
 > 详细拆解 `~/Downloads/ref.mp4` 的剪辑手法，剪点与节拍逐一对应。
 
-- **升级**：`vidoc update`，从安装时的源码目录重装
-- **卸载**：`vidoc uninstall --yes`，删除整个 `~/.vidoc/`（含密钥），并移除 PATH 与 skill 软链
+- **升级**：`vidoc update`
+- **卸载**：`vidoc uninstall --yes`，删除 `~/.vidoc/`（含密钥）及 PATH、skill 软链
 
 <br>
 
@@ -135,9 +156,12 @@ vidoc rm <名字>
 vidoc clean --yes
 ```
 
-- **豆包密钥**：`~/.vidoc/keys/doubao.env`，一行 `VOLC_SPEECH_API_KEY=…`，权限 600；需在豆包语音控制台开通录音文件识别 2.0，火山方舟的 ARK Key 不适用
-- **默认引擎与语言**：写入 `~/.vidoc/config.toml` 的 `[speech]`（`engine`、`language`）
-- **输入格式**：FFmpeg 可解码的本地视频（MP4、MOV、MKV、WebM、AVI、GIF 等）与音频（MP3、WAV、M4A、FLAC 等）；音频文件仅适用 `info`、`audio`、`speech`；网络视频需先下载
+- **豆包密钥**：`~/.vidoc/keys/doubao.env`，一行 `VOLC_SPEECH_API_KEY=…`，权限 600
+- **豆包服务**：豆包语音控制台开通「录音文件识别 2.0」；火山方舟的 ARK Key 不适用
+- **默认引擎与语言**：`~/.vidoc/config.toml` 的 `[speech]`（`engine`、`language`）
+- **视频格式**：FFmpeg 可解码的本地视频，如 MP4、MOV、MKV、WebM、AVI、GIF
+- **音频格式**：MP3、WAV、M4A、FLAC 等，适用 `info`、`audio`、`speech`
+- **网络视频**：需先下载
 
 </details>
 
@@ -158,9 +182,9 @@ vidoc clean --yes
 └── .state/     内部状态
 ```
 
-- **一条时间轴**：画面、声音、转写共用同一原点与时间写法；任一产物上的时间可直接传给 `vidoc frame`
-- **增量复用**：同一视频按内容识别，改名亦可；重复运行时，输入、参数与代码均未变化的步骤自动跳过
-- **读法**：见全局 skill（`~/.vidoc/skill/SKILL.md`），每份地图开头均指向此处
+- **一条时间轴**：画面、声音、转写共用原点与时间写法；任一时间可直接传给 `vidoc frame`
+- **增量复用**：按内容识别视频，改名不影响；输入、参数、代码未变的步骤自动跳过
+- **读法**：全局 skill（`~/.vidoc/skill/SKILL.md`），每份地图开头均有指引
 
 <br>
 
@@ -169,9 +193,11 @@ vidoc clean --yes
 <details>
 <summary>按变化取样</summary>
 
-- **信息量计量**：每帧缩略图经 x264 重编码，以字节数计新增信息；滚动、平移与闪回旧画面几乎不计，新内容方才计入
-- **断点预算**：一秒内新增信息累计达预算即追加一张断点帧，相邻两张保留帧之间未被看到的新增信息始终低于预算
-- **分工**：缩略图每格 200 像素宽，承担主线与轮廓，标题、按钮等大字可辨；细节交由 `vidoc frame` 回到原画面
+- **信息量计量**：缩略图经 x264 重编码，以字节数计新增信息
+- **不计重复**：滚动、平移、闪回旧画面几乎不计
+- **断点预算**：一秒内新增信息累计达预算，即追加一张断点帧
+- **未见上限**：两张保留帧之间未见的新增信息，始终低于预算
+- **分工**：缩略图每格宽 200 像素，承担主线与大字；细节由 `vidoc frame` 回取原画面
 - **用量**：主线图竖屏每分钟约 6100 token，横屏约 2150 token
 
 </details>

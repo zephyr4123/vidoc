@@ -15,6 +15,17 @@
 
 Video understanding infrastructure for any agent<br>Per-second sheets · Source frames on demand · Sound charts · Transcripts · One directory per video
 
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/agents-dark.svg">
+  <img src="docs/assets/agents.svg" width="464" alt="Works with Claude Code, Codex, Antigravity and Pi">
+</picture>
+
+<sub>Works with any agent that can run commands and read images</sub>
+
+<br>
+
 [![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![Platform macOS](https://img.shields.io/badge/platform-macOS-black?logo=apple) ![Python 3.13 auto-installed](https://img.shields.io/badge/Python-3.13%20%C2%B7%20auto--installed-3776AB?logo=python&logoColor=white) ![Any agent](https://img.shields.io/badge/agents-any-success) ![No video model required](https://img.shields.io/badge/video%20model-not%20required-orange) [![License MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Positioning](#positioning) · [Benchmark](#benchmark) · [Quick start](#quick-start) · [Commands](#commands) · [Artifacts](#artifacts) · [Principles](#principles) · [Development](#development)
@@ -31,32 +42,40 @@ Video understanding infrastructure for any agent<br>Per-second sheets · Source 
 
 <h1 id="positioning">🧭 Positioning</h1>
 
-Agents such as Claude Code can already understand video: extract frames with FFmpeg, tile them, read them image by image. The issue is not capability, but three gaps:
+Agents can already understand video: extract frames, tile them, read them one by one. The gaps lie elsewhere:
 
 | Today | vidoc |
 | :--- | :--- |
-| **No direction**: no clear starting point; sampling varies from run to run | **Coarse to fine**: browse the whole video second by second, locate the second, then pull the source frames |
-| **Uniform sampling**: details and brief changes slip through; conclusions rest on guesswork | **Change-driven sampling**: new information measured frame by frame; more frames kept where the picture changes |
-| **Scattered artifacts**: scripts and frames spread across directories; hard to reuse or clean up | **Kept together**: one directory per video, easy to view, reuse and remove |
+| **No direction**: no clear starting point; sampling varies run to run | **Coarse to fine**: browse per second → locate the second → pull source frames |
+| **Uniform sampling**: brief changes slip through; conclusions rest on guesswork | **Change-driven sampling**: new information measured per frame; more frames where the picture changes |
+| **Scattered artifacts**: scripts and frames spread across directories | **Kept together**: one directory per video, easy to view, reuse and remove |
 
 > Writing code is already an agent's instinct. vidoc aims to make video understanding one as well — install and use.
 
+### Design philosophy
+
+**CLI first**: in use and in development alike, the agent is the primary user.
+
+- **Commands as the interface**: every capability is a command, shared by people and agents
+- **Non-interactive**: no prompts, no waiting for input; bulk deletion requires an explicit `--yes`
+- **Output as guidance**: every run reports where its artifacts are and what comes next; failures exit non-zero with the reason stated
+- **Development included**: testing, gates and releases are commands too (`vidoc dev`), with no separate scripts
+
 ### Features
 
-- **Not tied to any agent**: a command-line tool plus one skill; any agent that can run commands and read images can use it, such as Claude Code, Codex and Antigravity. No video multimodal model required
-- **No fixed pipeline**: instead of a preset pipeline, a set of commands with clear responsibilities that the agent selects and combines per question. Long videos: browse second by second, then locate segment by segment; effect shots: pull consecutive frames directly; music: read the sound charts directly
-- **Any kind of video**: complex editing templates, fast-cut edits, long documentaries, lecture recordings and everyday phone footage, all handled by the same commands
-- **Traceable**: every image and every cell maps back to the source video by index and timestamp; agents remain free to extract frames on their own
+| Agent-agnostic | No fixed pipeline | Any kind of video | Traceable |
+| :--- | :--- | :--- | :--- |
+| CLI plus a skill<br>For any agent<br>No video model | Focused commands<br>Chosen by the agent<br>Per question | Editing templates<br>Fast-cut edits<br>Documentaries<br>Lectures<br>Everyday footage | Indexed and timed<br>Back to the source |
 
 <br>
 
 <h1 id="benchmark">📊 Benchmark</h1>
 
-Same task, same agent, one run with vidoc and one without. Below: every tool call made by Claude Code + Opus 5.5 while breaking down a 16-second editing template.
+Same task, same agent, one run with vidoc and one without.
 
 <p align="center"><img src="docs/assets/trajectory.en.svg" width="100%" alt="Tool-call timeline: 33 self-built steps without vidoc, 6 with vidoc, answered 114 seconds earlier"></p>
 
-<p><sub>Self-built steps: Bash calls outside vidoc — running FFmpeg, writing scripts, arranging files</sub></p>
+<p><sub>Every tool call made by Claude Code + Opus 5.5 while breaking down a 16-second editing template<br>Self-built steps: Bash calls outside vidoc — running FFmpeg, writing scripts, arranging files</sub></p>
 
 **Claude Code + Opus 5.5 · two fast-cut editing clips**
 
@@ -68,7 +87,7 @@ Same task, same agent, one run with vidoc and one without. Below: every tool cal
 | Tool errors | 1 → 0 | 1 → 0 |
 | New files | 891 scattered in the run directory → 88 in `~/.vidoc` | 347 scattered in `/tmp` → 86 in `~/.vidoc` |
 
-- **Codex + gpt-6.3-astra**: faster on all three tasks: −9%, −23%, −7%
+- **Codex + gpt-6.3-astra**: faster on all three tasks (−9%, −23%, −7%)
 - **Full data**: four clients, three tasks, including results where vidoc did not help — see the [benchmark report](docs/benchmark/r1.md) (in Chinese)
 
 <br>
@@ -82,11 +101,13 @@ git clone https://github.com/zephyr4123/vidoc.git && cd vidoc
 sh install.sh
 ```
 
-Open a new terminal and the global `vidoc` command is ready. No Python or uv needed beforehand; the program, dependencies, models, keys and all artifacts live in `~/.vidoc/`.
+- Open a new terminal and `vidoc` is ready
+- No Python or uv needed beforehand
+- Program, dependencies, models, keys and artifacts all live in `~/.vidoc/`
 
 **2. Connect an agent**
 
-Send this to your agent (Claude Code, Codex, Antigravity, etc.):
+Send this to your agent:
 
 > Run `vidoc skill` and follow its instructions to install vidoc as a global skill.
 
@@ -96,8 +117,8 @@ Ask about any local video or audio file, for example:
 
 > Break down the editing of `~/Downloads/ref.mp4` in detail, matching every cut to the beat.
 
-- **Update**: `vidoc update` reinstalls from the source directory used at install time
-- **Uninstall**: `vidoc uninstall --yes` removes all of `~/.vidoc/` (keys included), the PATH entry and the skill links
+- **Update**: `vidoc update`
+- **Uninstall**: `vidoc uninstall --yes` removes `~/.vidoc/` (keys included), the PATH entry and the skill links
 
 <br>
 
@@ -105,12 +126,12 @@ Ask about any local video or audio file, for example:
 
 | Command | Purpose | Output |
 | :--- | :--- | :--- |
-| `vidoc info` | Basics: duration, picture, codecs, audio tracks, embedded subtitles | Map `README.md` |
-| `vidoc browse` | Per-second browsing: one cell per second, extra sheets where the picture changes | `main/` · `extra/` |
-| `vidoc frame` | Source frames: single frames, consecutive frames, crops, whole-video overview | `detail/` |
-| `vidoc audio` | Sound charts: loudness, bands, onsets, tempo candidates | `audio/` |
-| `vidoc speech` | Transcription: local whisper or cloud Doubao, one timed sentence per line | `speech/` |
-| `vidoc replay` | Verification: rebuild what the agent sees into a video, side by side with the original | `replay/` |
+| `vidoc info` | Basics: duration, picture, codecs, tracks, subtitles | Map `README.md` |
+| `vidoc browse` | Browsing: one cell per second, extras on change | `main/` · `extra/` |
+| `vidoc frame` | Source frames: single, consecutive, cropped, overview | `detail/` |
+| `vidoc audio` | Sound charts: loudness, bands, onsets, tempo | `audio/` |
+| `vidoc speech` | Transcripts: local whisper or cloud Doubao, timed | `speech/` |
+| `vidoc replay` | Verification: what the agent sees, beside the source | `replay/` |
 | `vidoc list` · `rm` · `clean` | Archive: list, remove one, remove all | — |
 
 <details>
@@ -135,9 +156,12 @@ vidoc rm <name>
 vidoc clean --yes
 ```
 
-- **Doubao key**: `~/.vidoc/keys/doubao.env`, one line `VOLC_SPEECH_API_KEY=…`, mode 600; requires the Recorded-Audio Recognition 2.0 service in the Doubao Speech console (Volcengine Ark keys do not work)
-- **Default engine and language**: set `engine` and `language` under `[speech]` in `~/.vidoc/config.toml`
-- **Input**: any local video FFmpeg can decode (MP4, MOV, MKV, WebM, AVI, GIF, …) and audio (MP3, WAV, M4A, FLAC, …); audio files support `info`, `audio` and `speech`; download online videos first
+- **Doubao key**: `~/.vidoc/keys/doubao.env`, one line `VOLC_SPEECH_API_KEY=…`, mode 600
+- **Doubao service**: enable Recorded-Audio Recognition 2.0 in the Doubao Speech console; Volcengine Ark keys do not work
+- **Default engine and language**: `[speech]` in `~/.vidoc/config.toml` (`engine`, `language`)
+- **Video formats**: any local video FFmpeg can decode, such as MP4, MOV, MKV, WebM, AVI, GIF
+- **Audio formats**: MP3, WAV, M4A, FLAC and more, for `info`, `audio` and `speech`
+- **Online videos**: download first
 
 </details>
 
@@ -158,9 +182,9 @@ One directory per video, all under `~/.vidoc/videos/`:
 └── .state/     Internal state
 ```
 
-- **One timeline**: picture, sound and transcript share one origin and one time notation; any time printed on any artifact goes straight into `vidoc frame`
-- **Incremental reuse**: videos are recognized by content, even after renaming; steps whose input, parameters and code are unchanged are skipped
-- **Reading guide**: the global skill (`~/.vidoc/skill/SKILL.md`); every map points to it on its first line
+- **One timeline**: picture, sound and transcript share one origin and notation; any time goes straight into `vidoc frame`
+- **Incremental reuse**: videos recognized by content, renaming included; unchanged steps are skipped
+- **Reading guide**: the global skill (`~/.vidoc/skill/SKILL.md`), referenced at the top of every map
 
 <br>
 
@@ -169,10 +193,12 @@ One directory per video, all under `~/.vidoc/videos/`:
 <details>
 <summary>Change-driven sampling</summary>
 
-- **Measuring information**: each frame's thumbnail is re-encoded with x264; the byte count is the new information. Scrolling, panning and flashbacks to earlier shots cost almost nothing; only new content counts
-- **Breakpoint budget**: once the new information within a second reaches the budget, another breakpoint frame is kept, so the unseen new information between two kept frames always stays below the budget
-- **Division of labor**: thumbnails are 200 px wide per cell, enough for the storyline and large text such as titles and buttons; details go back to the source frame via `vidoc frame`
-- **Cost**: main sheets take about 6,100 tokens per minute for portrait video and about 2,150 for landscape
+- **Measuring information**: thumbnails re-encoded with x264; the byte count is the new information
+- **Repetition ignored**: scrolling, panning and flashbacks to earlier shots cost almost nothing
+- **Breakpoint budget**: once new information within a second reaches the budget, another frame is kept
+- **Bounded gaps**: unseen new information between two kept frames always stays below the budget
+- **Division of labor**: 200 px cells carry the storyline and large text; details go back to the source via `vidoc frame`
+- **Cost**: main sheets take about 6,100 tokens per minute for portrait, about 2,150 for landscape
 
 </details>
 
@@ -185,10 +211,10 @@ Development, testing and releasing are commands as well, run from the source dir
 | Command | Purpose |
 | :--- | :--- |
 | `uv run vidoc …` | Run the current code |
-| `vidoc dev check` | Every gate: tests, lint, formatting, types, dependency rules |
+| `vidoc dev check` | All gates: tests, lint, format, types, imports |
 | `vidoc dev check --whisper` | Plus the real-model transcription test |
-| `vidoc dev release X.Y.Z` | Release: stamp the changelog, bump the version, run the gates, commit, tag, push, create the Release |
-| `vidoc update` | Bring the global command up to the current source |
+| `vidoc dev release X.Y.Z` | Stamp changelog, bump version, gate, tag, push, publish |
+| `vidoc update` | Sync the global command with the source |
 
 - **Test footage**: synthesized on the spot with the system ffmpeg
 - **Real-model test**: uses the model downloaded by `vidoc speech`; speech synthesized with macOS `say`
