@@ -75,13 +75,28 @@ Agents can already understand video: extract frames, tile them, read them one by
 
 **Video prompt reverse-engineering**: under every great AI video, someone asks for the prompt.<br>With vidoc, an agent recovers it shot by shot: subject, framing, camera, light, rhythm.<br>Hand it to a video model to reproduce the shots.
 
-The cases below are examples of how the pieces combine; more will follow.
+The cases below are examples of how the pieces combine; more will follow.<br>Original on the left, result on the right, playing in sync.
+
+### The Great Crusade · mask beat sync
+
+<a href="https://kineto.zephyrxiang.com/assets/be/be6b9513abae555a15d78fdf466560c4f04a4b9e2e095eca360ae4ce5f994b3f.mp4"><img src="docs/assets/cases/dayuanzheng-mask.jpg" width="100%" alt="The Douyin original on the left and the remake on the right, at two matching moments; click to watch side by side"></a>
+
+<p align="center"><sub>11 s · 1080p · 15 paintings · 4 mask reveals · <a href="https://kineto.zephyrxiang.com/assets/be/be6b9513abae555a15d78fdf466560c4f04a4b9e2e095eca360ae4ce5f994b3f.mp4">Watch side by side</a></sub></p>
+
+| Step | How |
+| :--- | :--- |
+| **1. Read** | vidoc reads every frame: 180 BPM, 8-beat cycles, cuts on beats and half-beats |
+| **2. Generate** | One pixel-level prompt reversed from the reading; generated with Kling 4.5 Preview |
+| **3. Cut** | Retimed in code to the original cuts, original sound added; vidoc checks each frame |
+
+- **Original**: mask beat-sync edit by 大贤者贝利萨留考尔 on Douyin ([source](https://www.douyin.com/video/7715859739917558961)); the soundtrack is its original sound
+- **Tools**: vidoc to read and check · Kling 4.5 Preview to generate · FFmpeg to align to the beat
 
 ### Ice and Melt (冰与熔)
 
-<a href="https://kineto.zephyrxiang.com/assets/9d/9dba7c45ef6ad139ce4909818124e7ea9e7235d55dc00466d7edbd57555bdbef.mp4"><img src="docs/assets/cases/bing-yu-rong.jpg" width="100%" alt="Four shots from Ice and Melt, shifting from cold to warm; click to watch"></a>
+<a href="https://kineto.zephyrxiang.com/assets/6d/6dc30f12bb2fd0cf9295b0b2c060731d353dc9558ec9bc593b268895797cb646.mp4"><img src="docs/assets/cases/bing-yu-rong.jpg" width="100%" alt="The Douyin reference on the left and Ice and Melt on the right, at two matching moments; click to watch side by side"></a>
 
-<p align="center"><sub>21 s · 1080p · 44 shots · photoreal sci-fi montage · <a href="https://kineto.zephyrxiang.com/assets/9d/9dba7c45ef6ad139ce4909818124e7ea9e7235d55dc00466d7edbd57555bdbef.mp4">Watch the film</a></sub></p>
+<p align="center"><sub>21 s · 1080p · 44 shots · photoreal sci-fi montage · <a href="https://kineto.zephyrxiang.com/assets/6d/6dc30f12bb2fd0cf9295b0b2c060731d353dc9558ec9bc593b268895797cb646.mp4">Watch side by side</a></sub></p>
 
 | Step | How |
 | :--- | :--- |
@@ -91,7 +106,8 @@ The cases below are examples of how the pieces combine; more will follow.
 
 - **Reference**: sci-fi montage by 一帧宇宙 on Douyin ([source](https://www.douyin.com/video/7641961008700919066)); only the techniques are borrowed, the content is new; the soundtrack is the reference's original sound
 - **Tools**: vidoc to read and check · Kling 4.5 Preview to generate · kineto (Remotion) to cut
-- **Method**: [`skill/remake.md`](skill/remake.md) (in Chinese)
+
+<sub>The originals on the left belong to their authors and are shown for comparison with attribution; rights holders may request removal via an issue.<br>Method: [`skill/remake.md`](skill/remake.md) (in Chinese).</sub>
 
 <br>
 

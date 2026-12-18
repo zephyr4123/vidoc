@@ -75,13 +75,28 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 
 **视频提示词逆向**：AI 视频佳作之下，常有人追问提示词。<br>Agent 借助 vidoc 逐镜读出主体、景别、运镜、光色与节奏，整理为提示词，交由视频模型复现。
 
-以下案例仅为示例，展示组合方式；持续补充。
+以下案例仅为示例，展示组合方式；持续补充。<br>左为原片，右为成片，同步播放。
+
+### 大远征 · 蒙版卡点
+
+<a href="https://kineto.zephyrxiang.com/assets/be/be6b9513abae555a15d78fdf466560c4f04a4b9e2e095eca360ae4ce5f994b3f.mp4"><img src="docs/assets/cases/dayuanzheng-mask.jpg" width="100%" alt="左为抖音原片，右为复刻成片，取两个相同时刻对照；点击观看左右对照"></a>
+
+<p align="center"><sub>11 秒 · 1080p · 15 幅画 · 4 种蒙版拼法 · <a href="https://kineto.zephyrxiang.com/assets/be/be6b9513abae555a15d78fdf466560c4f04a4b9e2e095eca360ae4ce5f994b3f.mp4">观看对照</a></sub></p>
+
+| 步骤 | 做法 |
+| :--- | :--- |
+| **1. 解读** | vidoc 逐帧拆解：180 BPM、八拍一循环，卡片与拼块落在拍与半拍 |
+| **2. 生成** | 逆向出一条像素级提示词，以可灵 4.5 Preview 一次生成全片 |
+| **3. 剪辑** | 以代码按原片剪点逐段变速，配原声，vidoc 逐帧验收 |
+
+- **原片**：抖音 @大贤者贝利萨留考尔「大远征」蒙版卡点（[原链接](https://www.douyin.com/video/7715859739917558961)）；配乐为原片原声
+- **工具**：vidoc 解读与验收 · 可灵 4.5 Preview 生成 · FFmpeg 按拍对齐
 
 ### 冰与熔
 
-<a href="https://kineto.zephyrxiang.com/assets/9d/9dba7c45ef6ad139ce4909818124e7ea9e7235d55dc00466d7edbd57555bdbef.mp4"><img src="docs/assets/cases/bing-yu-rong.jpg" width="100%" alt="《冰与熔》成片的四个镜头，由冷转暖；点击观看成片"></a>
+<a href="https://kineto.zephyrxiang.com/assets/6d/6dc30f12bb2fd0cf9295b0b2c060731d353dc9558ec9bc593b268895797cb646.mp4"><img src="docs/assets/cases/bing-yu-rong.jpg" width="100%" alt="左为抖音参考片，右为新作《冰与熔》，取两个相同时刻对照；点击观看左右对照"></a>
 
-<p align="center"><sub>21 秒 · 1080p · 44 个镜头 · 写实科幻混剪 · <a href="https://kineto.zephyrxiang.com/assets/9d/9dba7c45ef6ad139ce4909818124e7ea9e7235d55dc00466d7edbd57555bdbef.mp4">观看成片</a></sub></p>
+<p align="center"><sub>21 秒 · 1080p · 44 个镜头 · 写实科幻混剪 · <a href="https://kineto.zephyrxiang.com/assets/6d/6dc30f12bb2fd0cf9295b0b2c060731d353dc9558ec9bc593b268895797cb646.mp4">观看对照</a></sub></p>
 
 | 步骤 | 做法 |
 | :--- | :--- |
@@ -89,9 +104,10 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 | **2. 生成** | 依解读结果逆向出分镜与提示词，以可灵 4.5 Preview 一次生成全片 |
 | **3. 剪辑** | 以代码按拍微调每个镜头，vidoc 逐镜验收 |
 
-- **参考片**：抖音「一帧宇宙」科幻混剪（[原链接](https://www.douyin.com/video/7641961008700919066)）；仅借鉴手法，内容为新作；配乐为参考片原声
+- **参考片**：抖音 @一帧宇宙 科幻混剪（[原链接](https://www.douyin.com/video/7641961008700919066)）；仅借鉴手法，内容为新作；配乐为参考片原声
 - **工具**：vidoc 解读与验收 · 可灵 4.5 Preview 生成 · kineto（Remotion）剪辑
-- **做法**：[`skill/remake.md`](skill/remake.md)
+
+<sub>左侧原片版权归原作者，仅作对照展示并注明出处；权利人如需移除，请提交 issue。<br>做法详见 [`skill/remake.md`](skill/remake.md)。</sub>
 
 <br>
 
