@@ -26,7 +26,7 @@ Video understanding infrastructure for any agent<br>Per-second sheets · Source 
 
 <br>
 
-[![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![Platform macOS](https://img.shields.io/badge/platform-macOS-black?logo=apple) ![Python 3.13 auto-installed](https://img.shields.io/badge/Python-3.13%20%C2%B7%20auto--installed-3776AB?logo=python&logoColor=white) ![Any agent](https://img.shields.io/badge/agents-any-success) ![No video model required](https://img.shields.io/badge/video%20model-not%20required-orange) [![License MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Release](https://img.shields.io/badge/release-v1.1.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![Platform macOS](https://img.shields.io/badge/platform-macOS-black?logo=apple) ![Python 3.13 auto-installed](https://img.shields.io/badge/Python-3.13%20%C2%B7%20auto--installed-3776AB?logo=python&logoColor=white) ![Any agent](https://img.shields.io/badge/agents-any-success) ![No video model required](https://img.shields.io/badge/video%20model-not%20required-orange) [![License MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Positioning](#positioning) · [Benchmark](#benchmark) · [Quick start](#quick-start) · [Commands](#commands) · [Artifacts](#artifacts) · [Principles](#principles) · [Development](#development)
 

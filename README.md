@@ -26,7 +26,7 @@
 
 <br>
 
-[![最新版本](https://img.shields.io/badge/%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC-v1.0.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![平台 macOS](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS-black?logo=apple) ![Python 3.13 自动安装](https://img.shields.io/badge/Python-3.13%20%C2%B7%20%E8%87%AA%E5%8A%A8%E5%AE%89%E8%A3%85-3776AB?logo=python&logoColor=white) ![接入任意 Agent](https://img.shields.io/badge/%E6%8E%A5%E5%85%A5-%E4%BB%BB%E6%84%8F%20Agent-success) ![无需视频模型](https://img.shields.io/badge/%E8%A7%86%E9%A2%91%E6%A8%A1%E5%9E%8B-%E6%97%A0%E9%9C%80-orange) [![许可证 MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-green)](LICENSE)
+[![最新版本](https://img.shields.io/badge/%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC-v1.1.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![平台 macOS](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS-black?logo=apple) ![Python 3.13 自动安装](https://img.shields.io/badge/Python-3.13%20%C2%B7%20%E8%87%AA%E5%8A%A8%E5%AE%89%E8%A3%85-3776AB?logo=python&logoColor=white) ![接入任意 Agent](https://img.shields.io/badge/%E6%8E%A5%E5%85%A5-%E4%BB%BB%E6%84%8F%20Agent-success) ![无需视频模型](https://img.shields.io/badge/%E8%A7%86%E9%A2%91%E6%A8%A1%E5%9E%8B-%E6%97%A0%E9%9C%80-orange) [![许可证 MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-green)](LICENSE)
 
 [定位](#positioning) · [实测](#benchmark) · [快速上手](#quick-start) · [命令](#commands) · [产物](#artifacts) · [原理](#principles) · [开发](#development)
 
