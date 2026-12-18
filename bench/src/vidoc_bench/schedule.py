@@ -1,10 +1,12 @@
 """一轮：每家一条线，各线同时跑；线内按题目依次跑，同一道题的两组交替先后。
 
 每条线是一个单独的进程（vidoc-bench lane），日志写在 <轮次>/lanes/<家>.log。按 Ctrl-C
-时各线一起收到中断，正在跑的客户端连同子进程一起结束。
+时各线一起收到中断，正在跑的客户端连同子进程一起结束。只停一条线：给那条线的进程发
+SIGTERM（kill <pid>），同样走收尾。
 """
 
 import logging
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +46,7 @@ def lane(
     client: Client, tasks: list[Task], arms: list[Arm], results_root: Path, timeout: int
 ) -> int:
     """一条线：一家的全部运行依次跑。一次没跑完记下来接着跑下一次。返回没跑完的次数。"""
+    _interruptible()
     failed = 0
     for i, task in enumerate(tasks):
         # 交替先后：同一家前后两次之间有服务端缓存、本机缓存的差别，不让某一组总是先跑
@@ -55,3 +58,17 @@ def lane(
                 log.exception("没跑完：%s / %s / %s", client.name, arm.name, task.name)
                 failed += 1
     return failed
+
+
+def _interruptible() -> None:
+    """SIGINT、SIGTERM 都抛 KeyboardInterrupt，走运行的收尾（停客户端、拆登录）。
+
+    用 & 放到后台启动的进程，shell 会把 SIGINT 设成忽略；SIGTERM 默认直接结束进程、不走收尾，
+    客户端会留在后台接着跑。
+    """
+
+    def stop(signum: int, frame: object) -> None:
+        raise KeyboardInterrupt(signal.Signals(signum).name)
+
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
