@@ -176,7 +176,7 @@ vidoc speech video.mp4 1:20..1:45                    # transcribe the given rang
 vidoc speech video.mp4 --engine doubao --language ko # cloud Doubao with a set language; audio is uploaded to Volcengine, billed by duration
 vidoc replay video.mp4
 vidoc list
-vidoc rm <name>
+vidoc rm video.mp4                                   # remove this video's products; a name from vidoc list also works
 vidoc clean --yes
 ```
 

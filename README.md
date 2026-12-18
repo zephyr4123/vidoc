@@ -176,7 +176,7 @@ vidoc speech 视频.mp4 1:20..1:45                    # 仅对指定区间单独
 vidoc speech 视频.mp4 --engine doubao --language ko # 云端豆包转写并指定语言，音频上传至火山引擎，按时长计费
 vidoc replay 视频.mp4
 vidoc list
-vidoc rm <名字>
+vidoc rm 视频.mp4                                   # 删除该视频的产物；也可写 vidoc list 中的名字
 vidoc clean --yes
 ```
 

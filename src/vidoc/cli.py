@@ -144,8 +144,8 @@ def main(argv: list[str] | None = None) -> int:
         "的 language，没设由引擎自己定：whisper 听开头 30 秒认一种，doubao 按中英文和几种方言听",
     )  # fmt: skip
     command("list", help="列出处理过的视频：原视频、时长、已有的、占用、地图在哪")
-    rm = command("rm", help="删掉指定视频的产物，名字见 vidoc list；原视频不动")
-    rm.add_argument("names", nargs="+", metavar="NAME")
+    rm = command("rm", help="删掉指定视频的产物：给原视频路径，或 vidoc list 里的名字；原视频不动")
+    rm.add_argument("targets", nargs="+", metavar="视频或名字")
     clean = command("clean", help="删掉全部视频的产物；不加 --yes 只列出会删什么")
     clean.add_argument("--yes", action="store_true", help="确认删除")
     inst = command("install", help="把 vidoc 装进 ~/.vidoc/；通常由安装命令 install.sh 调用")
@@ -194,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
             case "list":
                 return _list(root)
             case "rm":
-                return _rm(root, args.names)
+                return _rm(root, args.targets)
             case "clean":
                 return _clean(root, args.yes)
             case "install" | "update":
@@ -557,17 +557,37 @@ def _describe(video_dir: Path, size: int) -> list[str]:
     ]
 
 
-def _rm(root: Path, names: list[str]) -> int:
+def _rm(root: Path, targets: list[str]) -> int:
+    """给 vidoc list 里的名字或原视频路径；有一个找不到就一个都不删。"""
     known = {d.name: d for d in workspace.video_dirs(root)}
-    unknown = [n for n in names if n not in known]
+    found: list[Path] = []
+    unknown: list[str] = []
+    for target in targets:
+        work = _archive(root, known, target)
+        if work is None:
+            unknown.append(target)
+        else:
+            found.append(work)
     if unknown:
-        print(f"没有这些视频：{'、'.join(unknown)}；一个都没删。", file=sys.stderr)
+        print(f"没有这些视频的产物：{'、'.join(unknown)}；一个都没删。", file=sys.stderr)
         print(f"现有的：{'、'.join(known) or '（没有）'}", file=sys.stderr)
         return 1
-    for name in dict.fromkeys(names):
-        workspace.remove(known[name])
-        print(f"已删除 {known[name]}")
+    for work in dict.fromkeys(found):
+        workspace.remove(work)
+        print(f"已删除 {work}")
     return 0
+
+
+def _archive(root: Path, known: dict[str, Path], target: str) -> Path | None:
+    """名字直接对上；是文件就按内容指纹找，和 browse 认视频同一个办法，只找不建。"""
+    if target in known:
+        return known[target]
+    video = Path(target)
+    if not video.is_file():
+        return None
+    fp = workspace.fingerprint(video)
+    work = workspace.video_dir(root / workspace.VIDEOS, video.stem, fp)
+    return work if work.is_dir() else None
 
 
 def _clean(root: Path, yes: bool) -> int:

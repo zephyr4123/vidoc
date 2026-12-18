@@ -90,6 +90,24 @@ def test_rm_removes_named_video_and_refuses_unknown_names(
     assert main(["rm", "../.."]) == 1
 
 
+def test_rm_also_takes_the_video_path(
+    plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """和 info、frame、browse 一样直接给原视频：按内容指纹找产物，改了名、挪了位置也认得。"""
+    assert main(["browse", str(plain_mp4)]) == 0
+    work = only_video(vidoc_home)
+    never = plain_mp4.with_name("没处理过.mp4")
+    never.write_bytes(b"not processed")
+    capsys.readouterr()
+    assert main(["rm", str(never), str(plain_mp4)]) == 1
+    assert work.exists(), "有一个没有产物就一个都不删"
+    assert str(never) in capsys.readouterr().err
+    copy = shutil.copy(plain_mp4, plain_mp4.with_name("改名了.mp4"))
+    assert main(["rm", str(copy), work.name]) == 0
+    assert not work.exists()
+    assert capsys.readouterr().out.count("已删除") == 1, "路径和名字指向同一个，只删一次"
+
+
 def test_clean_needs_yes(
     plain_mp4: Path, vidoc_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
