@@ -52,7 +52,7 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 
 ### 5.1 怎么搭（提议，讨论中）
 
-在本机跑，复用各家已有的登录。每次运行一个目录，这次运行的 HOME 也在里面：各家的配置和状态都落在这个 HOME 里，本机的全局指令、skill、插件、MCP、hooks、记忆自然都读不到；各家自带的 skill 和工具照常（产品默认）。
+在本机跑，复用各家已有的登录，不重新登录。每次运行一个目录，这次运行的 HOME 也在里面：b、c、d 三家的配置和状态都落在这个 HOME 里，本机的全局指令、skill、插件、MCP、hooks、记忆自然都读不到。a 组的登录绑在用户现有的配置目录上，只能沿用那个目录，改用 Claude Code 自带的开关把这些关掉。各家自带的 skill 和工具都照常保留（产品默认）。
 
 **一次运行的目录** `/Users/Shared/vidoc-bench/runs/<编号>/`：
 
@@ -68,10 +68,25 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 
 | 组合 | 配置目录 | 登录怎么接 | 依据 |
 |---|---|---|---|
-| a Claude Code | `CLAUDE_CONFIG_DIR=home/.claude` | 钥匙串里的登录按配置目录分条目，新的配置目录读不到。用 `claude setup-token` 生成一年期令牌（订阅不变），存进钥匙串，启动时以环境变量 `CLAUDE_CODE_OAUTH_TOKEN` 传入，不进命令行参数 | 官方文档。`--bare` 最干净但不认订阅登录；`--restricted` 会拿掉执行命令的工具，跑不了 ffmpeg 和 vidoc |
+| a Claude Code | 沿用 `CLAUDE_CONFIG_DIR=~/.claude-jivu` | 钥匙串目录 `~/Library/Keychains` 软链进这次的 HOME。登录按配置目录存在钥匙串里，所以换一个新的配置目录就读不到；Claude Code 又是按 HOME 去找钥匙串的，所以要软链钥匙串目录 | 实测：临时 HOME 下，不软链时 `claude auth status` 显示未登录，软链后显示已登录（max 订阅）。`--bare` 不认订阅登录；`--restricted` 会拿掉执行命令的工具，跑不了 ffmpeg 和 vidoc |
 | b Codex | `CODEX_HOME=home/.codex` | `auth.json` 软链到本机那份 | 实测：临时目录下 `codex login status` 显示已登录 |
 | c agy | `home/.gemini/` | 令牌文件 `antigravity-oauth-token` 软链到本机那份 | 实测：临时 HOME 下 `agy models` 正常列出模型。agy 写令牌时换成自己的文件，本机那份没动，本机登录照常 |
 | d pi | `--config-dir home/.pi/agent` | 火山方舟的 API key 从钥匙串读，以环境变量传入 | 未装、未验 |
+
+a 组沿用的配置目录里有用户的 112 个 skill、20 个自定义 agent、3 个插件、hooks（PreToolUse、PostToolUse、SessionStart）、CLAUDE.md 和 MCP。逐项用自带的开关关掉：
+
+- 设置文件里的 hooks、插件、env、权限：`--setting-sources project,local`，不读用户级设置；工作目录里没有项目设置；
+- CLAUDE.md：环境变量 `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`；
+- 自动记忆：`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`；
+- MCP：`--strict-mcp-config`，不给 `--mcp-config`；claude.ai 账号上的连接器：`ENABLE_CLAUDEAI_MCP_SERVERS=false`；
+- skill：用 `--settings` 传 `skillOverrides`，把配置目录里的 skill 全部设为 `off`，装 vidoc 的组只留 `vidoc`；
+- 不往用户的配置目录写会话：`--no-session-persistence`、`CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`。会话从 stream-json 输出存进运行目录。
+
+这些开关是否全部生效，每次运行都核对：Claude Code 开头的 `system/init` 事件会列出加载了哪些工具、MCP、插件、skill，适配器逐项检查，有多出来的就作废这次运行。
+
+留下的两处影响：
+- 20 个自定义 agent 没找到关掉的开关，会出现在可派的子 agent 里。它们都和看视频无关，把它们的名字记进报告。
+- 用户的配置目录里会多出少量记录，比如 `.claude.json` 里每个工作目录一条。
 
 Codex 刷新令牌有一个风险，从源码 `codex-rs/login/src/auth/manager.rs`、`storage.rs` 读到：
 
@@ -95,7 +110,7 @@ Codex 刷新令牌有一个风险，从源码 `codex-rs/login/src/auth/manager.r
   - `skill/` 软链到 `~/.vidoc/skill`；
   - 不放 `keys/`，只能用本地 whisper。
 - skill 按各家的方式装：
-  - Claude 放 `home/.claude/skills/vidoc`（skill 目录跟着配置目录走，本机就是这样装的）；
+  - Claude：本机配置目录里已经有 `skills/vidoc`（指向 `~/.vidoc/skill`），两组都在，只靠 `skillOverrides` 区分开关；
   - Codex 和 pi 放 `home/.agents/skills/vidoc`；
   - agy 在 `home/.gemini/config/skills.json` 里登记。软链进 `~/.gemini/config/skills/` 的 skill 读不到正文，见架构文档 1.2。
 
@@ -123,20 +138,20 @@ Codex 刷新令牌有一个风险，从源码 `codex-rs/login/src/auth/manager.r
 
 | 组合 | 实时输出 | 落盘的会话记录 |
 |---|---|---|
-| a | `-p --output-format stream-json --verbose`：每条消息带 usage；结束时 `result` 事件带 `modelUsage`（含子 agent） | `home/.claude/projects/` |
+| a | `-p --output-format stream-json --verbose`：每条消息带 usage；结束时 `result` 事件带 `modelUsage`（含子 agent） | 不落盘（`--no-session-persistence`），以实时输出为准 |
 | b | `exec --json` | `home/.codex/sessions/`，每轮有 `token_count` 事件 |
 | c | `-p --output-format stream-json`：每一步带用量（input、output、thinking、cache_read）、工具名、参数、耗时 | `home/.gemini/antigravity-cli/conversations/`，SQLite 加 protobuf，不解析 |
 | d | `--mode json` | 配置目录下的 sessions |
 
 **为什么不用容器**：容器隔离最彻底，改了哪些文件一条命令就能列全。不用的原因有三条：
 
-- 各家都要在容器里重新登录；
+- 各家都要在容器里重新登录，本机的登录接不过去；
 - 本机装的 whisper 带 Metal 版本的库，Linux 容器里只有 CPU 版，装 vidoc 的组转写会变慢，和实际用法不符（具体差多少没测）；
 - 用户实际就是在本机用这些客户端。
 
 **要一次冒烟测试才能确认的**（要真发请求，每家一个很小的问题，不用视频）：
 
-- a 组：令牌在空配置目录下能用；`system/init` 事件里的 skill、MCP、插件只有自带的。
+- a 组：上面那些开关全部生效，`system/init` 事件里只剩自带的 skill、工具，加上装 vidoc 的组的 vidoc；`--setting-sources` 不含 user 时命令行接不接受。
 - c 组：空 HOME 下 print 模式会不会卡在信任工作区或首次引导；放行后 vidoc 能不能直接跑；模型名和 `--effort` 哪个生效。
 - 装 vidoc 的组：四家都能看到 vidoc skill 并读到正文。
 - 四家的会话记录都能解析出 token、工具调用和看了哪些图。
@@ -213,7 +228,7 @@ Codex 刷新令牌有一个风险，从源码 `codex-rs/login/src/auth/manager.r
 
 ## 11. 待定
 
-1. **环境层怎么搭**：提议见 5.1，讨论中。还要用户做的一步：a 组跑一次 `claude setup-token`。和这一条一起定：c 组的 Gemini 不装 vidoc 时可能直接看视频（之前一次观测里，agy 读不到 skill 正文，就用文件工具直接读了视频，见第 12 节），c 组的对照到底在比什么要先确认。
+1. **环境层怎么搭**：提议见 5.1，讨论中。和这一条一起定：c 组的 Gemini 不装 vidoc 时可能直接看视频（之前一次观测里，agy 读不到 skill 正文，就用文件工具直接读了视频，见第 12 节），c 组的对照到底在比什么要先确认。
 2. **d 组**：豆包的型号和档位；pi 的图片和 skill 支持。
 3. **每支视频问什么**：随视频一起由用户给，还是一起拟；一支视频问一个问题、一个会话，还是一次问几个；要不要测"同一支视频的第二个问题"（vidoc 有缓存，第二问会便宜很多，这也是实际用法）。
 4. **限时**：每次运行最长多久；超时算没答出来，不从结果里剔除。
