@@ -28,7 +28,7 @@
 
 [![最新版本](https://img.shields.io/badge/%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC-v1.1.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![平台 macOS](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS-black?logo=apple) ![Python 3.13 自动安装](https://img.shields.io/badge/Python-3.13%20%C2%B7%20%E8%87%AA%E5%8A%A8%E5%AE%89%E8%A3%85-3776AB?logo=python&logoColor=white) ![接入任意 Agent](https://img.shields.io/badge/%E6%8E%A5%E5%85%A5-%E4%BB%BB%E6%84%8F%20Agent-success) ![无需视频模型](https://img.shields.io/badge/%E8%A7%86%E9%A2%91%E6%A8%A1%E5%9E%8B-%E6%97%A0%E9%9C%80-orange) [![许可证 MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-green)](LICENSE)
 
-[定位](#positioning) · [实测](#benchmark) · [快速上手](#quick-start) · [命令](#commands) · [产物](#artifacts) · [原理](#principles) · [开发](#development)
+[定位](#positioning) · [案例](#cases) · [实测](#benchmark) · [快速上手](#quick-start) · [命令](#commands) · [产物](#artifacts) · [原理](#principles) · [开发](#development)
 
 <br>
 
@@ -66,6 +66,30 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 | 不绑定 Agent | 无固定流程 | 不限视频类型 | 可回溯 |
 | :--- | :--- | :--- | :--- |
 | 命令行工具 + skill<br>能运行命令、读取图片<br>无需视频多模态模型 | 一组职责明确的命令<br>由 Agent 按需组合<br>长片、特效、配乐各有其法 | 复杂剪辑模板<br>快节奏剪辑成片<br>长纪录片、课程录像<br>日常随手拍摄 | 每格均标编号与时间<br>任一时间回取原画面 |
+
+<br>
+
+<h1 id="cases">🎬 案例</h1>
+
+**提高上限**：视频一经精确解读，学习手法、复刻成片均可顺势展开。
+
+以下案例仅为示例，展示组合方式；持续补充。
+
+### 冰与熔
+
+<a href="https://kineto.zephyrxiang.com/assets/9d/9dba7c45ef6ad139ce4909818124e7ea9e7235d55dc00466d7edbd57555bdbef.mp4"><img src="docs/assets/cases/bing-yu-rong.jpg" width="100%" alt="《冰与熔》成片的四个镜头，由冷转暖；点击观看成片"></a>
+
+<p align="center"><sub>21 秒 · 1080p · 44 个镜头 · 写实科幻混剪 · <a href="https://kineto.zephyrxiang.com/assets/9d/9dba7c45ef6ad139ce4909818124e7ea9e7235d55dc00466d7edbd57555bdbef.mp4">观看成片</a></sub></p>
+
+| 步骤 | 做法 |
+| :--- | :--- |
+| **1. 解读** | vidoc 拆解抖音参考片：两段式结构、闪切节奏、低音后一拍一刀、冷暖交替 |
+| **2. 生成** | 依解读结果编写分镜，以可灵 4.5 Preview 一次生成全片 |
+| **3. 剪辑** | 以代码按拍微调每个镜头，vidoc 逐镜验收 |
+
+- **参考片**：抖音「一帧宇宙」科幻混剪（[原链接](https://www.douyin.com/video/7641961008700919066)）；仅借鉴手法，内容为新作；配乐为参考片原声
+- **工具**：vidoc 解读与验收 · 可灵 4.5 Preview 生成 · kineto（Remotion）剪辑
+- **做法**：[`skill/remake.md`](skill/remake.md)
 
 <br>
 

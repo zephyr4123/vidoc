@@ -28,7 +28,7 @@ Video understanding infrastructure for any agent<br>Per-second sheets · Source 
 
 [![Release](https://img.shields.io/badge/release-v1.1.0-blue)](https://github.com/zephyr4123/vidoc/releases/latest) ![Platform macOS](https://img.shields.io/badge/platform-macOS-black?logo=apple) ![Python 3.13 auto-installed](https://img.shields.io/badge/Python-3.13%20%C2%B7%20auto--installed-3776AB?logo=python&logoColor=white) ![Any agent](https://img.shields.io/badge/agents-any-success) ![No video model required](https://img.shields.io/badge/video%20model-not%20required-orange) [![License MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[Positioning](#positioning) · [Benchmark](#benchmark) · [Quick start](#quick-start) · [Commands](#commands) · [Artifacts](#artifacts) · [Principles](#principles) · [Development](#development)
+[Positioning](#positioning) · [Cases](#cases) · [Benchmark](#benchmark) · [Quick start](#quick-start) · [Commands](#commands) · [Artifacts](#artifacts) · [Principles](#principles) · [Development](#development)
 
 <br>
 
@@ -66,6 +66,30 @@ Agents can already understand video: extract frames, tile them, read them one by
 | Agent-agnostic | No fixed pipeline | Any kind of video | Traceable |
 | :--- | :--- | :--- | :--- |
 | CLI plus a skill<br>For any agent<br>No video model | Focused commands<br>Chosen by the agent<br>Per question | Editing templates<br>Fast-cut edits<br>Documentaries<br>Lectures<br>Everyday footage | Indexed and timed<br>Back to the source |
+
+<br>
+
+<h1 id="cases">🎬 Cases</h1>
+
+**A higher ceiling**: once a video is understood precisely, learning its techniques or remaking it follows naturally.
+
+The cases below are examples of how the pieces combine; more will follow.
+
+### Ice and Melt (冰与熔)
+
+<a href="https://kineto.zephyrxiang.com/assets/9d/9dba7c45ef6ad139ce4909818124e7ea9e7235d55dc00466d7edbd57555bdbef.mp4"><img src="docs/assets/cases/bing-yu-rong.jpg" width="100%" alt="Four shots from Ice and Melt, shifting from cold to warm; click to watch"></a>
+
+<p align="center"><sub>21 s · 1080p · 44 shots · photoreal sci-fi montage · <a href="https://kineto.zephyrxiang.com/assets/9d/9dba7c45ef6ad139ce4909818124e7ea9e7235d55dc00466d7edbd57555bdbef.mp4">Watch the film</a></sub></p>
+
+| Step | How |
+| :--- | :--- |
+| **1. Read** | vidoc reads a Douyin reference: two parts, flash cuts, a cut per beat, cold to warm |
+| **2. Generate** | A storyboard from the reading; the whole film generated with Kling 4.5 Preview |
+| **3. Cut** | Every shot trimmed to the beat in code; vidoc checks each shot |
+
+- **Reference**: sci-fi montage by 一帧宇宙 on Douyin ([source](https://www.douyin.com/video/7641961008700919066)); only the techniques are borrowed, the content is new; the soundtrack is the reference's original sound
+- **Tools**: vidoc to read and check · Kling 4.5 Preview to generate · kineto (Remotion) to cut
+- **Method**: [`skill/remake.md`](skill/remake.md) (in Chinese)
 
 <br>
 
