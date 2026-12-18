@@ -438,9 +438,11 @@ def _loudness(measured: sound_contract.Loudness | None) -> str:
 
 
 def _logging(verbose: bool) -> None:
+    """不加 -v 只有要人知道的提醒（第一次下载模型、matplotlib 第一次建字体缓存），只打这句话；
+    -v 时每一步都打，带时间、级别和模块名，排障用。"""
     logging.basicConfig(
         level=logging.INFO if verbose else logging.WARNING,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        format="%(asctime)s %(levelname)s %(name)s %(message)s" if verbose else "%(message)s",
     )
 
 
