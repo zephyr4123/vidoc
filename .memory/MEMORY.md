@@ -16,3 +16,4 @@
 - [文档不当日记本](docs-not-diary.md) — 设计文档只写现在的设计、理由和实测依据，过程留在 git log
 - [隔离够用即可](pragmatic-isolation.md) — 评测环境先在本机跑、复用已有登录，容器只作参考，不为干净走极端
 - [干净即集中](clean-means-concentrated.md) — 干净指产物集中、便于增删查改，不只是少；是用户看重的主要特点
+- [Slogan](slogan.md) — README slogan 定为 Make Video the Agents' Domain, Once Again.，不配副标语
