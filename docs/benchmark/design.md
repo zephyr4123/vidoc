@@ -298,7 +298,7 @@ vidoc-bench round <轮次> --tasks <题...> [--clients ...] [--arms ...]
 ```
 1  cli        命令行；只有它（经 clients/__init__ 的登记表）知道有哪几家
     │
-2  schedule   一轮：每家一条线（进程）同时跑
+2  schedule | report   一轮：每家一条线（进程）同时跑；一轮的报告
     │
 3  runner     一次运行的流程；只认 Client 接口
     │
