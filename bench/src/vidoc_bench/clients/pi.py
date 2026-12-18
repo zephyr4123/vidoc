@@ -1,6 +1,6 @@
 """d 组：pi agent（开源，工具只有 read、bash、edit、write）+ 豆包。
 
-型号和档位待定，冒烟先用 Seed 2.2 Turbo。
+型号 Seed 2.1 Pro（固定版本）。档位用方舟的默认：models.json 不标 reasoning，pi 就不发任何推理参数。
 
 --agent-dir 指到这次的 HOME 里；pi 装在评测目录的 node_modules（不装进全局）。
 pi 把自己包目录里的文档路径写进系统提示，评测目录的路径带 vidoc、通向别的运行的结果：
@@ -29,7 +29,7 @@ from vidoc_bench.record import (
     stdout_events,
 )
 
-MODEL = "doubao-seed-2-2-turbo-261215"
+MODEL = "doubao-seed-2-1-pro-260915"
 PROVIDER = "ark"
 BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
 KEY_FILE = Path.home() / ".config" / "ark.env"
