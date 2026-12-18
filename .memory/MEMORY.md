@@ -13,3 +13,6 @@
 - [macOS awk 比较中文会误判](macos-awk-cjk-compare.md) — UTF-8 下不同中文字符串 == 为真，删除类筛选用 ASCII 标记或 Python
 - [不为十几秒加并行](no-concurrency-for-seconds.md) — 提速先去浪费，不加进程池、线程池；简单到几乎不会出错更重要
 - [定位与下一步](positioning-and-next-use.md) — 解决自己看视频、做视频的痛点；下一期视频制作中真用，按实际问题迭代
+- [文档不当日记本](docs-not-diary.md) — 设计文档只写现在的设计、理由和实测依据，过程留在 git log
+- [隔离够用即可](pragmatic-isolation.md) — 评测环境先在本机跑、复用已有登录，容器只作参考，不为干净走极端
+- [干净即集中](clean-means-concentrated.md) — 干净指产物集中、便于增删查改，不只是少；是用户看重的主要特点

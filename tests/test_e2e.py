@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import av
@@ -277,6 +278,21 @@ def test_the_old_name_prepare_is_gone(
     with pytest.raises(SystemExit) as stop:
         main(["prepare", str(flash_mp4)])
     assert stop.value.code == 2 and not (vidoc_home / "videos").exists()
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+def test_a_notice_without_verbose_is_just_the_sentence(verbose: bool) -> None:
+    """不加 -v 只打要人知道的提醒（第一次下载模型、第一次建字体缓存），就是这句话本身；-v 时
+    每一行带时间、级别和模块名，排障用。新进程里配日志，和命令行一样只配一次。"""
+    said = subprocess.run(
+        [sys.executable, "-c", "import logging; from vidoc import cli; "
+         f"cli._logging({verbose}); logging.getLogger('vidoc.x').warning('第一次转写，先下载')"],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    if verbose:
+        assert re.fullmatch(r"\S+ \S+ WARNING vidoc\.x 第一次转写，先下载\n", said.stderr)
+    else:
+        assert said.stderr == "第一次转写，先下载\n"
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,67 @@
+[project]
+name = "vidoc-bench"
+version = "0.1.0"
+description = "vidoc 横评：同一个客户端和模型，装与不装 vidoc 看同一支视频的对照"
+authors = [
+    { name = "Zephyr Huang" }
+]
+requires-python = ">=3.13"
+# 只用标准库：评测框架不随 vidoc 安装，也不带第三方依赖
+dependencies = []
+
+[project.scripts]
+vidoc-bench = "vidoc_bench.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.18,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.17",
+    "mypy>=2.4.1",
+    "ruff>=0.17.7",
+]
+
+# 和 vidoc 同一套规则；vidoc 那条"不读环境变量"不适用：评测框架本来就要拼各家的环境变量
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+# 中文注释与字符串里的全角标点是有意为之
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["src"]
+
+[tool.importlinter]
+root_package = "vidoc_bench"
+
+[[tool.importlinter.contracts]]
+name = "依赖单向：cli -> runner -> 适配器、题目 -> 环境层 -> 统一格式"
+type = "layers"
+layers = [
+    "vidoc_bench.cli",
+    "vidoc_bench.schedule | vidoc_bench.report",
+    "vidoc_bench.runner",
+    "vidoc_bench.clients | vidoc_bench.task",
+    "vidoc_bench.env",
+    "vidoc_bench.record",
+]
+
+[[tool.importlinter.contracts]]
+name = "runner 只认 Client 接口，不认具体哪一家：新接一家只加一个适配器"
+type = "forbidden"
+source_modules = ["vidoc_bench.runner"]
+forbidden_modules = ["vidoc_bench.clients"]
+ignored_imports = ["vidoc_bench.runner -> vidoc_bench.clients.base"]
+
+[[tool.importlinter.contracts]]
+name = "各家适配器互不依赖（新接的一家自动算进来）"
+type = "independence"
+modules = ["vidoc_bench.clients.*"]
+ignored_imports = ["vidoc_bench.clients.* -> vidoc_bench.clients.base"]

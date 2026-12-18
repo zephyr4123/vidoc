@@ -62,7 +62,7 @@ files = ["src", "tests"]
 testpaths = ["tests"]
 addopts = "-q"
 
-# 架构规则（docs/design/architecture.md 第 1 节），违反即 CI 不过
+# 架构规则（docs/design/architecture.md 第 2 节），违反即 CI 不过
 [tool.importlinter]
 root_package = "vidoc"
 include_external_packages = true

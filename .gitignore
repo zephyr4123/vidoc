@@ -21,3 +21,9 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+
+# 横评：pi 的依赖、合成素材缓存、每次运行的结果（视频、会话记录、产物都不进 git）
+bench/node_modules/
+bench/.cache/
+bench/results/
+bench/media/

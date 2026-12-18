@@ -1,11 +1,13 @@
 """端到端：~/.vidoc/ 里的产物怎么查、怎么删。"""
 
+import json
 import shutil
 from pathlib import Path
 
 import pytest
 
-from tests.conftest import only_video, put_key
+from tests.conftest import FakeWhisper, only_video, put_key
+from vidoc import pipeline
 from vidoc.cli import main
 
 
@@ -45,6 +47,26 @@ def test_list_shows_each_video_with_its_map(
     assert "0:03.00" in out
     assert "token" not in out, "token 随模型而变，只在评测里出现"
     assert str(work / "README.md") in out
+
+
+def test_list_says_an_old_source_record_is_rewritten_by_running_on_the_video(
+    plain_mp4: Path, vidoc_home: Path, fake_whisper: FakeWhisper,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    """取材的记录是旧版 vidoc 留下的：list 读不出原视频和片长，说在原视频上跑一条命令就按新版
+    重写，不叫人 vidoc rm（会把付过费的转写一起删掉）。重写之后转写照样沿用。"""
+    assert main(["speech", str(plain_mp4)]) == 0
+    work = only_video(vidoc_home)
+    (work / ".state" / "source.json").write_text(json.dumps({"version": 1}), encoding="utf-8")
+    monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "升级后的 vidoc")
+    capsys.readouterr()
+    assert main(["list"]) == 0
+    out = capsys.readouterr().out
+    assert "读不了的旧版记录：基本信息" in out and "vidoc info" in out and "vidoc rm" not in out
+    assert main(["info", str(plain_mp4)]) == 0
+    assert "已有：基本信息、转写 1 份" in capsys.readouterr().out.splitlines()
+    assert main(["speech", str(plain_mp4)]) == 0
+    assert fake_whisper.recognized == 1
 
 
 def test_list_on_empty_home_says_so_and_creates_nothing(

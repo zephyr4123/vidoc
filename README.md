@@ -100,4 +100,5 @@ VIDOC_TEST_WHISPER_MODEL=~/.vidoc/models/ggml-small.bin uv run pytest tests/spli
 ## 文档
 
 - [需求](docs/design/requirements.md)：范围、输入、"看全"的粒度
-- [架构](docs/design/architecture.md)：产物与模块边界、流水线、三层归属、取帧规则、实测结果与下一步
+- [架构](docs/design/architecture.md)：产物与模块边界、流水线、三层归属、取帧规则、实测依据与下一步
+- [横评](docs/benchmark/design.md)：vidoc 的效果怎么测，设计与决策（讨论中）
