@@ -47,10 +47,99 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 
 - **机器上的工具**：两组都有 ffmpeg 和 Python，和一台普通开发机一样。拿掉它们就成了 vidoc 对"什么都没有"，不公平。
 - **vidoc 和它的 skill**：只在装 vidoc 的组里装上；不放豆包密钥，转写只有本地 whisper，各组合条件一样，也不产生费用。
-- **干净的客户端配置**：只留登录，不带用户的全局指令、别的 skill、MCP 和记忆。本机全局装了很多 skill，有的本身就会抽帧看视频，会混进不装 vidoc 的组。
+- **干净的客户端配置**：只留登录，不带用户的全局指令、别的 skill、MCP 和记忆。本机全局装了很多 skill，有的本身就会抽帧看视频（如 `ae-lecture-learn`、`ae-yt-to-notes`），会混进不装 vidoc 的组。
 - **每次运行彼此隔离**：新的空工作目录，里面只放视频；新会话；独立的 VIDOC_HOME，不吃上一次留下的缓存。转写模型这类一次性安装预先放好，不算进每次运行的时间。
 
-怎么搭还没定，下一步讨论（第 11 节第 1 条）。
+### 5.1 怎么搭（提议，讨论中）
+
+在本机跑，复用各家已有的登录。每次运行一个目录，这次运行的 HOME 也在里面：各家的配置和状态都落在这个 HOME 里，本机的全局指令、skill、插件、MCP、hooks、记忆自然都读不到；各家自带的 skill 和工具照常（产品默认）。
+
+**一次运行的目录** `/Users/Shared/vidoc-bench/runs/<编号>/`：
+
+- `work/`：工作目录，只放视频，文件名中性。
+- `home/`：这次运行的 HOME。开始时只有接登录用的软链或令牌，装 vidoc 的组另有 skill。
+- `tmp/`：TMPDIR。
+- `vidoc-home/`：VIDOC_HOME，只有装 vidoc 的组有。
+- 原始会话记录、统一格式的轨迹、回答和各项数据，跑完存在同一目录。
+
+放在 `/Users/Shared` 而不是家目录：工作目录往上每一级都可能被客户端当成项目读进去，如 CLAUDE.md、`.agents/skills`。pi 的文档写明会从工作目录逐级往上找 `.agents/skills`。家目录下的 `~/.agents/skills` 放着全部 AE skill 和 vidoc，运行目录放在家目录下就会混进来。`/Users/Shared` 往上到根目录都没有这类文件。
+
+**各家怎么接登录**：
+
+| 组合 | 配置目录 | 登录怎么接 | 依据 |
+|---|---|---|---|
+| a Claude Code | `CLAUDE_CONFIG_DIR=home/.claude` | 钥匙串里的登录按配置目录分条目，新的配置目录读不到。用 `claude setup-token` 生成一年期令牌（订阅不变），存进钥匙串，启动时以环境变量 `CLAUDE_CODE_OAUTH_TOKEN` 传入，不进命令行参数 | 官方文档。`--bare` 最干净但不认订阅登录；`--restricted` 会拿掉执行命令的工具，跑不了 ffmpeg 和 vidoc |
+| b Codex | `CODEX_HOME=home/.codex` | `auth.json` 软链到本机那份 | 实测：临时目录下 `codex login status` 显示已登录 |
+| c agy | `home/.gemini/` | 令牌文件 `antigravity-oauth-token` 软链到本机那份 | 实测：临时 HOME 下 `agy models` 正常列出模型。agy 写令牌时换成自己的文件，本机那份没动，本机登录照常 |
+| d pi | `--config-dir home/.pi/agent` | 火山方舟的 API key 从钥匙串读，以环境变量传入 | 未装、未验 |
+
+Codex 刷新令牌有一个风险，从源码 `codex-rs/login/src/auth/manager.rs`、`storage.rs` 读到：
+
+- 它只在访问令牌到期前 5 分钟内刷新；
+- 刷新时写新文件再改名，所以新令牌只会写进这次运行的目录，不会写回本机；
+- 刷新后旧令牌作废（`refresh_token_reused`），本机就会被登出。
+
+所以每次启动 Codex 前，先查访问令牌的剩余时间。不够就停下，请人在本机跑一条 codex 命令续上。本机这份令牌 2026-12-23 到期，正常 10 天一换。
+
+**机器工具**：
+
+- PATH 只给两样：一个工具目录（ffmpeg、ffprobe、python3、node、git、rg、curl 等），加系统目录。
+- 不给 brew，免得 agent 往本机装东西。
+- `pip install --user` 和各种缓存都落在这次的 HOME 里。
+
+**装 vidoc 的组多出来的**：
+
+- PATH 里的 `vidoc` 是一层记账的包装：记下每次调用的参数、起止时间和退出码，再交给全局的 vidoc。vidoc 自己花的时间就从这里来，和客户端无关。
+- `VIDOC_HOME=vidoc-home`：产物落在这次运行里。
+  - `models/` 软链到 `~/.vidoc/models`，转写模型预先放好；
+  - `skill/` 软链到 `~/.vidoc/skill`；
+  - 不放 `keys/`，只能用本地 whisper。
+- skill 按各家的方式装：
+  - Claude 放 `home/.claude/skills/vidoc`（skill 目录跟着配置目录走，本机就是这样装的）；
+  - Codex 和 pi 放 `home/.agents/skills/vidoc`；
+  - agy 在 `home/.gemini/config/skills.json` 里登记。软链进 `~/.gemini/config/skills/` 的 skill 读不到正文，见架构文档 1.2。
+
+**权限**：四家都用全部放行的方式跑：
+
+- Claude：`--permission-mode bypassPermissions`；
+- Codex：`--dangerously-bypass-approvals-and-sandbox`；
+- agy：`--dangerously-skip-permissions`；
+- pi：本来就不问。
+
+理由有两条：无人值守时没人点批准；各家沙箱的拦法不同，比如 agy 每条 vidoc 命令都会先在沙箱里失败一次，见架构文档 1.2。横评比的是看懂视频，不比批准流程。代价是 agent 能动本机文件，靠运行目录和 PATH 降低风险，事后从轨迹查它有没有装东西、有没有写到运行目录以外。
+
+**并发**：一个订阅一条线，线内一次只跑一个，四条线同时跑。同一个组合的两组在同一条线里交替跑。
+
+**干净程度怎么量**：运行前后对比 `home/`、`work/`、`tmp/`，另外对比 `/tmp`，因为 agent 可能写死 `/tmp`。新增的文件按轨迹里出现的路径，归到对应的那次运行。
+
+**模型和档位怎么传**：
+
+- a：`--model claude-opus-5-5 --effort xhigh`；
+- b：`-m gpt-6.3-astra -c model_reasoning_effort="ultra"`，本机模型缓存里 6.3 Astra 支持 ultra；
+- c：`--model gemini-4-neon-xhigh`，agy 的模型名自带档位，它也有 `--effort`，哪个生效由冒烟测试确认；
+- d：待定。
+
+**会话记录从哪来**：
+
+| 组合 | 实时输出 | 落盘的会话记录 |
+|---|---|---|
+| a | `-p --output-format stream-json --verbose`：每条消息带 usage；结束时 `result` 事件带 `modelUsage`（含子 agent） | `home/.claude/projects/` |
+| b | `exec --json` | `home/.codex/sessions/`，每轮有 `token_count` 事件 |
+| c | `-p --output-format stream-json`：每一步带用量（input、output、thinking、cache_read）、工具名、参数、耗时 | `home/.gemini/antigravity-cli/conversations/`，SQLite 加 protobuf，不解析 |
+| d | `--mode json` | 配置目录下的 sessions |
+
+**为什么不用容器**：容器隔离最彻底，改了哪些文件一条命令就能列全。不用的原因有三条：
+
+- 各家都要在容器里重新登录；
+- 本机装的 whisper 带 Metal 版本的库，Linux 容器里只有 CPU 版，装 vidoc 的组转写会变慢，和实际用法不符（具体差多少没测）；
+- 用户实际就是在本机用这些客户端。
+
+**要一次冒烟测试才能确认的**（要真发请求，每家一个很小的问题，不用视频）：
+
+- a 组：令牌在空配置目录下能用；`system/init` 事件里的 skill、MCP、插件只有自带的。
+- c 组：空 HOME 下 print 模式会不会卡在信任工作区或首次引导；放行后 vidoc 能不能直接跑；模型名和 `--effort` 哪个生效。
+- 装 vidoc 的组：四家都能看到 vidoc skill 并读到正文。
+- 四家的会话记录都能解析出 token、工具调用和看了哪些图。
 
 ## 6. 视频和问题
 
@@ -95,8 +184,8 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 - **环境层**：公用的内核，见第 5 节。
 - **组合适配器**：每个客户端一份，只管各自的怪癖：
   - 装 skill 的方式：各家不同，没有 skill 机制的要换一种方式交给它，pi 是否属于这种还没核实；
-  - 沙箱放行：Antigravity 的沙箱会拦写入 `~/.vidoc`，要加放行规则（架构文档 1.2）；
-  - 无头启动：传入提示、工作目录、模型、档位和限时；
+  - 接登录：每家一种，见 5.1；
+  - 无头启动：传入提示、工作目录、模型、档位和限时，权限全部放行（5.1）；
   - 解析会话记录：把原始记录转成统一格式，读出 token、时间和最终回答。
 - **组**：装 vidoc、不装 vidoc 两种，作为策略交给环境层，决定这次运行的环境里有没有 vidoc。
 - **调度**：按"组合 × 组 × 视频"展开，并行跑；同一个订阅的并发要设上限，各家都有速率限制。
@@ -124,7 +213,7 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 
 ## 11. 待定
 
-1. **环境层怎么搭**（第 5 节）：各家的干净配置怎么做、登录怎么带过去、VIDOC_HOME 怎么隔离、模型怎么预先放好。和这一条一起定：c 组的 Gemini 不装 vidoc 时可能直接看视频（之前一次观测里，agy 读不到 skill 正文，就用文件工具直接读了视频，见第 12 节），c 组的对照到底在比什么要先确认。
+1. **环境层怎么搭**：提议见 5.1，讨论中。还要用户做的一步：a 组跑一次 `claude setup-token`。和这一条一起定：c 组的 Gemini 不装 vidoc 时可能直接看视频（之前一次观测里，agy 读不到 skill 正文，就用文件工具直接读了视频，见第 12 节），c 组的对照到底在比什么要先确认。
 2. **d 组**：豆包的型号和档位；pi 的图片和 skill 支持。
 3. **每支视频问什么**：随视频一起由用户给，还是一起拟；一支视频问一个问题、一个会话，还是一次问几个；要不要测"同一支视频的第二个问题"（vidoc 有缓存，第二问会便宜很多，这也是实际用法）。
 4. **限时**：每次运行最长多久；超时算没答出来，不从结果里剔除。
