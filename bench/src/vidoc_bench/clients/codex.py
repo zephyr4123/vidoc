@@ -167,14 +167,18 @@ def _item(traj: Trajectory, t: float | None, it: dict[str, object]) -> None:
         )
     elif kind == "mcp_tool_call":
         text, images = content_parts(as_dict(it.get("result")).get("content"))
+        args = as_dict(it.get("arguments"))
+        # 自带的看视频工具（video-tool 插件）：把视频交给模型侧的工具去看，和 agy 整段读视频同一类
+        native = str(it.get("tool", "")).startswith("video_understanding.video_view")
         traj.steps.append(
             Step(
                 t,
                 "tool",
                 f"{it.get('server')}.{it.get('tool')}",
-                clip(json.dumps(it.get("arguments"), ensure_ascii=False)),
+                clip(json.dumps(args, ensure_ascii=False)),
                 clip(text),
                 [""] * images,  # 工具直接返回的图，没有路径
+                [str(args.get("source_ref") or args.get("path") or "")] if native else [],
                 error=bool(it.get("error")) or it.get("status") != "completed",
             )
         )
@@ -182,6 +186,30 @@ def _item(traj: Trajectory, t: float | None, it: dict[str, object]) -> None:
         if "agent" in kind or "collab" in kind:
             traj.problems.append(f"派了子 agent（{kind}）")
         traj.steps.append(Step(t, "tool", kind, clip(json.dumps(it, ensure_ascii=False), 300)))
+
+
+def _attach_images(
+    traj: Trajectory, lo: float | None, hi: float | None, missing: int, script: str
+) -> None:
+    """一次调用交给模型的图比 ImageView 事件多：多出来的是脚本里 MCP 工具直接返回的（如自带的
+    video_understanding.video_view），--json 里 MCP 的结果常不带图。补到同一时段的 MCP 那一步上
+    （扣掉它已经带着的），找不到就把这次调用另记一步。"""
+    inside = (
+        []
+        if lo is None or hi is None
+        else [
+            s
+            for s in traj.steps
+            if s.kind == "tool" and "." in s.tool and s.t is not None and lo <= s.t <= hi + 1
+        ]
+    )
+    extra = missing - sum(len(s.images) for s in inside)
+    if extra <= 0:
+        return
+    if inside:
+        inside[-1].images += [""] * extra
+    else:
+        traj.steps.append(Step(hi, "tool", "exec", clip(script), images=[""] * extra))
 
 
 def _add_usage(u: Usage, usage: dict[str, object]) -> None:
@@ -210,6 +238,10 @@ def _from_rollout(
     calls: dict[str, str] = {}
     interfaces: set[str] = set()
     given = 0  # 会话记录里交给模型的图
+    opened: dict[str, float | None] = {}  # 每次调用开始的时间
+    viewed: dict[str, int] = {}  # 调用期间 ImageView 事件认出的图
+    current = ""
+    gaps: list[tuple[float | None, float | None, int, str]] = []
     last_usage: dict[str, object] = {}
     for r in rollout:
         p = as_dict(r.get("payload"))
@@ -217,11 +249,17 @@ def _from_rollout(
         if r.get("type") == "turn_context" and not traj.model:
             traj.model = f"{p.get('model')}（effort {p.get('effort')}）"
         elif kind in ("custom_tool_call", "function_call"):
-            calls[str(p.get("call_id"))] = str(p.get("input") or p.get("arguments") or "")
+            current = str(p.get("call_id"))
+            calls[current] = str(p.get("input") or p.get("arguments") or "")
+            opened[current], viewed[current] = _at(r, started), 0
             interfaces.add(f"{kind}:{p.get('name')}")
         elif kind in ("custom_tool_call_output", "function_call_output"):
             out, images = _output_parts(p.get("output"))
             given += images
+            cid = str(p.get("call_id"))
+            missing = images - viewed.pop(cid, 0)
+            if missing > 0:
+                gaps.append((opened.get(cid), _at(r, started), missing, calls.get(cid, "")))
             if out.startswith("Script failed"):
                 step = Step(
                     _at(r, started), "tool", "exec", clip(calls.get(str(p.get("call_id")), ""))
@@ -231,6 +269,7 @@ def _from_rollout(
         elif kind == "item_completed":
             item = as_dict(p.get("item"))
             if item.get("type") == "ImageView":
+                viewed[current] = viewed.get(current, 0) + 1
                 path = str(item.get("path", ""))
                 traj.steps.append(Step(_at(r, started), "tool", "view_image", path, images=[path]))
         elif kind == "token_count":
@@ -252,6 +291,8 @@ def _from_rollout(
         # 插件自带的 skill（写成 插件:skill，含教用 video_understanding 的 video-tool）启动时
         # 偶尔整批没加载上，原因没查到；同一题两组的条件就不一样了，标出来
         traj.problems.append("这次没加载上插件自带的 skill（如 video-tool）")
+    for lo, hi, missing, script in gaps:
+        _attach_images(traj, lo, hi, missing, script)
     if not completed and last_usage:
         _add_usage(traj.usage, last_usage)
         traj.usage.note += "；没有 turn.completed，取会话记录最后一条 token_count"
