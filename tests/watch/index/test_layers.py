@@ -32,20 +32,20 @@ def test_a_new_video_shows_every_layer_with_its_cost() -> None:
     """52 分钟的课：耗时按片长估，云端引擎写明要上传。"""
     assert layers.summary(LECTURE, NOTHING) == [
         "已有：基本信息",
-        "还没有：逐秒浏览 vidoc browse（约 3 分钟）；声音图表 vidoc audio（约 30 秒）；"
+        "还没有：逐秒浏览 vidoc browse（约 1.5 分钟）；声音图表 vidoc audio（约 30 秒）；"
         "转写 vidoc speech（whisper 本地约 1.5 分钟 · 豆包云端约 4.5 分钟，音频要上传）",
     ]
 
 
 def test_browsing_is_estimated_by_the_frames_it_decodes() -> None:
     """逐秒浏览要解码整片的每一帧：同样长的片子，60 帧/秒的要 30 帧/秒的两倍（1:55、60 帧/秒的
-    宣传片实测 14 秒）；声音这几层只看片长。"""
+    宣传片实测 6 秒）；声音这几层只看片长。"""
     promo = Shape(duration_ms=115_605, fps=60, sound=True)
-    assert layers.offer(layers.BROWSE, promo) == "逐秒浏览 vidoc browse（约 10 秒）"
+    assert layers.offer(layers.BROWSE, promo) == "逐秒浏览 vidoc browse（不到 10 秒）"
     slow = Shape(duration_ms=600_000, fps=30, sound=True)
     fast = Shape(duration_ms=600_000, fps=60, sound=True)
-    assert layers.offer(layers.BROWSE, slow) == "逐秒浏览 vidoc browse（约 40 秒）"
-    assert layers.offer(layers.BROWSE, fast) == "逐秒浏览 vidoc browse（约 1.5 分钟）"
+    assert layers.offer(layers.BROWSE, slow) == "逐秒浏览 vidoc browse（约 20 秒）"
+    assert layers.offer(layers.BROWSE, fast) == "逐秒浏览 vidoc browse（约 40 秒）"
     assert layers.offer(layers.CHARTS, slow) == layers.offer(layers.CHARTS, fast)
 
 
@@ -54,7 +54,7 @@ def test_layers_a_file_cannot_have_are_not_offered() -> None:
     song = Shape(duration_ms=180_000, fps=None, sound=True)
     assert "逐秒浏览" not in layers.summary(song, NOTHING)[1]
     mute = Shape(duration_ms=180_000, fps=30, sound=False)
-    assert layers.summary(mute, NOTHING)[1] == "还没有：逐秒浏览 vidoc browse（约 10 秒）"
+    assert layers.summary(mute, NOTHING)[1] == "还没有：逐秒浏览 vidoc browse（不到 10 秒）"
 
 
 def test_audio_names_only_the_layers_that_would_add_to_its_tables() -> None:
@@ -63,7 +63,7 @@ def test_audio_names_only_the_layers_that_would_add_to_its_tables() -> None:
     line = layers.status("audio", LECTURE, NOTHING)
     assert line == (
         "还没有：转写 vidoc speech（whisper 本地约 1.5 分钟 · 豆包云端约 4.5 分钟，音频要上传），"
-        "表里会多出句子；逐秒浏览 vidoc browse（约 3 分钟），表里会多出画面变化列"
+        "表里会多出句子；逐秒浏览 vidoc browse（约 1.5 分钟），表里会多出画面变化列"
     )
     both = Have(**{**NOTHING.__dict__, "picture_changes": True, "overlaid": WHISPER})
     assert layers.status("audio", LECTURE, both) is None
