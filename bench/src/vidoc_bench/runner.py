@@ -131,9 +131,12 @@ def _checks(facts: dict[str, object], traj: Trajectory, arm: Arm, run: RunDir) -
     _, bad = read_jsonl(run.stdout)
     if bad:
         problems.append(f"实时输出有 {bad} 行读不出，已跳过")
-    text = run.stdout.read_text(encoding="utf-8", errors="replace").lower()
-    if not with_vidoc and "vidoc" not in str(facts["prompt"]).lower() and "vidoc" in text:
-        problems.append("不装 vidoc 的组的实时输出里出现了 vidoc")
+    text = run.stdout.read_text(encoding="utf-8", errors="replace")
+    at = text.lower().find("vidoc")
+    if not with_vidoc and "vidoc" not in str(facts["prompt"]).lower() and at >= 0:
+        # 带上出现处的原文：看得出是读到了 vidoc 本身，还是只在进程列表、路径里瞥见
+        excerpt = " ".join(text[max(0, at - 80) : at + 40].split())
+        problems.append(f"不装 vidoc 的组的实时输出里出现了 vidoc：…{excerpt}…")
     return problems
 
 
