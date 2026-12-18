@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 _KILL_GRACE = 10
 # Client.state 里写成 shared-tmp/<名字> 的，是客户端自己在 /tmp 建的，不当成 agent 留下的
 SHARED_TMP_AREA = "shared-tmp"
+# 运行目录根上框架没建的：运行目录是新建的，里面的都算这次 agent 留下的
+RUN_ROOT_AREA = "run-root"
 
 
 def run_once(
@@ -84,6 +86,11 @@ def summarize(client: Client, arm: Arm, run: RunDir) -> None:
     stamps = [t for t, _ in stdout_events(run.stdout, run.times) if t is not None]
     added = json.loads(run.added.read_text(encoding="utf-8"))
     added[SHARED_TMP_AREA] = files.listing(run.shared_tmp)
+    added[RUN_ROOT_AREA] = {
+        f"{p.name}/{rel}" if p.is_dir() else p.name: size
+        for p in run.strays()
+        for rel, size in (files.listing(p) if p.is_dir() else {"": p.stat().st_size}).items()
+    }
     tools = [s for s in traj.steps if s.kind == "tool"]
     summary = facts | {
         # 第一条事件到达：客户端启动、登录完；最后一条：最终回答。墙钟另含启动和收尾

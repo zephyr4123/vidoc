@@ -55,6 +55,11 @@ class RunDir:
             "vidoc-home": self.vidoc_home,
         }
 
+    def strays(self) -> list[Path]:
+        """运行目录根上框架没建的东西：agent 从工作目录往上一级写的（如 ../analysis）。"""
+        known = {p.name for p in self.areas().values()} | {self.bin.name, self.raw.name}
+        return sorted(p for p in self.root.iterdir() if p.name not in known)
+
     @property
     def raw(self) -> Path:
         """原始输出、记账、统一格式的轨迹和汇总。"""
