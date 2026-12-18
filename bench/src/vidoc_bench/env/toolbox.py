@@ -24,6 +24,23 @@ SYSTEM = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 _SEARCH = os.pathsep.join(("/opt/homebrew/bin", "/usr/local/bin", *SYSTEM))
 
 
+KEYCHAINS = Path("Library") / "Keychains"
+
+
+def link_keychains(run: RunDir) -> None:
+    """macOS 按 HOME 找用户的钥匙串。HOME 换成了这次运行的，就把用户的钥匙串目录软链进来：
+    存在钥匙串里的登录读得到，客户端刷新后的令牌也存得回去（存不进时 macOS 会弹窗）。"""
+    link = run.home / KEYCHAINS
+    link.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    link.symlink_to(Path.home() / KEYCHAINS)
+
+
+def unlink_keychains(run: RunDir) -> None:
+    link = run.home / KEYCHAINS
+    if link.is_symlink():
+        link.unlink()
+
+
 def find(name: str) -> str | None:
     return shutil.which(name, path=_SEARCH)
 

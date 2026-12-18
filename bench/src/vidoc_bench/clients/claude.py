@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 from vidoc_bench.clients.base import Launch
+from vidoc_bench.env import toolbox
 from vidoc_bench.env.arm import Arm
 from vidoc_bench.env.layout import RunDir
 from vidoc_bench.record import (
@@ -32,7 +33,6 @@ from vidoc_bench.record import (
 MODEL = "claude-opus-5-5"
 EFFORT = "xhigh"
 CONFIG_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
-KEYCHAINS = Path.home() / "Library" / "Keychains"
 SUBAGENT_TOOLS = {"Agent", "Task"}
 # 开跑时用户配置目录里有哪些 skill：核对有没有漏进来，重读时按当时的名单
 HOST_SKILLS = "host-user-skills.json"
@@ -51,8 +51,7 @@ class Claude:
 
     def prepare(self, run: RunDir, arm: Arm) -> None:
         (run.raw / HOST_SKILLS).write_text(json.dumps(user_skills(), ensure_ascii=False))
-        (run.home / "Library").mkdir(mode=0o700)
-        (run.home / "Library" / "Keychains").symlink_to(KEYCHAINS)
+        toolbox.link_keychains(run)
         skill = arm.skill(run)
         if skill is not None:
             skills = run.work / ".claude" / "skills"
@@ -91,9 +90,7 @@ class Claude:
         return Launch(argv=argv, env=env)
 
     def cleanup(self, run: RunDir) -> None:
-        link = run.home / "Library" / "Keychains"
-        if link.is_symlink():
-            link.unlink()
+        toolbox.unlink_keychains(run)
 
     def parse(self, run: RunDir, arm: Arm) -> Trajectory:
         traj = Trajectory()

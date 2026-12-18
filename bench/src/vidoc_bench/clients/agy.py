@@ -1,10 +1,11 @@
 """c 组：Antigravity CLI（agy）+ Gemini 4 Neon，xhigh。
 
 HOME 指到这次运行里，本机的全局规则、skill、插件、记忆都读不到。
-登录：agy 先读钥匙串里的令牌（日志 ChainedAuth: authenticated via keyring）。那份令牌一小时过期，
-过期了每次运行都要刷新，写回钥匙串又卡满 5 秒超时，退回写 HOME 下的令牌文件。所以客户端启动要
-多花几秒到十几秒，耗时以第一条事件（init，登录之后才发）为起点就不受影响。令牌文件也软链过来
-作后备；agy 写令牌时会把软链换成自己的文件，本机那份不动；收尾时删掉，不跟着结果归档。
+登录：agy 先读钥匙串里的令牌（日志 ChainedAuth: authenticated via keyring），一小时过期，过期就
+刷新、写回钥匙串。钥匙串按 HOME 找，所以把用户的钥匙串目录软链进来（和 a 组一样）：不软链时
+写不回去，macOS 弹窗"a keychain cannot be found"，agy 卡满 5 秒超时后退回写令牌文件，而且之后
+每次运行都要再刷新一次。令牌文件也软链过来作后备；agy 写令牌文件时会把软链换成自己的文件，本机
+那份不动；收尾时删掉，不跟着结果归档。耗时以第一条事件（init，登录之后才发）为起点，不受登录影响。
 vidoc 的 skill 在 ~/.gemini/config/skills.json 里登记：软链进 ~/.gemini/config/skills/ 的 skill
 只有描述生效、读不到正文（架构文档 1.2）。
 """
@@ -15,6 +16,7 @@ import shutil
 from pathlib import Path
 
 from vidoc_bench.clients.base import Launch
+from vidoc_bench.env import toolbox
 from vidoc_bench.env.arm import Arm
 from vidoc_bench.env.layout import RunDir
 from vidoc_bench.record import Step, Trajectory, Usage, as_dict, clip, count, stdout_events
@@ -28,7 +30,7 @@ TOKEN = Path(".gemini") / "antigravity-cli" / "antigravity-oauth-token"
 
 class Agy:
     name = "agy"
-    state: tuple[str, ...] = ("home/.gemini",)
+    state: tuple[str, ...] = ("home/.gemini", "home/Library/Keychains")
     warm: tuple[str, ...] = ()
 
     def preflight(self) -> None:
@@ -40,6 +42,7 @@ class Agy:
         token = run.home / TOKEN
         token.parent.mkdir(mode=0o700, parents=True)
         token.symlink_to(Path.home() / TOKEN)
+        toolbox.link_keychains(run)
         skill = arm.skill(run)
         if skill is not None:
             config = run.home / ".gemini" / "config"
@@ -64,6 +67,7 @@ class Agy:
         token = run.home / TOKEN
         if token.is_symlink() or token.exists():
             token.unlink()
+        toolbox.unlink_keychains(run)
 
     def parse(self, run: RunDir, arm: Arm) -> Trajectory:
         traj = Trajectory()

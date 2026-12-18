@@ -1,4 +1,5 @@
-"""命令行：冒烟（smoke，单跑一格）、一轮（round，各家各一条线同时跑）、对着原始记录重读（reparse）。
+"""命令行：冒烟（smoke，单跑一格）、一轮（round，各家各一条线同时跑）、报告（report）、
+对着原始记录重读（reparse）。
 
 lane 是 round 起的单条线，一般不直接用。
 """
@@ -9,7 +10,7 @@ import logging
 import sys
 from pathlib import Path
 
-from vidoc_bench import runner, schedule, task
+from vidoc_bench import report, runner, schedule, task
 from vidoc_bench.clients import CLIENTS
 from vidoc_bench.env.arm import ARMS
 from vidoc_bench.env.layout import RESULTS_ROOT, RUNS_ROOT, RunDir
@@ -52,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--arms", nargs="+", choices=sorted(ARMS), default=["plain", "vidoc"])
         q.add_argument("--timeout", type=int, default=ROUND_TIMEOUT, help="秒，超时算没答出来")
 
+    w = sub.add_parser("report", help="一轮的报告，写成 results/<轮次>/report.md")
+    w.add_argument("round_name")
+
     r = sub.add_parser("reparse", help="对着归档的原始记录重读，重写统一格式和汇总")
     r.add_argument("result", type=Path)
 
@@ -79,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
         arms = [ARMS[a] for a in args.arms]
         failed = schedule.lane(CLIENTS[args.client], tasks, arms, args.results_root, args.timeout)
         return 1 if failed else 0
+    if args.command == "report":
+        print(report.write(RESULTS_ROOT / args.round_name))
+        return 0
     run = RunDir(args.result)
     facts = json.loads(run.facts.read_text(encoding="utf-8"))
     runner.summarize(CLIENTS[facts["client"]], ARMS[facts["arm"]], run)

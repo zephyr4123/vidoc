@@ -247,6 +247,10 @@ def _from_rollout(
         "apps": [s for s in skills if s.startswith("mcp__")],
         "tool_interfaces": sorted(interfaces),
     }
+    if not any(":" in name for name in traj.loaded["skills"]):
+        # 插件自带的 skill（写成 插件:skill，含教用 video_understanding 的 video-tool）启动时
+        # 偶尔整批没加载上，原因没查到；同一题两组的条件就不一样了，标出来
+        traj.problems.append("这次没加载上插件自带的 skill（如 video-tool）")
     if not completed and last_usage:
         _add_usage(traj.usage, last_usage)
         traj.usage.note += "；没有 turn.completed，取会话记录最后一条 token_count"
