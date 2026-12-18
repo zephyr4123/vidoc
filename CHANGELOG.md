@@ -1,6 +1,12 @@
 # 更新日志
 
-版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。每一节即对应 GitHub Release 的说明，发版流程见 [README · 开发](README.md#development)。
+版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。每一节即对应 GitHub Release 的说明。改动随手记入「## 未发布」一节，发版时由 `vidoc dev release X.Y.Z` 定为该版本，流程见 [README · 开发](README.md#development)。
+
+## 未发布
+
+- **开发命令** `vidoc dev`：
+  - `dev check`：全部门禁（测试、lint、格式、类型、依赖规则）；`--whisper` 附带真模型转写测试；
+  - `dev release X.Y.Z`：发版，Release 说明取本节；取代 `scripts/release.sh`。
 
 ## 1.0.0 · 2026-12-18
 

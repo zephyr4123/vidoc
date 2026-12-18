@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from vidoc import workspace
@@ -23,6 +24,8 @@ SOURCE_FILE = "source"
 LINKS_FILE = "skill-links"
 # 软链在客户端 skill 目录里的名字，也是 SKILL.md 开头写的 skill 名字
 SKILL_NAME = "vidoc"
+# 认 vidoc 源码目录：有这几个文件，且 pyproject.toml 里的包名是 vidoc
+SOURCE_MARKERS = ("pyproject.toml", "uv.lock", f"{workspace.SKILL}/SKILL.md")
 MARK_BEGIN = "# >>> vidoc >>>"
 MARK_END = "# <<< vidoc <<<"
 # 家目录里 vidoc 自己会建的东西，加上 Finder 打开过目录会留下的元数据；
@@ -41,9 +44,8 @@ class InstallError(Exception):
 def install(root: Path, source: Path) -> Path:
     """从 source（vidoc 源码目录）装进 root，返回全局命令的路径。重复运行就是重装。"""
     source = source.resolve()
-    needed = ("pyproject.toml", "uv.lock", f"{workspace.SKILL}/SKILL.md")
-    if not all((source / name).is_file() for name in needed):
-        raise InstallError(f"{source} 不是 vidoc 源码目录（要有 {'、'.join(needed)}）")
+    if not is_source(source):
+        raise InstallError(f"{source} 不是 vidoc 源码目录（要有 {'、'.join(SOURCE_MARKERS)}）")
     uv = _private_uv(root)
     constraints = root / "env" / "constraints.txt"
     _run_uv(
@@ -61,6 +63,17 @@ def install(root: Path, source: Path) -> Path:
     shutil.copytree(source / workspace.SKILL, skill)
     (root / SOURCE_FILE).write_text(f"{source}\n", encoding="utf-8")
     return root / "bin" / "vidoc"
+
+
+def is_source(path: Path) -> bool:
+    """path 是不是 vidoc 源码目录。安装从这里装，vidoc dev 在这里跑。"""
+    if not all((path / name).is_file() for name in SOURCE_MARKERS):
+        return False
+    try:
+        project = tomllib.loads((path / "pyproject.toml").read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        return False
+    return bool(project.get("project", {}).get("name") == "vidoc")
 
 
 def update(root: Path) -> Path:

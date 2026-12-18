@@ -16,7 +16,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-from vidoc import config, contract_io, installer, pipeline, workspace
+from vidoc import config, contract_io, dev, installer, pipeline, workspace
 from vidoc.split.probe import contract as probe_contract
 from vidoc.split.probe.contract import UnsupportedInput
 from vidoc.split.sound import contract as sound_contract
@@ -158,6 +158,22 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     un = command("uninstall", help="删掉整个 ~/.vidoc/（程序、全部产物、设置和密钥），去掉 PATH")
     un.add_argument("--yes", action="store_true", help="确认卸载")
+    dv = command("dev", help="开发 vidoc 本身：门禁检查、发版；在 vidoc 源码目录里运行")
+    dev_sub = dv.add_subparsers(dest="dev_command", required=True)
+    chk = dev_sub.add_parser(
+        "check", parents=[verbose],
+        help="跑全部门禁：测试、lint、格式、类型、依赖规则；第一个没过就停下",
+    )  # fmt: skip
+    chk.add_argument(
+        "--whisper", action="store_true",
+        help="测试里连真模型转写一起跑：用 vidoc speech 下载的模型，以 macOS 的 say 合成人声",
+    )  # fmt: skip
+    rel = dev_sub.add_parser(
+        "release", parents=[verbose],
+        help="发版：核对分支与版本号，把 CHANGELOG.md 的「## 未发布」一节定为这一版，改版本号，"
+        "跑全部门禁，再提交、打 tag、推送、建 GitHub Release",
+    )  # fmt: skip
+    rel.add_argument("new", metavar="X.Y.Z", help="新版本号，须比当前新")
     args = parser.parse_args(argv)
 
     _logging(args.verbose)
@@ -185,6 +201,10 @@ def main(argv: list[str] | None = None) -> int:
                 return _install(root, args.source if args.command == "install" else None)
             case "skill":
                 return _skill(root, args.dir)
+            case "dev" if args.dev_command == "check":
+                return _dev_check(root, args.whisper)
+            case "dev":
+                return _dev_release(args.new)
             case _:
                 return _uninstall(root, args.yes)
     except _Stop as e:
@@ -619,6 +639,27 @@ def _skill(root: Path, skills_dir: Path | None) -> int:
         print(f"已装好：{link} → {root / workspace.SKILL}；客户端可能要新开会话才会加载")
     else:
         print(f"已经装过：{link}")
+    return 0
+
+
+def _dev_check(root: Path, whisper: bool) -> int:
+    try:
+        source = dev.source_root(Path.cwd())
+        dev.check(source, dev.whisper_model(root) if whisper else None)
+    except dev.DevError as e:
+        print(e, file=sys.stderr)
+        return 1
+    print("门禁全部通过")
+    return 0
+
+
+def _dev_release(new: str) -> int:
+    try:
+        tag = dev.release(dev.source_root(Path.cwd()), new)
+    except dev.DevError as e:
+        print(e, file=sys.stderr)
+        return 1
+    print(f"已发布 {tag}。本机的全局命令要用上新版：vidoc update")
     return 0
 
 

@@ -48,10 +48,12 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 # 决策 18 列出的几个不是设置的：VIDOC_HOME（测试隔离）、安装时的 SHELL、ZDOTDIR、VIDOC_UV，
-# 和 vidoc 写给 matplotlib 的字体缓存位置（MPLCONFIGDIR）；测试要隔离、要选真模型
+# vidoc 写给 matplotlib 的字体缓存位置（MPLCONFIGDIR），以及 vidoc dev 把环境原样交给门禁、
+# 替真模型测试设的 VIDOC_TEST_WHISPER_MODEL；测试要隔离、要选真模型
 "src/vidoc/workspace.py" = ["TID251"]
 "src/vidoc/installer.py" = ["TID251"]
 "src/vidoc/cli.py" = ["TID251"]
+"src/vidoc/dev.py" = ["TID251"]
 "tests/**" = ["TID251"]
 
 [tool.mypy]

@@ -180,18 +180,20 @@ vidoc clean --yes
 
 <h1 id="development">🔧 开发</h1>
 
-仓库内以 `uv run vidoc …` 运行当前代码；如需全局命令同步更新，运行 `vidoc update`。
+开发、测试与发版同样以命令完成，于源码目录内运行：
 
-```bash
-uv run pytest            # 测试（需系统已装 ffmpeg，用于现场合成测试视频）
-uv run ruff check . && uv run ruff format --check .
-uv run mypy
-uv run lint-imports      # 架构依赖规则
-# 真模型转写（默认跳过，门禁中以替身代替）；需先下载模型，以 macOS 的 say 合成人声
-VIDOC_TEST_WHISPER_MODEL=~/.vidoc/models/ggml-small.bin uv run pytest tests/split/speech/test_whisper_real.py
-```
+| 命令 | 用途 |
+| :--- | :--- |
+| `uv run vidoc …` | 以当前代码运行 |
+| `vidoc dev check` | 全部门禁：测试、lint、格式、类型、依赖规则 |
+| `vidoc dev check --whisper` | 另含真模型转写测试 |
+| `vidoc dev release X.Y.Z` | 发版：定版更新日志、改版本号、跑门禁、提交、打 tag、推送、建 Release |
+| `vidoc update` | 全局命令同步至当前源码 |
 
-**发版**：先在 [`CHANGELOG.md`](CHANGELOG.md) 写好新版本一节并提交，再运行 `sh scripts/release.sh X.Y.Z`。脚本核对分支与版本号，改版本号，跑全部门禁，随后提交、打 tag、推送并创建 GitHub Release；任何一步不满足即停下。
+- **测试素材**：系统 ffmpeg 现场合成
+- **真模型测试**：使用 `vidoc speech` 已下载的模型，以 macOS `say` 合成人声
+- **更新日志**：改动随时记入 [`CHANGELOG.md`](CHANGELOG.md) 的「## 未发布」，发版时定为该版本并作为 Release 说明
+- **发版核对**：须在 main、工作区干净、与远端一致；任何一步不满足即停下
 
 <br>
 

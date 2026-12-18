@@ -180,18 +180,20 @@ One directory per video, all under `~/.vidoc/videos/`:
 
 <h1 id="development">🔧 Development</h1>
 
-Inside the repository, run the current code with `uv run vidoc …`; run `vidoc update` to bring the global command up to date.
+Development, testing and releasing are commands as well, run from the source directory:
 
-```bash
-uv run pytest            # tests (need ffmpeg on the system to synthesize test videos)
-uv run ruff check . && uv run ruff format --check .
-uv run mypy
-uv run lint-imports      # architecture dependency rules
-# real-model transcription (skipped by default; the gate uses a stand-in); download the model first, speech is synthesized with macOS say
-VIDOC_TEST_WHISPER_MODEL=~/.vidoc/models/ggml-small.bin uv run pytest tests/split/speech/test_whisper_real.py
-```
+| Command | Purpose |
+| :--- | :--- |
+| `uv run vidoc …` | Run the current code |
+| `vidoc dev check` | Every gate: tests, lint, formatting, types, dependency rules |
+| `vidoc dev check --whisper` | Plus the real-model transcription test |
+| `vidoc dev release X.Y.Z` | Release: stamp the changelog, bump the version, run the gates, commit, tag, push, create the Release |
+| `vidoc update` | Bring the global command up to the current source |
 
-**Releasing**: add a section for the new version to [`CHANGELOG.md`](CHANGELOG.md) and commit it, then run `sh scripts/release.sh X.Y.Z`. The script checks the branch and version, bumps the version, runs every gate, then commits, tags, pushes and creates the GitHub Release; it stops at the first unmet condition.
+- **Test footage**: synthesized on the spot with the system ffmpeg
+- **Real-model test**: uses the model downloaded by `vidoc speech`; speech synthesized with macOS `say`
+- **Changelog**: record changes under `## 未发布` (Unreleased) in [`CHANGELOG.md`](CHANGELOG.md); a release stamps it with the version and publishes it as the Release notes
+- **Release checks**: on main, clean tree, in sync with the remote; stops at the first unmet condition
 
 <br>
 

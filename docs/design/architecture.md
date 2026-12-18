@@ -34,7 +34,7 @@
 | 15 | 一条时间轴：画面、声音、人声共用一个原点（画面流的起点是 0:00；音频文件是音轨的起点）、一种时间写法（`0:05`、`0:05.53`，不在百分之一秒上的写到毫秒 `0:01.967`；一段时间 `0:44..0:50`；解析和格式化只在共享内核 `timeline`）、一套分钟分区（`m0000`）；任何产物里打印的时间，原样写进 `vidoc frame` 或 `vidoc audio` 就能取到同一刻、同一段。整秒的编号（`0:05`）在 `vidoc frame` 里是这一秒的主线格，不是 5 秒整（第 1 节） | 已定 |
 | 16 | 输入也收音频文件（MP3、WAV、M4A、FLAC 等，带封面的也算）：做视频要让 AI 分析配乐，声音这一支本来就不依赖画面。音频文件只走声音这一支，`info`、`audio`、`speech` 照常用，原文件的技术信息打印在 `vidoc audio` 的输出里；地图照样有，只是没有逐秒浏览这一层；`browse`、`frame`、`replay` 没有画面可拆，退出码 2 并指向 `vidoc audio`。产物照样放在 `videos/` 下（1.3、5 节） | 已定 |
 | 17 | 转写做成可换引擎：whisper（whisper.cpp small，本机离线）和豆包语音录音文件识别 2.0（云端，按时长计费），`vidoc speech --engine` 选；`--language` 给语言提示，引擎不认的代码在动手前停下。命令里没写的用设置层（决策 18）的默认值，没设是 whisper、由引擎自己认语言。云端的密钥只放 `~/.vidoc/keys/<引擎>.env`，组和其他人不能有任何权限（600 或 400）：不读环境变量，不经命令行参数，不进日志和错误信息；`rm`、`clean` 只清 `videos/` 碰不到它，卸载时一并删。Qwen3-ASR 不做：要带上 Node 包，太重；它在那个运行库里不给时间，按停顿硬切 10 秒当时间的做法被否决（1.4、5 节） | 已定 |
-| 18 | 设置层：默认值、开关和云端引擎的密钥只从 `~/.vidoc/` 这一层取（`config.py`），整个程序只有这一个来源，别处不读环境变量、不读散在别处的文件。默认值和开关写在 `~/.vidoc/config.toml`（可以没有；现在只有 `[speech]` 的 `engine`、`language`），拼错、写错类型都停下说清，不悄悄跳过；密钥是 `keys/<引擎>.env` 一个引擎一个文件，在动手之前读，没放好就以退出码 4 停下，什么都不导出、不上传，读到的值只交给那个引擎。`VIDOC_HOME`（挪家目录，只给测试隔离）、安装时找 shell 配置用的 `SHELL`、`ZDOTDIR`、找 uv 用的 `VIDOC_UV`，和 vidoc 写给 matplotlib 的字体缓存位置 `MPLCONFIGDIR` 不是设置；除了读写它们的 `workspace.py`、`installer.py`、`cli.py`，别处读环境变量过不了 ruff（TID251），处理视频的代码引 `config` 过不了 import-linter（规则 8） | 已定 |
+| 18 | 设置层：默认值、开关和云端引擎的密钥只从 `~/.vidoc/` 这一层取（`config.py`），整个程序只有这一个来源，别处不读环境变量、不读散在别处的文件。默认值和开关写在 `~/.vidoc/config.toml`（可以没有；现在只有 `[speech]` 的 `engine`、`language`），拼错、写错类型都停下说清，不悄悄跳过；密钥是 `keys/<引擎>.env` 一个引擎一个文件，在动手之前读，没放好就以退出码 4 停下，什么都不导出、不上传，读到的值只交给那个引擎。`VIDOC_HOME`（挪家目录，只给测试隔离）、安装时找 shell 配置用的 `SHELL`、`ZDOTDIR`、找 uv 用的 `VIDOC_UV`，vidoc 写给 matplotlib 的字体缓存位置 `MPLCONFIGDIR`，以及 `vidoc dev` 替真模型测试设的 `VIDOC_TEST_WHISPER_MODEL` 不是设置；除了读写它们的 `workspace.py`、`installer.py`、`cli.py`、`dev.py`，别处读环境变量过不了 ruff（TID251），处理视频的代码引 `config` 过不了 import-linter（规则 8） | 已定 |
 | 19 | 工具箱：一样东西一条命令，平铺、互不触发：`info`（基本信息）、`frame`（原画面）、`browse`（逐秒浏览）、`audio`（声音图表）、`speech`（转写）。要看哪样就跑哪条，不为它先跑别的；跑过的产物互相叠用（转写过整片，声音图表叠上句子；browse 过，叠上画面变化） | 已定 |
 | 20 | 地图是这个视频目录的目录：基本信息，已有的（放在哪、用什么参数或引擎、占多大），读不了的旧版记录（有才写），还没有的（哪条命令出、按片长估要多久、能给什么），跑过逐秒浏览的再加全片的逐秒表。每条看视频的命令结束时按磁盘上实际有的重写，内容没变就不动文件。`vidoc info`、命令输出末尾、`vidoc list` 和地图共用同一份清单（`watch/index/layers.py`）和能力表，几处说法一致（1.5、7.4） | 已定 |
 | 21 | 命令输出分层、按事件给：结果（路径、关键数、用时）总在最前；提醒只在有异常时出（如真上传了云端）；状态最多一行，只提会让这条命令的结果更丰富、又还没有的那一层，写能多出什么、要多久，不用命令语气；第一次碰这个视频时换成一块：概况、已有、还没有和代价、地图在哪；过程日志只在 `-v` 时出。输出只由这次的事件、磁盘现状和静态能力表决定（1.5） | 已定 |
@@ -612,11 +612,12 @@ SSIM 在灰度、缩小 4 倍后计算，取全部 5323 帧的均值。这个尺
 
 ```text
 src/vidoc/
-|-- cli.py                命令入口：info / browse / replay / frame / audio / speech / list / rm / clean / install / update / uninstall / skill（以后加 check / merge）
+|-- cli.py                命令入口：info / browse / replay / frame / audio / speech / list / rm / clean / install / update / uninstall / skill / dev（以后加 check / merge）
 |-- pipeline.py           步骤顺序（写死）与增量判断（指纹没变就跳过）
 |-- workspace.py          家目录 ~/.vidoc/：位置、视频目录命名、按指纹找已有目录、读法、模型、设置、密钥和字体缓存的位置
 |-- config.py             设置层：读 config.toml 的默认值和开关、读 keys/ 里的密钥（决策 18）
 |-- installer.py          vidoc 自己装自己：install / update / uninstall，私有 uv、钉死依赖、shell 配置里的 PATH、skill 的软链和账
+|-- dev.py                开发 vidoc 本身：dev check（全部门禁）、dev release（发版）；固定的开发操作以命令提供，不另写脚本
 |-- contract_io.py        按 contract 读写步骤产物：原子写入、版本校验（版本对不上是 OldVersion）、文件内容的指纹
 |-- views.py              按需取的图（细节、放大的声音）的版本：记在 .state/views/，一样就直接返回
 |-- timeline/             共享内核：编号规则（分钟 -> 秒 -> 断点），时间写法的解析和格式化
