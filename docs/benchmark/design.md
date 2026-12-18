@@ -54,16 +54,16 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 
 在本机跑，复用各家已有的登录，不重新登录。每次运行一个目录，这次运行的 HOME 也在里面：b、c、d 三家的配置和状态都落在这个 HOME 里，本机的全局指令、skill、插件、MCP、hooks、记忆自然都读不到。a 组的登录绑在用户现有的配置目录上，只能沿用那个目录，改用 Claude Code 自带的开关把这些关掉。各家自带的 skill、工具和插件照常保留，属于产品默认（5.2）。
 
-**一次运行的目录** `/Users/Shared/agent-runs/<随机编号>/`，跑完整个挪到 `bench/results/<编号>/`（不进 git）：
+**一次运行的目录** `/Users/Shared/agent-runs/<随机编号>/`，跑完整个挪到 `bench/results/<题目>/<家>-<组>-<编号>/`（不进 git；一轮一个目录时用 `--results-root` 指到 `results/<轮次>`）。没跑完就出错的留在原地，报错里给出位置。
 
-- `work/`：工作目录，只放视频，文件名中性（`clip.mp4`）。
+- `work/`：工作目录，只放视频（APFS 克隆，长片不多占空间），文件名中性（`clip.mp4`）。
 - `home/`：这次运行的 HOME。开始时只有接登录用的软链和登录 shell 的 PATH 设置，装 vidoc 的组另有 skill。
 - `tmp/`：TMPDIR。
 - `bin/`：工具箱，PATH 的第一个目录。
 - `vidoc-home/`：VIDOC_HOME，只有装 vidoc 的组用。
-- `raw/`：实时输出（每行配上到达时间）、stderr、新增文件清单、vidoc 调用记录、统一格式的轨迹和汇总。
+- `raw/`：运行事实 `run.json`（起止、退出码、是否超时、命令行，跑完先落盘，重读时不改）、实时输出（每行配上到达时间）、stderr、新增文件清单、vidoc 调用记录、统一格式的轨迹和汇总。
 
-放在 `/Users/Shared` 而不是家目录：工作目录往上每一级都可能被客户端当成项目读进去，如 CLAUDE.md、`.agents/skills`。pi 会从工作目录逐级往上找 `.agents/skills`，而家目录下的 `~/.agents/skills` 放着全部 AE skill 和 vidoc。`/Users/Shared` 往上到根目录都没有这类文件。目录名不带 vidoc：路径会出现在 agent 看到的环境信息里，不装 vidoc 的组不该从路径上得到提示。
+放在 `/Users/Shared` 而不是家目录：工作目录往上每一级都可能被客户端当成项目读进去，如 CLAUDE.md、`.agents/skills`。pi 会从工作目录逐级往上找 `.agents/skills`，而家目录下的 `~/.agents/skills` 放着全部 AE skill 和 vidoc。`/Users/Shared` 往上到根目录都没有这类文件。目录名不带 vidoc：路径会出现在 agent 看到的环境信息里，不装 vidoc 的组不该从路径上得到提示。客户端自己的路径也一样：pi 把包目录里的文档路径写进系统提示，评测目录的路径带 vidoc，顺着还能找到别的运行的结果，所以包目录克隆一份到 `/Users/Shared/agent-tools/`，用 `PI_PACKAGE_DIR` 指过去。兜底的核对：不装 vidoc 的组，实时输出里出现 vidoc（题目本身不含）就记进问题清单。
 
 **各家怎么接登录**：
 
@@ -71,7 +71,7 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 |---|---|---|---|
 | a Claude Code | 沿用 `CLAUDE_CONFIG_DIR=~/.claude-jivu` | `~/Library/Keychains` 软链进这次的 HOME。登录按配置目录存在钥匙串里，换新配置目录就读不到；Claude Code 又按 HOME 找钥匙串 | 实测：临时 HOME 下不软链显示未登录，软链后显示已登录（max 订阅）。`--bare` 不认订阅登录；`--restricted` 会拿掉执行命令的工具 |
 | b Codex | `CODEX_HOME=home/.codex` | `auth.json` 软链到本机那份 | 冒烟跑通 |
-| c agy | `home/.gemini/` | 令牌文件 `antigravity-oauth-token` 软链到本机那份。agy 写令牌时会换成自己的文件，收尾时删掉，不跟结果归档 | 冒烟跑通，本机那份没动 |
+| c agy | `home/.gemini/` | agy 先读钥匙串里的令牌。那份令牌一小时过期，过期了每次运行都要刷新，写回钥匙串又卡满 5 秒超时，退回写 HOME 下的令牌文件，所以启动多花几秒到十几秒（耗时从第一条事件算起，不受影响，见第 7 节）。令牌文件 `antigravity-oauth-token` 也软链到本机那份作后备；agy 写令牌时会换成自己的文件，收尾时删掉，不跟结果归档 | 冒烟跑通，本机那份没动；agy 日志 `ChainedAuth: authenticated via keyring` |
 | d pi | `--agent-dir home/.pi/agent` | 火山方舟的 key 启动时从 `~/.config/ark.env` 读进环境变量；`models.json` 里只写 `$ARK_API_KEY` 的引用，key 不落盘、不进命令行参数 | 冒烟跑通 |
 
 pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全局。
@@ -116,8 +116,8 @@ pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全
 
 **装 vidoc 的组多出来的**：
 
-- PATH 里的 `vidoc` 是一层记账的包装：记下每次调用的参数、起止时间和退出码，再交给全局的 vidoc。vidoc 自己花的时间从这里来，和客户端无关。
-- `VIDOC_HOME=vidoc-home`：`models/` 软链到 `~/.vidoc/models`，转写模型预先放好；`skill/` 从 `~/.vidoc/skill` 拷一份，跟着结果归档，记下当时的 skill 版本；不放 `keys/`，只能用本地 whisper。
+- PATH 里的 `vidoc` 是一层记账的包装：记下每次调用的参数、起止时间和退出码，再交给全局的 vidoc。vidoc 自己花的时间从这里来，和客户端无关。包装放在 `/Users/Shared/agent-tools/vidoc`，每次运行软链过去：macOS 第一次执行新写的可执行文件要多花约 0.6 秒（按文件算，实测），每次新写一份就会算进这一组。
+- `VIDOC_HOME=vidoc-home`：一次性安装的东西预先放好，不算进每次运行的时间。`models/` 软链到 `~/.vidoc/models`（转写模型）；`env/matplotlib/` 从本机克隆一份（声音图表的字体缓存，没有它第一次 `vidoc audio` 要多花约 7 秒重建）。`skill/` 从 `~/.vidoc/skill` 拷一份，跟着结果归档，记下当时的 skill 版本。不放 `keys/`，只能用本地 whisper。
 - skill 按各家的方式装：
   - Claude：项目级 skill `work/.claude/skills/vidoc`。不读用户级设置时，用户级的 skill 目录也不读，只能放项目级；
   - Codex 和 pi：`home/.agents/skills/vidoc`；
@@ -137,7 +137,7 @@ pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全
   - 客户端每次运行自己的状态（`client-state`）：适配器声明，如 `home/.codex`、`home/.gemini`、`home/.pi` 下的会话记录和状态库；
   - 系统缓存（`system-cache`）：macOS 自带 Python 的字节码缓存；
   - 其余才算 agent 留下的，按区域列出。
-- 另外对比 `/private/tmp`，因为 agent 可能写死 `/tmp`：新增的条目如果 `/tmp/<名字>` 出现在实时输出里，就挪进这次运行的 `raw/shared-tmp/`。
+- 另外对比 `/private/tmp`，因为 agent 可能写死 `/tmp`：新增的条目如果 `/tmp/<名字>` 作为完整的名字出现在实时输出里，就挪进这次运行的 `raw/shared-tmp/`，也算进 agent 留下的；挪走是为了下一次运行看不到它。客户端自己在 `/tmp` 建的（Claude Code 的 `cc-socks`）由适配器声明，不动。并行跑之前要改：同名目录可能正被另一条线用着，不能当场挪走。
 
 **模型和档位**（从记录里核对，不只看配置）：
 
@@ -150,12 +150,18 @@ pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全
 
 | 组合 | 读的记录 | token | 交给模型的图和视频 |
 |---|---|---|---|
-| a | stream-json：assistant 的 `tool_use`、user 的 `tool_result`、`result` 的 `modelUsage` | 输入、缓存读、缓存写、输出；推理不单列，含在输出里 | Read 返回的图片块，路径取自参数 |
-| b | `--json` 的 item 和 `turn.completed`；`home/.codex/sessions/` 的会话记录补模型、档位、加载的 skill 和应用 | 输入（已拆出缓存读）、缓存读、输出、推理（含在输出里） | MCP 结果里的图片块；会话记录里另有的 `input_image` 另记一步 |
+| a | stream-json：assistant 的 `tool_use`、user 的 `tool_result`、`result` 的 `modelUsage` 和结束状态 | 输入、缓存读、缓存写、输出、推理（`thinkingTokens`，含在输出里） | Read 返回的图片块，路径取自参数 |
+| b | `--json` 的 item 和 `turn.completed`；`home/.codex/sessions/` 的会话记录补模型、档位、加载的 skill 和应用、实际用的工具接口、最终回答，以及 `--json` 里没有的两种步骤：`view_image` 看图（`ImageView`）、失败的 exec 脚本 | 输入（已拆出缓存读）、缓存读、输出、推理（含在输出里） | MCP 结果里的图片块（没有路径）；`view_image` 的路径。会话记录里交给模型的 `input_image` 张数和轨迹对不上时记进问题清单 |
 | c | stream-json 的 `step_update` 和 `result`；SQLite 里的会话不解析 | 输入、缓存读、输出、推理（含在输出里）；不报缓存写 | `read_file`、`view_file` 读的图片；读视频、音频文件记为整段交给模型 |
 | d | `--mode json` 的 `message_end`（每条 assistant 消息带用量）、`tool_execution_start/end` | 输入、缓存读、缓存写、输出、推理（含在输出里） | read 返回的图片块 |
 
-实时输出的每一行都记下到达时间，统一格式里每一步都有时间，不依赖各家事件自带的时间戳。读法改了用 `vidoc-bench reparse <结果目录>` 对着原始记录重算，不用重跑。
+实时输出的每一行都记下到达时间，统一格式里每一步都有时间，不依赖各家事件自带的时间戳；四家都记这一步做完的时刻。Codex 会话记录里补的步骤带绝对时间，按运行事实里的开跑时刻对齐到同一个原点。看过的图和视频，路径改写成"区域/相对路径"（如 `vidoc-home/videos/…/m0000-p1.jpg`、`work/frames/f_001.jpg`），归档后能直接打开，跨运行对得上；拿不到路径的写空串。
+
+超时被结束、崩溃时没有最终事件：a 按每条消息累加用量（输出偏少，推理不单列），b 取会话记录最后一条 `token_count`，c 按每步报的用量累加，d 本来就逐条累加；note 里写明。
+
+和是哪一家无关的核对在 runner 里统一做，记进问题清单：没拿到最终回答；这家报了 skill 清单的，装 vidoc 的组里没有 vidoc、不装的组里有 vidoc（agy 不报清单）；实时输出有读不出的行（四家现在都只输出 JSON）；不装 vidoc 的组的实时输出里出现 vidoc。装 vidoc 的组另记 vidoc 调用的次数、总时长、失败次数，次数为 0 即装了没用上。
+
+读法改了用 `vidoc-bench reparse <结果目录>` 对着原始记录重算，不用重跑。重读只读归档：核对要用的本机状态（a 组用户的 skill 名单、b 组用户全局 AGENTS.md 的暗号）开跑时就记进 `raw/`。
 
 **为什么不用容器**：容器隔离最彻底，改了哪些文件一条命令就能列全。不用的原因有三条：
 
@@ -215,8 +221,8 @@ pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全
 
 每次运行记下：
 
-- **时间**：墙钟时间，从发出提示算到最终回答；vidoc 命令本身花的时间另记。
-- **token**：按类型分开记，包括输入、缓存读、缓存写、输出、推理；图片另记张数和像素。不折算成钱：多数组合是订阅，以后再按遥测数据折算成额度的百分比。
+- **时间**：第一条事件和最后一条事件的到达时间，"更快"看两者之差：第一条之前是客户端启动和登录（agy 刷新令牌要多花几秒到十几秒），最后一条是最终回答，之后还有几秒收尾（Codex 3 到 6 秒）。进程从启动到退出的墙钟另记。vidoc 命令本身花的时间另记。
+- **token**：按类型分开记，包括输入、缓存读、缓存写、输出、推理；图片另记张数（像素还没记）。不折算成钱：多数组合是订阅，以后再按遥测数据折算成额度的百分比。
 - **会话轨迹（最重要）**：原始记录原样存一份；另转成统一格式，每一步记时间、工具、参数、输出摘要、看了哪些图，方便跨客户端对照。
 - **路径和产物**：取了哪些时刻、看了哪些图、有没有回到原画面核对；工作目录、临时目录在运行前后的差异，即新增了哪些文件、各多大；装 vidoc 的组另存它的 VIDOC_HOME。
 - **碰壁**：失败的命令、报错和重试。
@@ -226,7 +232,7 @@ pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全
 
 | 预设 | 看什么 |
 |---|---|
-| 更快 | 墙钟时间、工具调用次数、碰壁次数 |
+| 更快 | 第一条到最后一条事件的时间、工具调用次数、碰壁次数 |
 | 更细、更好 | 两组的回答并排看；取样的路径：看了多少、看得多细、有没有回到原画面核对 |
 | 更干净 | 工作目录、临时目录里留下的文件 |
 | 弱配置是睁眼 | d 组两组的回答和轨迹 |
@@ -243,29 +249,31 @@ pi 装在 `bench/node_modules`，版本锁在 `package-lock.json`，不装进全
 vidoc-bench smoke --client <c> --arm <a> [--task smoke|probe]
 │
 └─ runner.run_once
-   ├─ client.preflight()   登录还在、令牌够用
+   ├─ client.preflight()   可执行文件在、登录还在、令牌够用
    ├─ layout.create()      /Users/Shared/agent-runs/<id>/  work home tmp bin vidoc-home raw
+   ├─ files.clone()        视频克隆进 work/
    ├─ 环境层（四家共用）
-   │  ├─ toolbox.stock()   bin/ 放工具软链；PATH = bin/ + 系统目录
-   │  ├─ 最小环境变量      HOME TMPDIR PATH LANG USER LOGNAME SHELL TERM
+   │  ├─ toolbox.environ() 最小环境变量 HOME TMPDIR PATH LANG USER LOGNAME SHELL TERM；
+   │  │                    bin/ 放工具软链，PATH = bin/ + 系统目录
    │  └─ arm.setup()       组（策略）：Plain | WithVidoc
-   ├─ 适配器（每家一个）
+   ├─ try ───────────────────────────────────────────────
    │  ├─ client.prepare()  接登录、按自家方式装 skill
-   │  └─ client.launch()   无头启动的命令行，加这一家的环境变量
-   ├─ toolbox.pin()        登录 shell 读完系统配置后把 PATH 改回来
-   ├─ warm.lay()           把这一家的底座克隆进来
-   ├─ files 快照（前）     work home tmp vidoc-home，加 /private/tmp
-   ├─ 执行                 子进程；逐行收实时输出并记到达时间；超时结束整个进程组
-   ├─ client.cleanup()     拆登录桥，无论成败都跑
+   │  ├─ client.launch()   无头启动的命令行，加这一家的环境变量
+   │  ├─ toolbox.pin()     登录 shell 读完系统配置后把 PATH 改回来
+   │  ├─ warm.lay()        把这一家的底座克隆进来
+   │  ├─ files 快照（前）  work home tmp vidoc-home，加 /private/tmp
+   │  └─ 执行              子进程；逐行收实时输出并记到达时间；超时、Ctrl-C 结束整个进程组
+   ├─ finally ── client.cleanup()  拆登录桥
+   ├─ 运行事实落盘         raw/run.json：起止、退出码、是否超时、命令行
    ├─ files 对比（后）     新增文件清单、/tmp 认领，写进 raw/
    ├─ warm.collect()       这次的底座版本挪回底座
-   ├─ 归档                 整个运行目录挪到 bench/results/<id>/
-   └─ summarize()          client.parse() -> 统一格式 -> raw/trajectory.json、raw/summary.json
+   ├─ 归档                 整个运行目录挪到 bench/results/<题目>/<家>-<组>-<id>/
+   └─ summarize()          client.parse() -> 路径改成相对 -> 统一核对 -> raw/trajectory.json、raw/summary.json
 
 vidoc-bench reparse <结果目录>  ->  summarize()：读法改了，对着原始记录重算
 ```
 
-**模块分层**：上层只依赖下层，可以跨层，反过来不行。由 import-linter 检查，接在 CI 里；另有两条：runner 不认具体哪一家，各家适配器互不依赖。
+**模块分层**：上层只依赖下层，可以跨层，反过来不行。由 import-linter 检查，接在 CI 里；另有两条：runner 只认 `clients.base`，各家适配器互不依赖。后两条按通配写，新接的一家自动算进来。
 
 ```
 1  cli        命令行；只有它（经 clients/__init__ 的登记表）知道有哪几家
@@ -279,18 +287,18 @@ vidoc-bench reparse <结果目录>  ->  summarize()：读法改了，对着原�
 5  record     统一格式：Trajectory、Step、Usage；读实时输出
 ```
 
-- **环境层** `env/`：公用的内核，见第 5 节。`layout` 建运行目录，`toolbox` 管 PATH，`arm` 是两组（策略），`warm` 管客户端底座，`files` 管前后快照和 `/tmp` 认领。
+- **环境层** `env/`：公用的内核，见第 5 节。`layout` 定所有目录和 `raw/` 下的文件名、建运行目录，`toolbox` 管环境变量和 PATH，`arm` 是两组（策略），`warm` 管客户端底座，`files` 管克隆、前后快照、新增文件分类和 `/tmp` 认领。
 - **适配器** `clients/`：每家一个，实现同一个 `Client` 接口，只管各自的怪癖：
   - `preflight`：开跑前核对登录；
   - `prepare`：接登录、装 skill；
   - `launch`：无头启动的命令行，模型、档位、权限全部放行；
   - `cleanup`：拆登录桥；
-  - `parse`：把原始记录转成统一格式，读出 token、每一步、看了哪些图、最终回答，并核对加载了什么；
-  - `state`、`warm`：声明哪些新增文件是客户端自己的状态，其中哪些是能跨运行共用的纯缓存。
+  - `parse`：把原始记录转成统一格式，读出 token、每一步、看了哪些图、最终回答，并做只属于这一家的核对（如 a 组用户的 skill 有没有关干净）；和是哪一家无关的核对在 runner 里统一做；
+  - `state`、`warm`：声明哪些新增文件是客户端自己的状态（含它在 `/tmp` 建的，写成 `shared-tmp/<名字>`），其中哪些是能跨运行共用的纯缓存。
 - **题目** `task.py`：视频加问题，提示四家共用一份。
 - **统一格式** `record.py`：每一步记时间、类型、工具、参数摘要、输出摘要、交给模型的图和整段视频音频、是否出错；外加模型、用量、加载了什么、问题清单、最终回答。
 - **新接一家**：加一个适配器，在 `clients/__init__.py` 的登记表里加一行，其余不动。
-- **还没做**：调度，即按"组合 × 组 × 视频"展开、每个订阅一条线并行跑；报告。
+- **还没做**：调度，即按"组合 × 组 × 视频"展开、每个订阅一条线并行跑（开并行前先改 `/tmp` 认领，见第 5 节）；报告；图片的像素。
 
 ## 9. 报告
 
