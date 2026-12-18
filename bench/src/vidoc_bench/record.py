@@ -44,9 +44,16 @@ class Trajectory:
     problems: list[str] = field(
         default_factory=list
     )  # 这一格可能不能用的原因：多加载了东西、派了子 agent
+    # 订阅额度用了百分之几：窗口（five_hour、seven_day）→ [这次第一次报的, 最后一次报的]。
+    # 共用账号里别人同时在用的也算在里面；客户端报了才有（Claude、Codex）
+    quota: dict[str, list[float]] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, object]:
         return asdict(self)
+
+    def quota_seen(self, window: str, percent: float) -> None:
+        first = self.quota.get(window, [percent])[0]
+        self.quota[window] = [first, percent]
 
 
 def as_dict(value: object) -> dict[str, object]:

@@ -46,6 +46,7 @@ name = "依赖单向：cli -> runner -> 适配器、题目 -> 环境层 -> 统�
 type = "layers"
 layers = [
     "vidoc_bench.cli",
+    "vidoc_bench.schedule",
     "vidoc_bench.runner",
     "vidoc_bench.clients | vidoc_bench.task",
     "vidoc_bench.env",

@@ -195,6 +195,10 @@ def _add_usage(u: Usage, usage: dict[str, object]) -> None:
     u.note = "reasoning 是 Codex 报的 reasoning_output_tokens，已含在 output 里"
 
 
+# 额度窗口按分钟认，名字和 Claude 报的一致
+_WINDOWS = {300: "five_hour", 10080: "seven_day"}
+
+
 def _from_rollout(
     traj: Trajectory, rollout: list[dict[str, object]], started: float, completed: bool
 ) -> None:
@@ -230,6 +234,12 @@ def _from_rollout(
                 traj.steps.append(Step(_at(r, started), "tool", "view_image", path, images=[path]))
         elif kind == "token_count":
             last_usage = as_dict(as_dict(p.get("info")).get("total_token_usage")) or last_usage
+            limits = as_dict(p.get("rate_limits"))
+            for key in ("primary", "secondary"):
+                w = as_dict(limits.get(key))
+                used, minutes = w.get("used_percent"), count(w.get("window_minutes"))
+                if isinstance(used, int | float):
+                    traj.quota_seen(_WINDOWS.get(minutes, f"{minutes}_min"), float(used))
         elif kind == "task_complete":
             traj.answer = str(p.get("last_agent_message") or "")
     traj.loaded = {

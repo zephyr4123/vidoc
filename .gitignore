@@ -26,3 +26,4 @@ __pycache__/
 bench/node_modules/
 bench/.cache/
 bench/results/
+bench/media/

@@ -1,11 +1,20 @@
-"""一道题：一支视频加一个问题。提示词四家共用，只在这里拼。"""
+"""一道题：一支视频加一个问题。提示词四家共用，只在这里拼。
 
+正式的题在 tasks/<名字>.toml（进 git）；视频在 media/（不进 git），按哈希认，
+换了素材对不上就停下。冒烟和环境探针是代码里现成合成的。
+"""
+
+import hashlib
 import subprocess
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 from vidoc_bench.env import toolbox
-from vidoc_bench.env.layout import CACHE
+from vidoc_bench.env.layout import BENCH, CACHE
+
+TASKS_DIR = BENCH / "tasks"
+MEDIA = BENCH / "media"
 
 # 四家同一句：子 agent 的用量和轨迹各家记法不同、有的记不全，统一要求不派
 NO_SUBAGENT = "不要派任何子 agent（subagent），所有工作由你自己完成。"
@@ -74,4 +83,29 @@ def probe() -> Task:
     )
 
 
-TASKS = {"smoke": smoke, "probe": probe}
+BUILTIN = {"smoke": smoke, "probe": probe}
+
+
+def names() -> list[str]:
+    return sorted(BUILTIN) + sorted(p.stem for p in TASKS_DIR.glob("*.toml"))
+
+
+def load(name: str) -> Task:
+    if name in BUILTIN:
+        return BUILTIN[name]()
+    path = TASKS_DIR / f"{name}.toml"
+    if not path.exists():
+        raise RuntimeError(f"没有这道题：{path}")
+    spec = tomllib.loads(path.read_text(encoding="utf-8"))
+    video = MEDIA / spec["video"]
+    if not video.exists():
+        raise RuntimeError(
+            f"题目 {name} 的视频不在 {video}（素材不进 git，来源写在 {path.name} 里）"
+        )
+    with open(video, "rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    if digest != spec["sha256"]:
+        raise RuntimeError(f"题目 {name} 的视频和登记的哈希对不上：{video}")
+    return Task(
+        name=name, video=video, filename=spec["filename"], question=spec["question"].strip()
+    )

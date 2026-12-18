@@ -1,16 +1,11 @@
 """运行前后的文件对比：量"干净程度"，即 agent 在哪里留下了什么。
 
-这次运行的 work、home、tmp、vidoc-home 整个对比；另外看 /tmp 顶层，agent 可能写死 /tmp。
+这次运行的 work、home、tmp、vidoc-home 整个对比；/tmp 顶层另见 shared_tmp。
 """
 
-import re
-import shutil
 import subprocess
 from pathlib import Path
 
-from vidoc_bench.env.layout import RunDir
-
-SHARED_TMP = Path("/private/tmp")
 # macOS 自带的 Python（/usr/bin/python3）往 HOME 里写的字节码缓存，和 agent 干活无关
 SYSTEM_CACHES = ("home/Library/Caches/com.apple.python/",)
 
@@ -65,31 +60,3 @@ def classify(
     return {
         k: {"files": len(v), "megabytes": round(sum(v.values()) / 1e6, 2)} for k, v in split.items()
     }
-
-
-def claim_shared_tmp(before: set[str], run: RunDir, own: tuple[str, ...]) -> dict[str, list[str]]:
-    """/tmp 顶层新出现的：这次的会话输出里出现过 /tmp/<名字> 的，算 agent 这次留下的，搬进归档
-    （本机不留东西，下一次运行也看不到它）；客户端自己的（own，如 Claude 的 cc-socks）不动；
-    其余可能是本机别的程序建的，只列出来不动。
-
-    现在一次只跑一个；并行跑之前要改：同名目录可能正被另一次运行用着，不能当场搬走。
-    """
-    text = run.stdout.read_text(encoding="utf-8", errors="replace")
-    mine, others = [], []
-    for name in sorted(shared_tmp() - before):
-        if name in own:
-            continue
-        if re.search(rf"/tmp/{re.escape(name)}(?![\w.-])", text):
-            run.shared_tmp.mkdir(exist_ok=True)
-            shutil.move(SHARED_TMP / name, run.shared_tmp / name)
-            mine.append(name)
-        else:
-            others.append(name)
-    return {"moved_into_run": mine, "unclaimed": others}
-
-
-def shared_tmp() -> set[str]:
-    try:
-        return {p.name for p in SHARED_TMP.iterdir()}
-    except PermissionError as e:
-        raise RuntimeError(f"读不了 {SHARED_TMP}：{e}") from e

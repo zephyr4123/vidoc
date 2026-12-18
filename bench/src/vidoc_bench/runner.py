@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from vidoc_bench.clients.base import Client
-from vidoc_bench.env import files, toolbox, warm
+from vidoc_bench.env import files, shared_tmp, toolbox, warm
 from vidoc_bench.env.arm import Arm
 from vidoc_bench.env.layout import RunDir, create
 from vidoc_bench.record import Trajectory, read_jsonl, stdout_events
@@ -52,7 +52,7 @@ def run_once(
             facts["argv"] = launch.argv
             facts["client_warm"] = warm.lay(client.name, client.warm, run)
             before = {k: files.listing(p) for k, p in run.areas().items()}
-            tmp_before = files.shared_tmp()
+            tmp_before = shared_tmp.listing()
             facts |= _execute(launch.argv, run, env, timeout)
         finally:
             client.cleanup(run)
@@ -60,7 +60,9 @@ def run_once(
         _write(
             run.added, {k: files.added(before[k], files.listing(p)) for k, p in run.areas().items()}
         )
-        facts["shared_tmp"] = files.claim_shared_tmp(tmp_before, run, _own_tmp(client))
+        facts["shared_tmp"] = shared_tmp.claim(
+            tmp_before, run, _own_tmp(client), float(str(facts["started_epoch"]))
+        )
         _write(run.facts, facts)
         warm.collect(client.name, client.warm, run)
     except BaseException:
@@ -89,6 +91,7 @@ def summarize(client: Client, arm: Arm, run: RunDir) -> None:
         "answer_seconds": stamps[-1] if stamps else None,
         "model": traj.model,
         "usage": traj.to_json()["usage"],
+        "quota": traj.quota,
         "tool_calls": len(tools),
         "tool_errors": sum(1 for s in tools if s.error),
         "images_viewed": sum(len(s.images) for s in traj.steps),
@@ -114,6 +117,10 @@ def _checks(facts: dict[str, object], traj: Trajectory, arm: Arm, run: RunDir) -
             problems.append("装 vidoc 的组里没有 vidoc skill")
         if not with_vidoc and "vidoc" in skills:
             problems.append("不装 vidoc 的组里出现了 vidoc skill")
+    claimed = facts.get("shared_tmp")
+    contested = claimed.get("contested") if isinstance(claimed, dict) else None
+    for name, others in (contested or {}).items():
+        problems.append(f"和同时在跑的运行 {'、'.join(others)} 用了同一个 /tmp/{name}")
     _, bad = read_jsonl(run.stdout)
     if bad:
         problems.append(f"实时输出有 {bad} 行读不出，已跳过")

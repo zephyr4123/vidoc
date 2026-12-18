@@ -143,6 +143,12 @@ class Claude:
                     text, images = content_parts(block.get("content"))
                     called.output = clip(text)
                     called.images = [str(given.get("file_path", ""))] * images
+            elif kind == "rate_limit_event":
+                windows = as_dict(as_dict(ev.get("rate_limit_info")).get("unifiedWindows"))
+                for window, info in windows.items():
+                    used = as_dict(info).get("utilization")  # 0–1
+                    if isinstance(used, int | float):
+                        traj.quota_seen(window, round(used * 100, 1))
             elif kind == "result":
                 final = True
                 traj.answer = str(ev.get("result", ""))

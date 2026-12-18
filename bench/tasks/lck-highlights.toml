@@ -1,0 +1,11 @@
+# b 类：长纪录片。考长时里又细又模糊的问题：要在 40 分钟里找出每个人的高光、数清楚、讲明白。
+# 调 vidoc 时用过：第七轮实测完整分析过；skill 的 speech.md 里“韩语采访转成了英文，是引擎认错了
+# 语言，加 --language 重转”这条读法来自它。装 vidoc 的组在这支片子上有主场优势。
+source = "B 站 BV1p9U3z1Eo7，【中字完整版】2026LCK纪录片-Gen.G篇"
+prepared = "去掉元数据（ffmpeg -map_metadata -1 -c copy）"
+video = "lck-geng.mp4"  # 40:20，1920×1080，30 帧/秒，韩语采访为主、英文解说，画面压着中文字幕
+sha256 = "129e4dabbdf8063de2a1d82be8bfe113e0a66fde49a9a55f51834d2c73da8f89"
+filename = "video.mp4"
+question = """
+这部纪录片里，谁的高光时刻最多？都是哪些高光？请详细讲解。
+"""
