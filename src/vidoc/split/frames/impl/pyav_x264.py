@@ -11,7 +11,7 @@ from fractions import Fraction
 
 import av
 import numpy as np
-from av.video.reformatter import ColorRange
+from av.video.reformatter import ColorRange, VideoReformatter
 
 NAME = "x264-cqp28-ref16"
 # 分析用缩略图的像素数固定，不同宽高比的视频信息量可比
@@ -42,13 +42,18 @@ class InfoMeter:
         }
         self._enc = enc
         self._n = 0
+        # 转 YUV 的缩放器留着复用：每帧新建会连带新建一组线程，和编码器的线程抢调度
+        self._to_yuv = VideoReformatter()
 
     def measure(self, rgb: np.ndarray) -> int:
         """rgb 是已经转正、缩成分析尺寸的画面。"""
         # 色彩范围写死：RGB 是全范围，编码用标准的有限范围。不跟着原视频的元数据走，
         # 否则同一画面在不同视频里量出来的信息不一样
-        yuv = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(
-            format="yuv420p", src_color_range=ColorRange.JPEG, dst_color_range=ColorRange.MPEG
+        yuv = self._to_yuv.reformat(
+            av.VideoFrame.from_ndarray(rgb, format="rgb24"),
+            format="yuv420p",
+            src_color_range=ColorRange.JPEG,
+            dst_color_range=ColorRange.MPEG,
         )
         yuv.pts = self._n
         self._n += 1

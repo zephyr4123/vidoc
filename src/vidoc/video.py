@@ -4,6 +4,7 @@
 """
 
 import bisect
+import functools
 import logging
 import math
 from collections.abc import Callable, Generator, Iterator
@@ -15,6 +16,7 @@ from pathlib import Path
 
 import av
 import numpy as np
+from av.video.reformatter import VideoReformatter
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +109,9 @@ def upright(
 ) -> np.ndarray:
     """缩放到 width × height（转正后的尺寸），按旋转信息转正，返回 RGB 数组。"""
     w, h = (height, width) if rotation % 180 else (width, height)
-    arr = frame.reformat(width=w, height=h, format="rgb24", interpolation=interpolation)
+    arr = _scaler(w, h, interpolation).reformat(
+        frame, width=w, height=h, format="rgb24", interpolation=interpolation
+    )
     rgb = arr.to_ndarray()
     if rotation == 0:
         return rgb
@@ -117,9 +121,19 @@ def upright(
 def resize(image: np.ndarray, width: int, height: int, interpolation: str = "AREA") -> np.ndarray:
     """把 RGB 数组缩放到 width × height：从转正后的画面裁下一块后，再缩成格子用。"""
     frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(image), format="rgb24")
-    return frame.reformat(
-        width=width, height=height, format="rgb24", interpolation=interpolation
-    ).to_ndarray()
+    return (
+        _scaler(width, height, interpolation)
+        .reformat(frame, width=width, height=height, format="rgb24", interpolation=interpolation)
+        .to_ndarray()
+    )
+
+
+@functools.lru_cache(maxsize=8)
+def _scaler(width: int, height: int, interpolation: str) -> VideoReformatter:
+    """同一种输出（尺寸、插值）共用一个缩放器。frame.reformat 每次新建一个，连带新建一组缩放
+    线程，和取帧时 x264 的线程抢调度：LCK（40 分钟）取帧每帧缩图从 0.12 毫秒涨到 0.96 毫秒。
+    输入换了规格，缩放器自己重建，结果和新建的逐字节相同。"""
+    return VideoReformatter()
 
 
 def _stream(container: av.container.InputContainer, stream_index: int) -> av.VideoStream:
