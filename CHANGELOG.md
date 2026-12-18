@@ -2,7 +2,7 @@
 
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。每一节即对应 GitHub Release 的说明。改动随手记入「## 未发布」一节，发版时由 `vidoc dev release X.Y.Z` 定为该版本，流程见 [README · 开发](README.md#development)。
 
-## 未发布
+## 1.1.1 · 2026-12-18
 
 - **`vidoc rm` 接受原视频路径**：与 info、frame、browse 一致，按内容指纹找到产物；改名、移动后同样认得。`vidoc list` 中的名字照常可用。
 

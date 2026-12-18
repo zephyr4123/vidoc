@@ -1,6 +1,6 @@
 [project]
 name = "vidoc"
-version = "1.1.0"
+version = "1.1.1"
 description = "面向任意 Agent 的视频理解基础设施：逐秒拼图、原画面取帧、声音图表、语音转写，一视频一目录"
 authors = [
     { name = "Zephyr Huang" }
