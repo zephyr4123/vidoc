@@ -41,6 +41,11 @@ MIN_TOKEN_HOURS = 3
 class Codex:
     name = "codex"
     state: tuple[str, ...] = ("home/.codex",)
+    warm: tuple[str, ...] = (
+        "home/.codex/plugins/cache",
+        "home/.codex/cache",
+        "home/.codex/models_cache.json",
+    )
 
     def preflight(self) -> None:
         left = (_expires_at(CODEX_HOME / AUTH) - time.time()) / 3600

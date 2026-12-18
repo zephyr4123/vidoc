@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from vidoc_bench.clients.base import Client
-from vidoc_bench.env import files, toolbox
+from vidoc_bench.env import files, toolbox, warm
 from vidoc_bench.env.arm import CALLS, Arm
 from vidoc_bench.env.layout import RunDir, create
 from vidoc_bench.record import STDOUT, TIMES
@@ -50,6 +50,7 @@ def run_once(
     launch = client.launch(run, arm, task.prompt())
     env |= launch.env
     toolbox.pin(run.home, env["PATH"])
+    laid = warm.lay(client.name, client.warm, run)
 
     areas = {"work": run.work, "home": run.home, "tmp": run.tmp, "vidoc-home": run.vidoc_home}
     before = {k: files.listing(p) for k, p in areas.items()}
@@ -61,6 +62,7 @@ def run_once(
         client.cleanup(run)
     added = {k: files.added(before[k], files.listing(p)) for k, p in areas.items()}
     new_in_tmp = files.claim_shared_tmp(tmp_before, run.raw)
+    warm.collect(client.name, client.warm, run)
 
     summary = {
         "id": run.root.name,
@@ -74,6 +76,7 @@ def run_once(
         "exit_code": exit_code,
         "timed_out": timed_out,
         "shared_tmp": new_in_tmp,
+        "client_warm": laid,
         "vidoc_calls": _vidoc_calls(run),
     }
     (run.raw / ADDED).write_text(json.dumps(added, ensure_ascii=False, indent=1))
@@ -88,7 +91,7 @@ def summarize(client: Client, arm: Arm, run: RunDir, summary: dict[str, object])
     steps = traj.steps
     added = json.loads((run.raw / ADDED).read_text(encoding="utf-8"))
     summary |= {
-        "files_added": {k: _size_summary(v) for k, v in _split_state(added, client.state).items()},
+        "files_added": {k: _size_summary(v) for k, v in _split_state(added, client).items()},
         "model": traj.model,
         "usage": traj.to_json()["usage"],
         "tool_calls": sum(1 for s in steps if s.kind == "tool"),
@@ -158,18 +161,22 @@ def _vidoc_calls(run: RunDir) -> list[dict[str, object]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
-def _split_state(
-    added: dict[str, dict[str, int]], state: tuple[str, ...]
-) -> dict[str, dict[str, int]]:
-    """各区域的新增里，把客户端自己的状态（第一次启动装的插件、缓存、会话库）和系统缓存单拎出来，
-    剩下的才是 agent 干活留下的。state 写成"区域/前缀"，如 home/.codex。"""
-    prefixes = tuple(f"{s}/" for s in state)
-    split: dict[str, dict[str, int]] = {"client-state": {}, "system-cache": {}}
+def _split_state(added: dict[str, dict[str, int]], client: Client) -> dict[str, dict[str, int]]:
+    """各区域的新增里，把客户端自己的东西和系统缓存单拎出来，剩下的才是 agent 干活留下的。
+
+    客户端自己的又分两类：底座路径下的（client-warm，底座齐了应该接近 0，不为 0 说明这次运行
+    还在下载）和每次运行自己的状态（client-state：会话记录、状态库）。路径写成"区域/前缀"。
+    """
+    warm = tuple(f"{w}/" for w in client.warm) + client.warm
+    state = tuple(f"{s}/" for s in client.state)
+    split: dict[str, dict[str, int]] = {"client-warm": {}, "client-state": {}, "system-cache": {}}
     for area, found in added.items():
         split[area] = {}
         for rel, size in found.items():
             key = f"{area}/{rel}"
-            if key.startswith(prefixes):
+            if key.startswith(warm):
+                split["client-warm"][key] = size
+            elif key.startswith(state):
                 split["client-state"][key] = size
             elif key.startswith(SYSTEM_CACHES):
                 split["system-cache"][key] = size

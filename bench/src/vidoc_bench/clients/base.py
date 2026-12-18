@@ -18,6 +18,8 @@ class Client(Protocol):
     name: str
     # 客户端自己的状态（区域/前缀，如 home/.codex）：量干净程度时和 agent 留下的分开
     state: tuple[str, ...]
+    # 其中能跨运行共用的纯缓存（第一次启动从网上下的），环境层存一份、每次克隆进去（env/warm.py）
+    warm: tuple[str, ...]
 
     def preflight(self) -> None:
         """开跑前核对：登录还在、令牌够用。不行就抛错，说清要人做什么。"""

@@ -27,6 +27,7 @@ TOKEN = Path(".gemini") / "antigravity-cli" / "antigravity-oauth-token"
 class Agy:
     name = "agy"
     state: tuple[str, ...] = ("home/.gemini",)
+    warm: tuple[str, ...] = ()
 
     def preflight(self) -> None:
         if not (Path.home() / TOKEN).exists():
