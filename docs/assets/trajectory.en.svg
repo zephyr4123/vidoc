@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 270" width="880" height="270" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, &#x27;PingFang SC&#x27;, &#x27;Hiragino Sans GB&#x27;, &#x27;Microsoft YaHei&#x27;, &#x27;Helvetica Neue&#x27;, Arial, sans-serif">
+<rect width="880" height="270" rx="20" fill="#FFFFFF"/>
+<rect x="0.5" y="0.5" width="879" height="269" rx="20" fill="none" stroke="#E5E5EA"/>
+<text x="32" y="34" font-size="15" font-weight="600" fill="#1D1D1F">Without vidoc</text>
+<text x="846" y="34" font-size="12" fill="#6E6E73" text-anchor="end">Answered in 523 s · 33 self-built steps · 891 new files (run dir)</text>
+<text x="32" y="60" font-size="11" fill="#6E6E73">Self-built</text>
+<line x1="150" y1="56" x2="846" y2="56" stroke="#E5E5EA" stroke-width="1"/>
+<circle cx="157.9" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="159.8" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="165.8" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="170.2" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="176.8" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="179.9" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="200.2" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="206.2" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="210.2" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="244.2" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="258.2" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="268.4" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="280.3" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="293.1" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="320.7" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="332.2" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="358.0" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="372.2" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="381.8" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="396.6" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="419.4" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="427.5" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="435.9" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="448.1" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="470.2" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="483.5" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="521.9" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="529.6" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="542.7" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="561.3" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="572.3" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="622.4" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="673.8" cy="56" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<text x="32" y="80" font-size="11" fill="#6E6E73">vidoc</text>
+<line x1="150" y1="76" x2="846" y2="76" stroke="#E5E5EA" stroke-width="1"/>
+<text x="32" y="100" font-size="11" fill="#6E6E73">Image read</text>
+<line x1="150" y1="96" x2="846" y2="96" stroke="#E5E5EA" stroke-width="1"/>
+<circle cx="182.9" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="246.0" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="258.6" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="268.7" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="280.5" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="293.4" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="332.3" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="358.0" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="381.8" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="436.3" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="449.7" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="543.1" cy="96" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<line x1="799.9" y1="46" x2="799.9" y2="104" stroke="#1D1D1F" stroke-width="1.5"/>
+<text x="805.9" y="104" font-size="11" fill="#1D1D1F">Done</text>
+<text x="32" y="142" font-size="15" font-weight="600" fill="#1D1D1F">With vidoc</text>
+<text x="846" y="142" font-size="12" fill="#6E6E73" text-anchor="end">Answered in 409 s · 6 self-built steps · 88 new files (~/.vidoc)</text>
+<text x="32" y="168" font-size="11" fill="#6E6E73">Self-built</text>
+<line x1="150" y1="164" x2="846" y2="164" stroke="#E5E5EA" stroke-width="1"/>
+<circle cx="188.6" cy="164" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="192.7" cy="164" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="347.7" cy="164" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="364.0" cy="164" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="373.5" cy="164" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<circle cx="427.0" cy="164" r="4" fill="#FF9500" fill-opacity="0.85"/>
+<text x="32" y="188" font-size="11" fill="#6E6E73">vidoc</text>
+<line x1="150" y1="184" x2="846" y2="184" stroke="#E5E5EA" stroke-width="1"/>
+<circle cx="156.8" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="160.5" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="161.4" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="161.7" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="168.6" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="172.0" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="183.0" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="204.3" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="229.6" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="239.0" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="241.7" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="250.9" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="311.3" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="314.2" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="350.2" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<circle cx="458.6" cy="184" r="4" fill="#0000CD" fill-opacity="0.85"/>
+<text x="32" y="208" font-size="11" fill="#6E6E73">Image read</text>
+<line x1="150" y1="204" x2="846" y2="204" stroke="#E5E5EA" stroke-width="1"/>
+<circle cx="170.4" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="171.0" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="197.3" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="198.0" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="204.7" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="206.8" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="207.4" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="218.6" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="219.3" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="231.6" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="243.3" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="252.8" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="253.5" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="266.1" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="266.7" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="273.0" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="273.7" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="280.3" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="281.1" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="460.8" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<circle cx="461.6" cy="204" r="4" fill="#8E8E93" fill-opacity="0.85"/>
+<line x1="658.4" y1="154" x2="658.4" y2="212" stroke="#1D1D1F" stroke-width="1.5"/>
+<text x="664.4" y="212" font-size="11" fill="#1D1D1F">Done</text>
+<line x1="150" y1="236" x2="846" y2="236" stroke="#C7C7CC" stroke-width="1"/>
+<line x1="150.0" y1="236" x2="150.0" y2="240" stroke="#C7C7CC"/>
+<text x="150.0" y="254" font-size="11" fill="#6E6E73" text-anchor="middle">0</text>
+<line x1="274.3" y1="236" x2="274.3" y2="240" stroke="#C7C7CC"/>
+<text x="274.3" y="254" font-size="11" fill="#6E6E73" text-anchor="middle">100</text>
+<line x1="398.6" y1="236" x2="398.6" y2="240" stroke="#C7C7CC"/>
+<text x="398.6" y="254" font-size="11" fill="#6E6E73" text-anchor="middle">200</text>
+<line x1="522.9" y1="236" x2="522.9" y2="240" stroke="#C7C7CC"/>
+<text x="522.9" y="254" font-size="11" fill="#6E6E73" text-anchor="middle">300</text>
+<line x1="647.1" y1="236" x2="647.1" y2="240" stroke="#C7C7CC"/>
+<text x="647.1" y="254" font-size="11" fill="#6E6E73" text-anchor="middle">400</text>
+<line x1="771.4" y1="236" x2="771.4" y2="240" stroke="#C7C7CC"/>
+<text x="771.4" y="254" font-size="11" fill="#6E6E73" text-anchor="middle">500 s</text>
+</svg>
