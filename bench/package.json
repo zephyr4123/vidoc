@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "name": "vidoc-bench-tools",
+  "description": "d 组用的 pi agent，装在评测目录里，不装进全局",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0"
+  }
+}
