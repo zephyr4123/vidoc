@@ -47,7 +47,7 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 
 - **机器上的工具**：两组都有 ffmpeg 和 Python，和一台普通开发机一样。拿掉它们就成了 vidoc 对"什么都没有"，不公平。
 - **vidoc 和它的 skill**：只在装 vidoc 的组里装上；不放豆包密钥，转写只有本地 whisper，各组合条件一样，也不产生费用。
-- **干净的客户端配置**：只留登录，不带用户的全局指令、别的 skill、MCP 和记忆。本机全局装了很多 skill，有的本身就会抽帧看视频（如 `ae-lecture-learn`、`ae-yt-to-notes`），会混进不装 vidoc 的组。
+- **干净的客户端配置**：只留登录，不带用户的全局指令、别的 skill、MCP 和记忆。本机全局装了很多 skill，有的本身就会抽帧看视频（如讲座学习、视频转笔记一类），会混进不装 vidoc 的组。
 - **每次运行彼此隔离**：新的空工作目录，里面只放视频；新会话；独立的 VIDOC_HOME，不吃上一次留下的缓存。转写模型这类一次性安装预先放好，不算进每次运行的时间。
 
 ### 5.1 怎么搭（四家两组冒烟已跑通，待确认）
@@ -63,7 +63,7 @@ vidoc 的定位是 AI 的基础设施：让能看图的 agent 更好地理解视
 - `vidoc-home/`：VIDOC_HOME，只有装 vidoc 的组用。
 - `raw/`：运行事实 `run.json`（起止、退出码、是否超时、命令行，跑完先落盘，重读时不改）、实时输出（每行配上到达时间）、stderr、新增文件清单、vidoc 调用记录、统一格式的轨迹和汇总。
 
-放在 `/Users/Shared` 而不是家目录：工作目录往上每一级都可能被客户端当成项目读进去，如 CLAUDE.md、`.agents/skills`。pi 会从工作目录逐级往上找 `.agents/skills`，而家目录下的 `~/.agents/skills` 放着全部 AE skill 和 vidoc。`/Users/Shared` 往上到根目录都没有这类文件。目录名不带 vidoc：路径会出现在 agent 看到的环境信息里，不装 vidoc 的组不该从路径上得到提示。客户端自己的路径也一样：pi 把包目录里的文档路径写进系统提示，评测目录的路径带 vidoc，顺着还能找到别的运行的结果，所以包目录克隆一份到 `/Users/Shared/agent-tools/`，用 `PI_PACKAGE_DIR` 指过去。兜底的核对：不装 vidoc 的组，实时输出里出现 vidoc（题目本身不含）就记进问题清单。
+放在 `/Users/Shared` 而不是家目录：工作目录往上每一级都可能被客户端当成项目读进去，如 CLAUDE.md、`.agents/skills`。pi 会从工作目录逐级往上找 `.agents/skills`，而家目录下的 `~/.agents/skills` 放着本机全局装的 skill 和 vidoc。`/Users/Shared` 往上到根目录都没有这类文件。目录名不带 vidoc：路径会出现在 agent 看到的环境信息里，不装 vidoc 的组不该从路径上得到提示。客户端自己的路径也一样：pi 把包目录里的文档路径写进系统提示，评测目录的路径带 vidoc，顺着还能找到别的运行的结果，所以包目录克隆一份到 `/Users/Shared/agent-tools/`，用 `PI_PACKAGE_DIR` 指过去。兜底的核对：不装 vidoc 的组，实时输出里出现 vidoc（题目本身不含）就记进问题清单。
 
 **各家怎么接登录**：
 
