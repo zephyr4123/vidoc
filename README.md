@@ -77,6 +77,21 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 
 以下案例仅为示例，展示组合方式；持续补充。<br>左为原片，右为成片，同步播放。
 
+### 战地 1 · 最后攻势
+
+<a href="https://kineto.zephyrxiang.com/assets/da/daeb6c0a7a32f3d4c1f776a0b18695ca8890a36aa4df7bcbf402653095370e79.mp4"><img src="docs/assets/cases/zhandi1-zuihou-gongshi.jpg" width="100%" alt="左为抖音原片，右为复刻成片，取两个相同时刻对照；点击观看左右对照"></a>
+
+<p align="center"><sub>55 秒 · 1080p · 5 段 · 7 条生成素材 · 分屏、斜劈与竖条转场 · <a href="https://kineto.zephyrxiang.com/assets/da/daeb6c0a7a32f3d4c1f776a0b18695ca8890a36aa4df7bcbf402653095370e79.mp4">观看对照</a></sub></p>
+
+| 步骤 | 做法 |
+| :--- | :--- |
+| **1. 解读** | vidoc 逐帧拆解剪点、遮幅与分格调色，于全曲中定位配乐，分离出人声 |
+| **2. 生成** | 依解读逆向出分段提示词，以可灵 4.5 Preview 生成 7 条素材 |
+| **3. 剪辑** | 以代码复刻版式、转场、字幕与标签，混入原片人声，vidoc 逐帧验收 |
+
+- **原片**：抖音 @超级无敌权限大王《战地 1》「最后攻势」混剪（[原链接](https://www.douyin.com/video/7556458359013018931)）；配乐为原片所用的《The King》，人声取自原片
+- **工具**：vidoc 解读与验收 · 可灵 4.5 Preview 生成 · Python 与 FFmpeg 合成画面、混音
+
 ### 大远征 · 蒙版卡点
 
 <a href="https://kineto.zephyrxiang.com/assets/be/be6b9513abae555a15d78fdf466560c4f04a4b9e2e095eca360ae4ce5f994b3f.mp4"><img src="docs/assets/cases/dayuanzheng-mask.jpg" width="100%" alt="左为抖音原片，右为复刻成片，取两个相同时刻对照；点击观看左右对照"></a>

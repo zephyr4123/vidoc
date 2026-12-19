@@ -77,6 +77,21 @@ Agents can already understand video: extract frames, tile them, read them one by
 
 The cases below are examples of how the pieces combine; more will follow.<br>Original on the left, result on the right, playing in sync.
 
+### Battlefield 1 · The Final Assault
+
+<a href="https://kineto.zephyrxiang.com/assets/da/daeb6c0a7a32f3d4c1f776a0b18695ca8890a36aa4df7bcbf402653095370e79.mp4"><img src="docs/assets/cases/zhandi1-zuihou-gongshi.jpg" width="100%" alt="The Douyin original on the left and the remake on the right, at two matching moments; click to watch side by side"></a>
+
+<p align="center"><sub>55 s · 1080p · 5 parts · 7 generated clips · split-screen, slash and strip transitions · <a href="https://kineto.zephyrxiang.com/assets/da/daeb6c0a7a32f3d4c1f776a0b18695ca8890a36aa4df7bcbf402653095370e79.mp4">Watch side by side</a></sub></p>
+
+| Step | How |
+| :--- | :--- |
+| **1. Read** | vidoc reads cuts, letterboxing and per-strip grading; finds the music in the full song, isolates the voices |
+| **2. Generate** | Prompts per part reversed from the reading; 7 clips generated with Kling 4.5 Preview |
+| **3. Cut** | Layout, transitions, subtitles and labels rebuilt in code, original voices mixed in; vidoc checks each frame |
+
+- **Original**: Battlefield 1 "Final Assault" montage by 超级无敌权限大王 on Douyin ([source](https://www.douyin.com/video/7556458359013018931)); the soundtrack is The King, as used in the original; the voices are taken from the original
+- **Tools**: vidoc to read and check · Kling 4.5 Preview to generate · Python and FFmpeg to composite and mix
+
 ### The Great Crusade · mask beat sync
 
 <a href="https://kineto.zephyrxiang.com/assets/be/be6b9513abae555a15d78fdf466560c4f04a4b9e2e095eca360ae4ce5f994b3f.mp4"><img src="docs/assets/cases/dayuanzheng-mask.jpg" width="100%" alt="The Douyin original on the left and the remake on the right, at two matching moments; click to watch side by side"></a>
