@@ -13,7 +13,7 @@
 
 <h3>Make Video the Agents' Domain, Once Again.</h3>
 
-Video understanding infrastructure for any agent<br>Per-second sheets · Source frames on demand · Sound charts · Transcripts · One directory per video
+Close reading of video for any agent<br>Per-second sheets · Source frames on demand · Sound charts · Transcripts · One directory per video
 
 <br>
 

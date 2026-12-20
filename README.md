@@ -13,7 +13,7 @@
 
 <h3>Make Video the Agents' Domain, Once Again.</h3>
 
-面向任意 Agent 的视频理解基础设施<br>逐秒拼图 · 原画面取帧 · 声音图表 · 语音转写 · 一视频一目录
+Agent 视频精读<br>逐秒拼图 · 原画面取帧 · 声音图表 · 语音转写 · 一视频一目录
 
 <br>
 
