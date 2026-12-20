@@ -77,6 +77,21 @@ Agents can already understand video: extract frames, tile them, read them one by
 
 The cases below are examples of how the pieces combine; more will follow.<br>Original on the left, result on the right, playing in sync.
 
+### Forbidden City · 2D cel-shaded action
+
+<a href="https://kineto.zephyrxiang.com/assets/96/96ad405bd7cd33be4eec810d2b5e1eb1d1b8de47e396433825fddcb51d668a66.mp4"><img src="docs/assets/cases/zijincheng-2d-action.jpg" width="100%" alt="The Douyin original on the left and the remake on the right, at two matching moments; click to watch side by side"></a>
+
+<p align="center"><sub>45 s · 1080p · 11 shots · 4 impact frames · 2D cel-shaded action remake · <a href="https://kineto.zephyrxiang.com/assets/96/96ad405bd7cd33be4eec810d2b5e1eb1d1b8de47e396433825fddcb51d668a66.mp4">Watch side by side</a></sub></p>
+
+| Step | How |
+| :--- | :--- |
+| **1. Read** | vidoc reads 11 shots, 4 impact frames, flight paths and cloth motion; locates the music loop |
+| **2. Generate** | One pixel-level prompt reversed for a 45 s base with Kling 4.5 Preview, plus 2 local reshoots |
+| **3. Cut** | Retimed to every cut at 24 fps in FFmpeg with original music and SFX mixed; vidoc checks each frame |
+
+- **Original**: 2D cel-shaded action animation by 一方禁行X on Douyin ([source](https://www.douyin.com/video/7719430738085334649)); the soundtrack is *Meiyo to Songen* (by 相思. on Douyin), as used in the original
+- **Tools**: vidoc to read and check · Kling 4.5 Preview to generate · Python and FFmpeg to cut and mix
+
 ### Battlefield 1 · The Final Assault
 
 <a href="https://kineto.zephyrxiang.com/assets/da/daeb6c0a7a32f3d4c1f776a0b18695ca8890a36aa4df7bcbf402653095370e79.mp4"><img src="docs/assets/cases/zhandi1-zuihou-gongshi.jpg" width="100%" alt="The Douyin original on the left and the remake on the right, at two matching moments; click to watch side by side"></a>

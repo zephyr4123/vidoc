@@ -77,6 +77,21 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 
 以下案例仅为示例，展示组合方式；持续补充。<br>左为原片，右为成片，同步播放。
 
+### 紫禁城 · 国风 2D 动作动画
+
+<a href="https://kineto.zephyrxiang.com/assets/96/96ad405bd7cd33be4eec810d2b5e1eb1d1b8de47e396433825fddcb51d668a66.mp4"><img src="docs/assets/cases/zijincheng-2d-action.jpg" width="100%" alt="左为抖音原片，右为复刻成片，取两个相同时刻对照；点击观看左右对照"></a>
+
+<p align="center"><sub>45 秒 · 1080p · 11 个镜头 · 4 处冲击帧 · 2D 手绘赛璐璐动作复刻 · <a href="https://kineto.zephyrxiang.com/assets/96/96ad405bd7cd33be4eec810d2b5e1eb1d1b8de47e396433825fddcb51d668a66.mp4">观看对照</a></sub></p>
+
+| 步骤 | 做法 |
+| :--- | :--- |
+| **1. 解读** | vidoc 逐镜拆解 11 镜运镜、4 处冲击帧、折返轨迹与布料动态，核对原声循环点 |
+| **2. 生成** | 逆向出像素级主提示词，以可灵 4.5 Preview 生成 45 秒底片并局部补拍 2 处细节 |
+| **3. 剪辑** | 以 FFmpeg 按 24 fps 逐段变速对齐全部切点，混入原声与原生音效，vidoc 逐帧验收 |
+
+- **原片**：抖音 @一方禁行X「可灵 4.5 Preview 测试第二弹」2D 动作动画（[原链接](https://www.douyin.com/video/7719430738085334649)）；配乐为原片所用的抖音 @相思.《Meiyo to Songen（氛围版）》
+- **工具**：vidoc 解读与验收 · 可灵 4.5 Preview 生成 · Python 与 FFmpeg 精剪、混音
+
 ### 战地 1 · 最后攻势
 
 <a href="https://kineto.zephyrxiang.com/assets/da/daeb6c0a7a32f3d4c1f776a0b18695ca8890a36aa4df7bcbf402653095370e79.mp4"><img src="docs/assets/cases/zhandi1-zuihou-gongshi.jpg" width="100%" alt="左为抖音原片，右为复刻成片，取两个相同时刻对照；点击观看左右对照"></a>
