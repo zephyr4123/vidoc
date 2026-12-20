@@ -32,9 +32,9 @@ Close reading of video for any agent<br>Per-second sheets · Source frames on de
 
 <br>
 
-<img src="docs/assets/hero.en.png" width="92%" alt="A 16-second video processed by vidoc: per-second sheets, consecutive frames and sound charts, stored in one directory">
+<a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><img src="docs/assets/film.webp" width="92%" alt="Film preview: five frames gather into the vidoc mark, a video unrolls into a timeline, the picture breaks into a prompt and grows back as a new picture, then four cases side by side; click to watch the full film"></a>
 
-<p><sub>Sample footage: Douyin template "权威四分屏淘汰入场卡点模板" (<a href="https://www.douyin.com/video/7714743414205485939">source</a>)</sub></p>
+<p><sub>▶ <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><b>Watch the film</b></a> · 2:04 · with sound, captions in Chinese<br><a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=23.6">0:24 Browse</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=31.5">0:31 Source frames</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=39.3">0:39 Sound charts</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=44.5">0:44 Transcripts</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=61">1:01 Prompt from video</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=70.8">1:11 Cases</a></sub></p>
 
 </div>
 
@@ -240,6 +240,14 @@ vidoc clean --yes
 <br>
 
 <h1 id="artifacts">🗂 Artifacts</h1>
+
+<div align="center">
+
+<img src="docs/assets/hero.en.png" width="92%" alt="A 16-second video processed by vidoc: per-second sheets, consecutive frames and sound charts, stored in one directory">
+
+<p><sub>Sample footage: Douyin template "权威四分屏淘汰入场卡点模板" (<a href="https://www.douyin.com/video/7714743414205485939">source</a>)</sub></p>
+
+</div>
 
 One directory per video, all under `~/.vidoc/videos/`:
 

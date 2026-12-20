@@ -32,9 +32,9 @@ Agent 视频精读<br>逐秒拼图 · 原画面取帧 · 声音图表 · 语音�
 
 <br>
 
-<img src="docs/assets/hero.zh.png" width="92%" alt="一支 16 秒的视频经 vidoc 处理后，存于同一目录的逐秒拼图、连续帧与声音图表">
+<a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><img src="docs/assets/film.webp" width="92%" alt="宣传片预览：五张帧聚成 vidoc 标志，全片铺成时间轴，画面碎成提示词又长成新画面，四支案例左右对照；点击观看完整宣传片"></a>
 
-<p><sub>示例素材：抖音「权威四分屏淘汰入场卡点模板」（<a href="https://www.douyin.com/video/7714743414205485939">原链接</a>）</sub></p>
+<p><sub>▶ <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><b>完整宣传片</b></a> · 2 分 04 秒 · 有声<br><a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=23.6">0:24 逐秒浏览</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=31.5">0:31 原画面取帧</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=39.3">0:39 声音图表</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=44.5">0:44 语音转写</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=61">1:01 提示词逆向</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=70.8">1:11 案例对照</a></sub></p>
 
 </div>
 
@@ -240,6 +240,14 @@ vidoc clean --yes
 <br>
 
 <h1 id="artifacts">🗂 产物</h1>
+
+<div align="center">
+
+<img src="docs/assets/hero.zh.png" width="92%" alt="一支 16 秒的视频经 vidoc 处理后，存于同一目录的逐秒拼图、连续帧与声音图表">
+
+<p><sub>示例素材：抖音「权威四分屏淘汰入场卡点模板」（<a href="https://www.douyin.com/video/7714743414205485939">原链接</a>）</sub></p>
+
+</div>
 
 一视频一目录，统一位于 `~/.vidoc/videos/`：
 
