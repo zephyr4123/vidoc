@@ -6,10 +6,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-  <img src="docs/assets/logo.svg" width="112" alt="vidoc">
+  <img src="docs/assets/logo.svg" width="112" alt="Vidoc">
 </picture>
 
-# vidoc
+# Vidoc
 
 <h3>Make Video the Agents' Domain, Once Again.</h3>
 
@@ -32,7 +32,7 @@ Close reading of video for any agent<br>Per-second sheets · Source frames on de
 
 <br>
 
-<a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><img src="docs/assets/film.webp" width="92%" alt="Film preview: five frames gather into the vidoc mark, a video unrolls into a timeline, the picture breaks into a prompt and grows back as a new picture, then four cases side by side; click to watch the full film"></a>
+<a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><img src="docs/assets/film.webp" width="92%" alt="Film preview: five frames gather into the Vidoc mark, a video unrolls into a timeline, the picture breaks into a prompt and grows back as a new picture, then four cases side by side; click to watch the full film"></a>
 
 <p><sub>▶ <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><b>Watch the film</b></a> · 2:04 · with sound, captions in Chinese<br><a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=23.6">0:24 Browse</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=31.5">0:31 Source frames</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=39.3">0:39 Sound charts</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=44.5">0:44 Transcripts</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=61">1:01 Prompt from video</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=70.8">1:11 Cases</a></sub></p>
 
@@ -44,13 +44,13 @@ Close reading of video for any agent<br>Per-second sheets · Source frames on de
 
 Agents can already understand video: extract frames, tile them, read them one by one. The gaps lie elsewhere:
 
-| Today | vidoc |
+| Today | Vidoc |
 | :--- | :--- |
 | **No direction**: no clear starting point; sampling varies run to run | **Coarse to fine**: browse per second → locate the second → pull source frames |
 | **Uniform sampling**: brief changes slip through; conclusions rest on guesswork | **Change-driven sampling**: new information measured per frame; more frames where the picture changes |
 | **Scattered artifacts**: scripts and frames spread across directories | **Kept together**: one directory per video, easy to view, reuse and remove |
 
-> Writing code is already an agent's instinct. vidoc aims to make video understanding one as well — install and use.
+> Writing code is already an agent's instinct. Vidoc aims to make video understanding one as well — install and use.
 
 ### Design philosophy
 
@@ -73,7 +73,7 @@ Agents can already understand video: extract frames, tile them, read them one by
 
 **A higher ceiling**: once a video is understood precisely, learning its techniques or remaking it follows naturally.
 
-**Video prompt reverse-engineering**: under every great AI video, someone asks for the prompt.<br>With vidoc, an agent recovers it shot by shot: subject, framing, camera, light, rhythm.<br>Hand it to a video model to reproduce the shots.
+**Video prompt reverse-engineering**: under every great AI video, someone asks for the prompt.<br>With Vidoc, an agent recovers it shot by shot: subject, framing, camera, light, rhythm.<br>Hand it to a video model to reproduce the shots.
 
 The cases below are examples of how the pieces combine; more will follow.<br>Original on the left, result on the right, playing in sync.
 
@@ -85,12 +85,12 @@ The cases below are examples of how the pieces combine; more will follow.<br>Ori
 
 | Step | How |
 | :--- | :--- |
-| **1. Read** | vidoc reads 11 shots, 4 impact frames, flight paths and cloth motion; locates the music loop |
+| **1. Read** | Vidoc reads 11 shots, 4 impact frames, flight paths and cloth motion; locates the music loop |
 | **2. Generate** | One pixel-level prompt reversed for a 45 s base with Kling 4.5 Preview, plus 2 local reshoots |
-| **3. Cut** | Retimed to every cut at 24 fps in FFmpeg with original music and SFX mixed; vidoc checks each frame |
+| **3. Cut** | Retimed to every cut at 24 fps in FFmpeg with original music and SFX mixed; Vidoc checks each frame |
 
 - **Original**: 2D cel-shaded action animation by 一方禁行X on Douyin ([source](https://www.douyin.com/video/7719430738085334649)); the soundtrack is *Meiyo to Songen* (by 相思. on Douyin), as used in the original
-- **Tools**: vidoc to read and check · Kling 4.5 Preview to generate · Python and FFmpeg to cut and mix
+- **Tools**: Vidoc to read and check · Kling 4.5 Preview to generate · Python and FFmpeg to cut and mix
 
 ### Battlefield 1 · The Final Assault
 
@@ -100,12 +100,12 @@ The cases below are examples of how the pieces combine; more will follow.<br>Ori
 
 | Step | How |
 | :--- | :--- |
-| **1. Read** | vidoc reads cuts, letterboxing and per-strip grading; finds the music in the full song, isolates the voices |
+| **1. Read** | Vidoc reads cuts, letterboxing and per-strip grading; finds the music in the full song, isolates the voices |
 | **2. Generate** | Prompts per part reversed from the reading; 7 clips generated with Kling 4.5 Preview |
-| **3. Cut** | Layout, transitions, subtitles and labels rebuilt in code, original voices mixed in; vidoc checks each frame |
+| **3. Cut** | Layout, transitions, subtitles and labels rebuilt in code, original voices mixed in; Vidoc checks each frame |
 
 - **Original**: Battlefield 1 "Final Assault" montage by 超级无敌权限大王 on Douyin ([source](https://www.douyin.com/video/7556458359013018931)); the soundtrack is The King, as used in the original; the voices are taken from the original
-- **Tools**: vidoc to read and check · Kling 4.5 Preview to generate · Python and FFmpeg to composite and mix
+- **Tools**: Vidoc to read and check · Kling 4.5 Preview to generate · Python and FFmpeg to composite and mix
 
 ### The Great Crusade · mask beat sync
 
@@ -115,12 +115,12 @@ The cases below are examples of how the pieces combine; more will follow.<br>Ori
 
 | Step | How |
 | :--- | :--- |
-| **1. Read** | vidoc reads every frame: 180 BPM, 8-beat cycles, cuts on beats and half-beats |
+| **1. Read** | Vidoc reads every frame: 180 BPM, 8-beat cycles, cuts on beats and half-beats |
 | **2. Generate** | One pixel-level prompt reversed from the reading; generated with Kling 4.5 Preview |
-| **3. Cut** | Retimed in code to the original cuts, original sound added; vidoc checks each frame |
+| **3. Cut** | Retimed in code to the original cuts, original sound added; Vidoc checks each frame |
 
 - **Original**: mask beat-sync edit by 大贤者贝利萨留考尔 on Douyin ([source](https://www.douyin.com/video/7715859739917558961)); the soundtrack is its original sound
-- **Tools**: vidoc to read and check · Kling 4.5 Preview to generate · FFmpeg to align to the beat
+- **Tools**: Vidoc to read and check · Kling 4.5 Preview to generate · FFmpeg to align to the beat
 
 ### Ice and Melt (冰与熔)
 
@@ -130,12 +130,12 @@ The cases below are examples of how the pieces combine; more will follow.<br>Ori
 
 | Step | How |
 | :--- | :--- |
-| **1. Read** | vidoc reads a Douyin reference: two parts, flash cuts, a cut per beat, cold to warm |
+| **1. Read** | Vidoc reads a Douyin reference: two parts, flash cuts, a cut per beat, cold to warm |
 | **2. Generate** | Storyboard and prompts reversed from the reading; generated with Kling 4.5 Preview |
-| **3. Cut** | Every shot trimmed to the beat in code; vidoc checks each shot |
+| **3. Cut** | Every shot trimmed to the beat in code; Vidoc checks each shot |
 
 - **Reference**: sci-fi montage by 一帧宇宙 on Douyin ([source](https://www.douyin.com/video/7641961008700919066)); only the techniques are borrowed, the content is new; the soundtrack is the reference's original sound
-- **Tools**: vidoc to read and check · Kling 4.5 Preview to generate · kineto (Remotion) to cut
+- **Tools**: Vidoc to read and check · Kling 4.5 Preview to generate · Kineto (Remotion) to cut
 
 <sub>The originals on the left belong to their authors and are shown for comparison with attribution; rights holders may request removal via an issue.<br>Method: [`skill/remake.md`](skill/remake.md) (in Chinese).</sub>
 
@@ -143,11 +143,11 @@ The cases below are examples of how the pieces combine; more will follow.<br>Ori
 
 <h1 id="benchmark">📊 Benchmark</h1>
 
-Same task, same agent, one run with vidoc and one without.
+Same task, same agent, one run with Vidoc and one without.
 
-<p align="center"><img src="docs/assets/trajectory.en.svg" width="100%" alt="Tool-call timeline: 33 self-built steps without vidoc, 6 with vidoc, answered 114 seconds earlier"></p>
+<p align="center"><img src="docs/assets/trajectory.en.svg" width="100%" alt="Tool-call timeline: 33 self-built steps without Vidoc, 6 with Vidoc, answered 114 seconds earlier"></p>
 
-<p><sub>Every tool call made by Claude Code + Opus 5.5 while breaking down a 16-second editing template<br>Self-built steps: Bash calls outside vidoc — running FFmpeg, writing scripts, arranging files</sub></p>
+<p><sub>Every tool call made by Claude Code + Opus 5.5 while breaking down a 16-second editing template<br>Self-built steps: Bash calls outside Vidoc — running FFmpeg, writing scripts, arranging files</sub></p>
 
 **Claude Code + Opus 5.5 · two fast-cut editing clips**
 
@@ -160,7 +160,7 @@ Same task, same agent, one run with vidoc and one without.
 | New files | 891 scattered in the run directory → 88 in `~/.vidoc` | 347 scattered in `/tmp` → 86 in `~/.vidoc` |
 
 - **Codex + gpt-6.3-astra**: faster on all three tasks (−9%, −23%, −7%)
-- **Full data**: four clients, three tasks, including results where vidoc did not help — see the [benchmark report](docs/benchmark/r1.md) (in Chinese)
+- **Full data**: four clients, three tasks, including results where Vidoc did not help — see the [benchmark report](docs/benchmark/r1.md) (in Chinese)
 
 <br>
 
@@ -181,7 +181,7 @@ sh install.sh
 
 Send this to your agent:
 
-> Run `vidoc skill` and follow its instructions to install vidoc as a global skill.
+> Run `vidoc skill` and follow its instructions to install Vidoc as a global skill.
 
 **3. Ask**
 
@@ -243,7 +243,7 @@ vidoc clean --yes
 
 <div align="center">
 
-<img src="docs/assets/hero.en.png" width="92%" alt="A 16-second video processed by vidoc: per-second sheets, consecutive frames and sound charts, stored in one directory">
+<img src="docs/assets/hero.en.png" width="92%" alt="A 16-second video processed by Vidoc: per-second sheets, consecutive frames and sound charts, stored in one directory">
 
 <p><sub>Sample footage: Douyin template "权威四分屏淘汰入场卡点模板" (<a href="https://www.douyin.com/video/7714743414205485939">source</a>)</sub></p>
 

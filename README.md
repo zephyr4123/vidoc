@@ -6,10 +6,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-  <img src="docs/assets/logo.svg" width="112" alt="vidoc">
+  <img src="docs/assets/logo.svg" width="112" alt="Vidoc">
 </picture>
 
-# vidoc
+# Vidoc
 
 <h3>Make Video the Agents' Domain, Once Again.</h3>
 
@@ -32,7 +32,7 @@ Agent 视频精读<br>逐秒拼图 · 原画面取帧 · 声音图表 · 语音�
 
 <br>
 
-<a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><img src="docs/assets/film.webp" width="92%" alt="宣传片预览：五张帧聚成 vidoc 标志，全片铺成时间轴，画面碎成提示词又长成新画面，四支案例左右对照；点击观看完整宣传片"></a>
+<a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><img src="docs/assets/film.webp" width="92%" alt="宣传片预览：五张帧聚成 Vidoc 标志，全片铺成时间轴，画面碎成提示词又长成新画面，四支案例左右对照；点击观看完整宣传片"></a>
 
 <p><sub>▶ <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4"><b>完整宣传片</b></a> · 2 分 04 秒 · 有声<br><a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=23.6">0:24 逐秒浏览</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=31.5">0:31 原画面取帧</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=39.3">0:39 声音图表</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=44.5">0:44 语音转写</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=61">1:01 提示词逆向</a> · <a href="https://kineto.zephyrxiang.com/renders/vidoc-promo/vidoc-promo-875c0c4b0200.mp4#t=70.8">1:11 案例对照</a></sub></p>
 
@@ -44,13 +44,13 @@ Agent 视频精读<br>逐秒拼图 · 原画面取帧 · 声音图表 · 语音�
 
 Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下三点：
 
-| 现状 | vidoc |
+| 现状 | Vidoc |
 | :--- | :--- |
 | **方向缺失**：无从下手，取样因次而异 | **由粗及细**：逐秒浏览 → 定位到秒 → 取原画面 |
 | **均匀取样**：瞬时变化易遗漏，结论多凭推测 | **按变化取样**：逐帧计量新增信息，变化处多留帧 |
 | **产物分散**：脚本与帧图散落各处 | **集中存放**：一视频一目录，便于查看、复用、删除 |
 
-> 编写代码已是 Agent 的本能；vidoc 旨在使视频理解同样成为其本能，安装即用。
+> 编写代码已是 Agent 的本能；Vidoc 旨在使视频理解同样成为其本能，安装即用。
 
 ### 设计理念
 
@@ -73,7 +73,7 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 
 **提高上限**：视频一经精确解读，学习手法、复刻成片均可顺势展开。
 
-**视频提示词逆向**：AI 视频佳作之下，常有人追问提示词。<br>Agent 借助 vidoc 逐镜读出主体、景别、运镜、光色与节奏，整理为提示词，交由视频模型复现。
+**视频提示词逆向**：AI 视频佳作之下，常有人追问提示词。<br>Agent 借助 Vidoc 逐镜读出主体、景别、运镜、光色与节奏，整理为提示词，交由视频模型复现。
 
 以下案例仅为示例，展示组合方式；持续补充。<br>左为原片，右为成片，同步播放。
 
@@ -85,12 +85,12 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 
 | 步骤 | 做法 |
 | :--- | :--- |
-| **1. 解读** | vidoc 逐镜拆解 11 镜运镜、4 处冲击帧、折返轨迹与布料动态，核对原声循环点 |
+| **1. 解读** | Vidoc 逐镜拆解 11 镜运镜、4 处冲击帧、折返轨迹与布料动态，核对原声循环点 |
 | **2. 生成** | 逆向出像素级主提示词，以可灵 4.5 Preview 生成 45 秒底片并局部补拍 2 处细节 |
-| **3. 剪辑** | 以 FFmpeg 按 24 fps 逐段变速对齐全部切点，混入原声与原生音效，vidoc 逐帧验收 |
+| **3. 剪辑** | 以 FFmpeg 按 24 fps 逐段变速对齐全部切点，混入原声与原生音效，Vidoc 逐帧验收 |
 
 - **原片**：抖音 @一方禁行X「可灵 4.5 Preview 测试第二弹」2D 动作动画（[原链接](https://www.douyin.com/video/7719430738085334649)）；配乐为原片所用的抖音 @相思.《Meiyo to Songen（氛围版）》
-- **工具**：vidoc 解读与验收 · 可灵 4.5 Preview 生成 · Python 与 FFmpeg 精剪、混音
+- **工具**：Vidoc 解读与验收 · 可灵 4.5 Preview 生成 · Python 与 FFmpeg 精剪、混音
 
 ### 战地 1 · 最后攻势
 
@@ -100,12 +100,12 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 
 | 步骤 | 做法 |
 | :--- | :--- |
-| **1. 解读** | vidoc 逐帧拆解剪点、遮幅与分格调色，于全曲中定位配乐，分离出人声 |
+| **1. 解读** | Vidoc 逐帧拆解剪点、遮幅与分格调色，于全曲中定位配乐，分离出人声 |
 | **2. 生成** | 依解读逆向出分段提示词，以可灵 4.5 Preview 生成 7 条素材 |
-| **3. 剪辑** | 以代码复刻版式、转场、字幕与标签，混入原片人声，vidoc 逐帧验收 |
+| **3. 剪辑** | 以代码复刻版式、转场、字幕与标签，混入原片人声，Vidoc 逐帧验收 |
 
 - **原片**：抖音 @超级无敌权限大王《战地 1》「最后攻势」混剪（[原链接](https://www.douyin.com/video/7556458359013018931)）；配乐为原片所用的《The King》，人声取自原片
-- **工具**：vidoc 解读与验收 · 可灵 4.5 Preview 生成 · Python 与 FFmpeg 合成画面、混音
+- **工具**：Vidoc 解读与验收 · 可灵 4.5 Preview 生成 · Python 与 FFmpeg 合成画面、混音
 
 ### 大远征 · 蒙版卡点
 
@@ -115,12 +115,12 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 
 | 步骤 | 做法 |
 | :--- | :--- |
-| **1. 解读** | vidoc 逐帧拆解：180 BPM、八拍一循环，卡片与拼块落在拍与半拍 |
+| **1. 解读** | Vidoc 逐帧拆解：180 BPM、八拍一循环，卡片与拼块落在拍与半拍 |
 | **2. 生成** | 逆向出一条像素级提示词，以可灵 4.5 Preview 一次生成全片 |
-| **3. 剪辑** | 以代码按原片剪点逐段变速，配原声，vidoc 逐帧验收 |
+| **3. 剪辑** | 以代码按原片剪点逐段变速，配原声，Vidoc 逐帧验收 |
 
 - **原片**：抖音 @大贤者贝利萨留考尔「大远征」蒙版卡点（[原链接](https://www.douyin.com/video/7715859739917558961)）；配乐为原片原声
-- **工具**：vidoc 解读与验收 · 可灵 4.5 Preview 生成 · FFmpeg 按拍对齐
+- **工具**：Vidoc 解读与验收 · 可灵 4.5 Preview 生成 · FFmpeg 按拍对齐
 
 ### 冰与熔
 
@@ -130,12 +130,12 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 
 | 步骤 | 做法 |
 | :--- | :--- |
-| **1. 解读** | vidoc 拆解抖音参考片：两段式结构、闪切节奏、低音后一拍一刀、冷暖交替 |
+| **1. 解读** | Vidoc 拆解抖音参考片：两段式结构、闪切节奏、低音后一拍一刀、冷暖交替 |
 | **2. 生成** | 依解读结果逆向出分镜与提示词，以可灵 4.5 Preview 一次生成全片 |
-| **3. 剪辑** | 以代码按拍微调每个镜头，vidoc 逐镜验收 |
+| **3. 剪辑** | 以代码按拍微调每个镜头，Vidoc 逐镜验收 |
 
 - **参考片**：抖音 @一帧宇宙 科幻混剪（[原链接](https://www.douyin.com/video/7641961008700919066)）；仅借鉴手法，内容为新作；配乐为参考片原声
-- **工具**：vidoc 解读与验收 · 可灵 4.5 Preview 生成 · kineto（Remotion）剪辑
+- **工具**：Vidoc 解读与验收 · 可灵 4.5 Preview 生成 · Kineto（Remotion）剪辑
 
 <sub>左侧原片版权归原作者，仅作对照展示并注明出处；权利人如需移除，请提交 issue。<br>做法详见 [`skill/remake.md`](skill/remake.md)。</sub>
 
@@ -143,11 +143,11 @@ Agent 已能理解视频：抽帧、拼图、逐图识读。症结在于以下�
 
 <h1 id="benchmark">📊 实测</h1>
 
-同一道题、同一 Agent，装与未装 vidoc 各运行一次。
+同一道题、同一 Agent，装与未装 Vidoc 各运行一次。
 
-<p align="center"><img src="docs/assets/trajectory.zh.svg" width="100%" alt="工具调用时间线：未装 vidoc 时自建处理 33 次，装 vidoc 后 6 次，提前 114 秒答完"></p>
+<p align="center"><img src="docs/assets/trajectory.zh.svg" width="100%" alt="工具调用时间线：未装 Vidoc 时自建处理 33 次，装 Vidoc 后 6 次，提前 114 秒答完"></p>
 
-<p><sub>Claude Code + Opus 5.5 拆解一支 16 秒剪辑模板的全部工具调用<br>自建处理：不经 vidoc 的 Bash 调用，即自行调用 FFmpeg、编写脚本、整理文件</sub></p>
+<p><sub>Claude Code + Opus 5.5 拆解一支 16 秒剪辑模板的全部工具调用<br>自建处理：不经 Vidoc 的 Bash 调用，即自行调用 FFmpeg、编写脚本、整理文件</sub></p>
 
 **Claude Code + Opus 5.5 · 两支高难剪辑短片**
 
@@ -181,7 +181,7 @@ sh install.sh
 
 向所用的 Agent 发送：
 
-> 运行 `vidoc skill`，按提示将 vidoc 安装为全局 skill。
+> 运行 `vidoc skill`，按提示将 Vidoc 安装为全局 skill。
 
 **3. 提问**
 
@@ -243,7 +243,7 @@ vidoc clean --yes
 
 <div align="center">
 
-<img src="docs/assets/hero.zh.png" width="92%" alt="一支 16 秒的视频经 vidoc 处理后，存于同一目录的逐秒拼图、连续帧与声音图表">
+<img src="docs/assets/hero.zh.png" width="92%" alt="一支 16 秒的视频经 Vidoc 处理后，存于同一目录的逐秒拼图、连续帧与声音图表">
 
 <p><sub>示例素材：抖音「权威四分屏淘汰入场卡点模板」（<a href="https://www.douyin.com/video/7714743414205485939">原链接</a>）</sub></p>
 
